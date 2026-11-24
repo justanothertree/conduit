@@ -744,4 +744,59 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         }
         return { x, y };
     }
+
+    // ---- Boss bounty, first-kill loot, and rematch (shared by the three bosses) ----
+    // Boss, Boss2, and Miniboss all die the same way: a money bounty, a
+    // one-time first-kill loot drop, and a hard-mode rematch trigger. The
+    // only per-boss differences are the flag names, the first-kill amount,
+    // the shard ids, the card type, and the respawn call — those arrive as
+    // arguments, so the logic lives here once instead of three times.
+
+    // Boss bounty: the full firstKillAmount only on the first kill of the
+    // save (a one-time flag); a hard-mode rematch pays 100; any other
+    // repeat kill pays a 50-money consolation. The flag is set before
+    // player.updateMoney, and updateMoney calls GameManager.save(), so the
+    // flag persists with the payout.
+    payBossBounty(player, rewardFlag, firstKillAmount) {
+        const reward = this.rematch ? 100 : (GameManager.flags[rewardFlag] ? 50 : firstKillAmount);
+        GameManager.flags[rewardFlag] = true;
+        player.updateMoney(reward);
+    }
+
+    // First-kill loot: two persistent shards plus one weapon card, dropped
+    // near the arena. The shard ids are boss-specific so they persist via
+    // GameManager.collectedItems without polluting the level's ◆ n/12
+    // counter (each level counts only its own id prefix). Drop points are
+    // nudged out of walls/lava via nudgeDropPoint above.
+    //
+    // The flag is set and saved only AFTER the spawns succeed: if the
+    // spawnManager is missing, the flag stays unset and the loot is retried
+    // on the next kill instead of being lost forever with a burned flag.
+    dropFirstKillLoot(lootFlag, shardId1, shardId2, cardType) {
+        if (GameManager.flags[lootFlag]) return;
+        const sm = this.scene.spawnManager;
+        if (!sm) return;
+        const mkShardObj = (id) => ({ properties: [{ name: 'id', type: 'string', value: id }] });
+        const p1 = this.nudgeDropPoint(this.x - 90, this.y - 60);
+        const p2 = this.nudgeDropPoint(this.x + 90, this.y - 60);
+        const p3 = this.nudgeDropPoint(this.x, this.y - 100);
+        sm.spawnShard(p1.x, p1.y, mkShardObj(shardId1));
+        sm.spawnShard(p2.x, p2.y, mkShardObj(shardId2));
+        sm.spawnCard(p3.x, p3.y, {
+            properties: [{ name: 'type', type: 'string', value: cardType }],
+        });
+        GameManager.flags[lootFlag] = true;
+        GameManager.save();
+    }
+
+    // Rematch: leaving the arena and coming back re-spawns the boss in hard
+    // mode (see armRematchTrigger). First-kill loot is flag-guarded, so a
+    // rematch can never pay it twice. Host-only: a non-host's puppet death
+    // must never re-spawn the boss locally — if that client later becomes
+    // host, onHostChanged re-arms it.
+    armBossRematch(spawnFn) {
+        if (this.scene.network?.isHost() !== false) {
+            this.armRematchTrigger(this.homeX, this.homeY, spawnFn);
+        }
+    }
 }

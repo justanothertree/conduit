@@ -1,4 +1,3 @@
-import BaseEnemy from "./_baseEnemy.js";
 import Duck from "./enemyDuck.js"
 import Bat from "./enemyBat.js"
 import Boss from "./enemyBoss.js"
@@ -10,6 +9,8 @@ import Bomber from "./enemyBomber.js"
 import Miniboss from "./enemyMiniboss.js"
 import Swarmer from "./enemySwarmer.js";
 import Spitter from "./enemySpitter.js";
+import Splitter from "./enemySplitter.js";
+import Harrier from "./enemyHarrier.js";
 import SunMan from "./enemySunman.js";
 import Coin from "./coin.js";
 import Booster from "./booster.js";
@@ -90,6 +91,8 @@ export default class SpawnManager {
             case 'charger': return this.spawnCharger(x, y, null, hp, true, netId);
             case 'bomber': return this.spawnBomber(x, y, null, hp, true, netId);
             case 'spitter': return this.spawnSpitter(x, y, null, hp, true, netId);
+            case 'splitter': return this.spawnSplitter(x, y, null, hp, true, netId);
+            case 'harrier': return this.spawnHarrier(x, y, null, hp, true, netId);
             // Swarmers are one tilemap object for THREE enemies: a pack
             // spawn centered on a member's current position would give
             // the siblings wrong ids. Spawn one member, under the
@@ -106,16 +109,7 @@ export default class SpawnManager {
     // spawnRemote): the local tilemap path still uses spawnSwarmer's
     // pack of three.
     spawnSwarmerMember(netId, x, y, hp = 3) {
-        let swarmer = this.swarmerGroup.getFirst(false);
-        if (swarmer && swarmer.activate(x, y, hp)) {
-            swarmer.init();
-        } else {
-            swarmer = new Swarmer(this.scene, x, y, hp);
-            this.swarmerGroup.add(swarmer);
-            swarmer.activate(x, y, hp);
-            swarmer.init();
-        }
-        return this.registerNetEnemy(swarmer, 'swarmer', x, y, true, netId);
+        return this._spawnPooledEnemy(this.swarmerGroup, Swarmer, 'swarmer', x, y, hp, true, netId);
     }
 
     setupGroups(scene) {
@@ -160,6 +154,13 @@ export default class SpawnManager {
         this.spitterGroup = this.scene.physics.add.group({
             classType: Spitter,
         });
+        this.splitterGroup = this.scene.physics.add.group({
+            classType: Splitter,
+        });
+        this.harrierGroup = this.scene.physics.add.group({
+            classType: Harrier,
+            allowGravity: false,
+        });
         this.bulletGroup = this.scene.physics.add.group({ allowGravity: false });
         this.softBulletGroup = this.scene.physics.add.group({ allowGravity: false });
         this.itemGroup = this.scene.physics.add.group();
@@ -183,6 +184,8 @@ export default class SpawnManager {
             { group: this.bomberGroup, handler: 'enemyHit', zap: true, walls: true },
             { group: this.swarmerGroup, handler: 'enemyHit', zap: true, walls: true },
             { group: this.spitterGroup, handler: 'enemyHit', zap: true, walls: true },
+            { group: this.splitterGroup, handler: 'enemyHit', zap: true, walls: true },
+            { group: this.harrierGroup, handler: 'enemyHit', zap: true, walls: true },
             { group: this.minibossGroup, handler: 'enemyHit', zap: true, walls: true },
             { group: this.bulletGroup, handler: 'bulletHit', zap: false, walls: false },
             { group: this.softBulletGroup, handler: 'bulletHit', zap: false, walls: false },
@@ -191,6 +194,49 @@ export default class SpawnManager {
             { group: this.staticItemGroup, handler: 'itemHit', zap: false, walls: false },
             { group: this.pvpGroup, handler: 'enemyHit', zap: false, walls: false },
         ];
+    }
+
+    // Pooled single-enemy spawn, shared by the turret-family classes
+    // (turret, charger, bomber, spitter, splitter, harrier) and the
+    // swarmer: reuse an inactive pool member when one is available, else
+    // create fresh. Either way the enemy is activate()d + init()ed and
+    // registered under its netId. The fresh path must activate too — the
+    // constructor can't scale the hitbox before Group.add creates the
+    // body, so without this a fresh spawn kept its unscaled hitbox and
+    // skipped its opening pause (see the Day-53-batch fix in spawnTurret).
+    // setRemote is deliberately NOT called here: bat/sunman need it before
+    // init(), but for every other class registerNetEnemy runs the
+    // transition after init() (see its comment).
+    _spawnPooledEnemy(group, Cls, type, x, y, health, isRemote = false, id = null) {
+        let enemy = group.getFirst(false);
+        if (enemy && enemy.activate(x, y, health)) {
+            enemy.init();
+        } else {
+            // Create new if no usable pooled enemy
+            enemy = new Cls(this.scene, x, y, health);
+            group.add(enemy);
+            enemy.activate(x, y, health);
+            enemy.init();
+        }
+        return this.registerNetEnemy(enemy, type, x, y, isRemote, id);
+    }
+
+    // Boss spawns share one shape too: health from the Tiled object (or
+    // the class max), rematch from the bounty flag, pooled via group.get
+    // (which creates a member when the pool is empty), then
+    // registerNetEnemy. The create() fallback only runs when activate()
+    // refuses the pooled member.
+    _spawnBoss(group, type, x, y, obj, maxHealth, rematch, isRemote = false, id = null) {
+        const props = getProperty(obj);
+        const health = props?.health ?? maxHealth;
+        let boss = group.get(x, y);
+        if (boss) {
+            if (!boss.activate(x, y, health, rematch)) {
+                boss = group.create();
+                boss.activate(x, y, health, rematch);
+            }
+        }
+        return this.registerNetEnemy(boss, type, x, y, isRemote, id);
     }
 
     spawnBat(x, y, obj, health, isRemote = false, id = null) {
@@ -254,20 +300,10 @@ export default class SpawnManager {
     // A per-run set piece guarding the arena — unlike regular ducks it does
     // not respawn.
     spawnBoss(x, y, obj, isRemote = false, id = null) {
-        const props = getProperty(obj);
-        const health = props?.health ?? Boss.MAX_HEALTH;
         // Rematch: after the first kill the bounty flag is set, so any
         // later spawn (level re-entry, or the arena re-entry trigger
         // armed in die()) is hard mode — faster volleys, faster bullets.
-        const rematch = !!GameManager.flags.bossRewardPaid;
-        let boss = this.bossGroup.get(x, y);
-        if (boss) {
-            if (!boss.activate(x, y, health, rematch)) {
-                boss = this.bossGroup.create();
-                boss.activate(x, y, health, rematch);
-            }
-        }
-        return this.registerNetEnemy(boss, 'boss', x, y, isRemote, id);
+        return this._spawnBoss(this.bossGroup, 'boss', x, y, obj, Boss.MAX_HEALTH, !!GameManager.flags.bossRewardPaid, isRemote, id);
     }
 
     // World 1 boss: the Iron Warden (Boss2 class, 3 distinct phases —
@@ -275,20 +311,10 @@ export default class SpawnManager {
     // guarding the World 1 arena — unlike regular ducks it does not
     // respawn.
     spawnBoss2(x, y, obj, isRemote = false, id = null) {
-        const props = getProperty(obj);
-        const health = props?.health ?? Boss2.MAX_HEALTH;
         // Rematch: after the first kill the bounty flag is set, so any
         // later spawn (level re-entry, or the arena re-entry trigger
         // armed in die()) is hard mode — faster volleys, faster bullets.
-        const rematch = !!GameManager.flags.boss2RewardPaid;
-        let boss = this.boss2Group.get(x, y);
-        if (boss) {
-            if (!boss.activate(x, y, health, rematch)) {
-                boss = this.boss2Group.create();
-                boss.activate(x, y, health, rematch);
-            }
-        }
-        return this.registerNetEnemy(boss, 'boss2', x, y, isRemote, id);
+        return this._spawnBoss(this.boss2Group, 'boss2', x, y, obj, Boss2.MAX_HEALTH, !!GameManager.flags.boss2RewardPaid, isRemote, id);
     }
 
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —
@@ -296,20 +322,10 @@ export default class SpawnManager {
     // antechamber before the Iron Warden — unlike regular bombers it does
     // not respawn.
     spawnMiniboss(x, y, obj, isRemote = false, id = null) {
-        const props = getProperty(obj);
-        const health = props?.health ?? Miniboss.MAX_HEALTH;
         // Rematch: after the first kill the bounty flag is set, so any
         // later spawn (level re-entry, or the arena re-entry trigger
         // armed in die()) is hard mode — faster attacks, faster bullets.
-        const rematch = !!GameManager.flags.minibossRewardPaid;
-        let boss = this.minibossGroup.get(x, y);
-        if (boss) {
-            if (!boss.activate(x, y, health, rematch)) {
-                boss = this.minibossGroup.create();
-                boss.activate(x, y, health, rematch);
-            }
-        }
-        return this.registerNetEnemy(boss, 'miniboss', x, y, isRemote, id);
+        return this._spawnBoss(this.minibossGroup, 'miniboss', x, y, obj, Miniboss.MAX_HEALTH, !!GameManager.flags.minibossRewardPaid, isRemote, id);
     }
 
     // World 1 checkpoint marker: records a per-run respawn point
@@ -380,67 +396,21 @@ export default class SpawnManager {
     // old ad-hoc spawnTurret, which was never called from any tilemap.
     spawnTurret(x, y, obj, health = 25, isRemote = false, id = null) {
         const props = getProperty(obj);
-        health = props?.health ?? health;
-        let turret = this.turretGroup.getFirst(false);
-
-        if (turret && turret.activate(x, y, health)) {
-            turret.init();
-            return this.registerNetEnemy(turret, 'turret', x, y, isRemote, id);
-        }
-        // Create new if no usable turret
-        turret = new Turret(this.scene, x, y, health);
-        this.turretGroup.add(turret);
-        // Fresh spawns must activate too: the constructor can't call
-        // scaleCollision (the body doesn't exist until Group.add), so
-        // without this the turret kept its unscaled hitbox and skipped
-        // its 1.2s opening pause. Same order as the pooled path above.
-        turret.activate(x, y, health);
-        turret.init();
-        return this.registerNetEnemy(turret, 'turret', x, y, isRemote, id);
+        return this._spawnPooledEnemy(this.turretGroup, Turret, 'turret', x, y, props?.health ?? health, isRemote, id);
     }
 
     // Flowline shielded charger: armored duck that dashes at the player
     // (Charger class). Pooled like the bat.
     spawnCharger(x, y, obj, health = 30, isRemote = false, id = null) {
         const props = getProperty(obj);
-        health = props?.health ?? health;
-        let charger = this.chargerGroup.getFirst(false);
-
-        if (charger && charger.activate(x, y, health)) {
-            charger.init();
-            return this.registerNetEnemy(charger, 'charger', x, y, isRemote, id);
-        }
-        // Create new if no usable charger
-        charger = new Charger(this.scene, x, y, health);
-        this.chargerGroup.add(charger);
-        // Fresh spawns must activate too (see spawnTurret): without this
-        // the charger kept its unscaled hitbox and skipped its 1.5s
-        // opening pause.
-        charger.activate(x, y, health);
-        charger.init();
-        return this.registerNetEnemy(charger, 'charger', x, y, isRemote, id);
+        return this._spawnPooledEnemy(this.chargerGroup, Charger, 'charger', x, y, props?.health ?? health, isRemote, id);
     }
 
     // World 1 flying bomber: hovers above the fight and drops explosives
     // straight down (Bomber class). Pooled like the turret/charger.
     spawnBomber(x, y, obj, health = 15, isRemote = false, id = null) {
         const props = getProperty(obj);
-        health = props?.health ?? health;
-        let bomber = this.bomberGroup.getFirst(false);
-
-        if (bomber && bomber.activate(x, y, health)) {
-            bomber.init();
-            return this.registerNetEnemy(bomber, 'bomber', x, y, isRemote, id);
-        }
-        // Create new if no usable bomber
-        bomber = new Bomber(this.scene, x, y, health);
-        this.bomberGroup.add(bomber);
-        // Fresh spawns must activate too (see spawnTurret): without this
-        // the bomber kept the bat-sized hitbox instead of 40x40 and
-        // skipped its 1.5s opening pause.
-        bomber.activate(x, y, health);
-        bomber.init();
-        return this.registerNetEnemy(bomber, 'bomber', x, y, isRemote, id);
+        return this._spawnPooledEnemy(this.bomberGroup, Bomber, 'bomber', x, y, props?.health ?? health, isRemote, id);
     }
 
     // World 1 swarmer pack: one tilemap object spawns a cluster of three
@@ -452,23 +422,10 @@ export default class SpawnManager {
         health = props?.health ?? health;
         const pack = [];
         for (const dx of [-48, 0, 48]) {
-            let swarmer = this.swarmerGroup.getFirst(false);
-            if (swarmer && swarmer.activate(x + dx, y, health)) {
-                swarmer.init();
-            } else {
-                swarmer = new Swarmer(this.scene, x + dx, y, health);
-                this.swarmerGroup.add(swarmer);
-                // Fresh spawns must activate too (see spawnTurret): without
-                // this the swarmer kept its unscaled hitbox and skipped its
-                // opening setup.
-                swarmer.activate(x + dx, y, health);
-                swarmer.init();
-            }
             // Each pack member gets its own netId from its own spawn
             // point — the host and the client both derive the same three
             // ids from the one tilemap object.
-            this.registerNetEnemy(swarmer, 'swarmer', x + dx, y, isRemote);
-            pack.push(swarmer);
+            pack.push(this._spawnPooledEnemy(this.swarmerGroup, Swarmer, 'swarmer', x + dx, y, health, isRemote));
         }
         return pack;
     }
@@ -477,22 +434,28 @@ export default class SpawnManager {
     // fireball (Spitter class). Pooled like the turret/charger.
     spawnSpitter(x, y, obj, health = 12, isRemote = false, id = null) {
         const props = getProperty(obj);
-        health = props?.health ?? health;
-        let spitter = this.spitterGroup.getFirst(false);
+        return this._spawnPooledEnemy(this.spitterGroup, Spitter, 'spitter', x, y, props?.health ?? health, isRemote, id);
+    }
 
-        if (spitter && spitter.activate(x, y, health)) {
-            spitter.init();
-            return this.registerNetEnemy(spitter, 'spitter', x, y, isRemote, id);
-        }
-        // Create new if no usable spitter
-        spitter = new Spitter(this.scene, x, y, health);
-        this.spitterGroup.add(spitter);
-        // Fresh spawns must activate too (see spawnTurret): without this
-        // the spitter kept its unscaled hitbox and skipped its 1.5s
-        // opening pause.
-        spitter.activate(x, y, health);
-        spitter.init();
-        return this.registerNetEnemy(spitter, 'spitter', x, y, isRemote, id);
+    // World 2 bulky splitter: slow emerald duck that splits into two
+    // swarmers on death (Splitter class). Pooled like the turret/charger.
+    spawnSplitter(x, y, obj, health = 40, isRemote = false, id = null) {
+        const props = getProperty(obj);
+        return this._spawnPooledEnemy(this.splitterGroup, Splitter, 'splitter', x, y, props?.health ?? health, isRemote, id);
+    }
+
+    // World 2 diving harrier: cyan bat that hovers out of melee reach
+    // and dives at the player (Harrier class). Pooled like the bomber.
+    spawnHarrier(x, y, obj, health = 14, isRemote = false, id = null) {
+        const props = getProperty(obj);
+        return this._spawnPooledEnemy(this.harrierGroup, Harrier, 'harrier', x, y, props?.health ?? health, isRemote, id);
+    }
+
+    // One swarmer, for the splitter's death split (see Splitter.die):
+    // the pack spawn makes three, the split needs exactly one per side.
+    // Local (host) spawn — the remote path has spawnSwarmerMember.
+    spawnSwarmerSingle(x, y, health = 3) {
+        return this._spawnPooledEnemy(this.swarmerGroup, Swarmer, 'swarmer', x, y, health, false);
     }
 
     spawnBooster(x, y, obj) {

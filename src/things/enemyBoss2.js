@@ -1,6 +1,5 @@
 import BaseEnemy from "./_baseEnemy.js";
 import Bullet from "./bullet.js";
-import GameManager from "./GameManager.js";
 
 // WORLD 1's boss — the Iron Warden, holding the arena at the end of World 1.
 //
@@ -551,58 +550,15 @@ export default class Boss2 extends BaseEnemy {
     }
 
     die(player) {
-        // Boss bounty: full 500 only on the first kill of the save (one-time
-        // flag, mirroring flags.bossRewardPaid); a hard-mode rematch pays
-        // 100; any other repeat kill pays a 50-money consolation.
-        // player.updateMoney calls GameManager.save(), so the flag persists
-        // with the payout.
-        const reward = this.rematch ? 100 : (GameManager.flags.boss2RewardPaid ? 50 : 500);
-        GameManager.flags.boss2RewardPaid = true;
         this.scene.player?.playerUI?.hideBossBar(this);
         this.barVisible = false;
         this.gen++; // invalidate any in-flight delayed volleys
         this.dead = true;
-        player.updateMoney(reward);
-        this.dropFirstKillLoot();
-        // Rematch: leaving the arena and coming back re-spawns the boss in
-        // hard mode (see armRematchTrigger). First-kill loot is flag-guarded,
-        // so a rematch can never pay it twice. Host-only (Part 2): a
-        // non-host's puppet death must never re-spawn the boss locally —
-        // if that client later becomes host, onHostChanged re-arms it.
-        if (this.scene.network?.isHost() !== false) {
-            this.armRematchTrigger(this.homeX, this.homeY,
-                () => this.scene.spawnManager?.spawnBoss2(this.homeX, this.homeY));
-        }
+        this.payBossBounty(player, 'boss2RewardPaid', 500);
+        this.dropFirstKillLoot('boss2LootDropped', 'w1boss-1', 'w1boss-2', 'CardFireball');
+        this.armBossRematch(() => this.scene.spawnManager?.spawnBoss2(this.homeX, this.homeY));
         this.emit('die', player);
         this.deactivate();
-    }
-
-    // First-kill loot: two persistent shards plus a fireball weapon card,
-    // dropped near the arena. The shards use 'w1boss-' ids so they persist
-    // via GameManager.collectedItems without polluting the ◆ n/12 World 1
-    // counter (World1 counts only 'w1-' ids) — same convention as the
-    // Flowline boss's 'bossloot-' shards.
-    //
-    // The flag is set and saved only AFTER the spawns succeed (mirroring
-    // Boss.dropFirstKillLoot): if the spawnManager is missing, the flag
-    // stays unset and the loot is retried on the next kill instead of
-    // being lost forever with a burned flag. Drop points are nudged out
-    // of walls/lava via the shared BaseEnemy helper.
-    dropFirstKillLoot() {
-        if (GameManager.flags.boss2LootDropped) return;
-        const sm = this.scene.spawnManager;
-        if (!sm) return;
-        const mkShardObj = (id) => ({ properties: [{ name: 'id', type: 'string', value: id }] });
-        const p1 = this.nudgeDropPoint(this.x - 90, this.y - 60);
-        const p2 = this.nudgeDropPoint(this.x + 90, this.y - 60);
-        const p3 = this.nudgeDropPoint(this.x, this.y - 100);
-        sm.spawnShard(p1.x, p1.y, mkShardObj('w1boss-1'));
-        sm.spawnShard(p2.x, p2.y, mkShardObj('w1boss-2'));
-        sm.spawnCard(p3.x, p3.y, {
-            properties: [{ name: 'type', type: 'string', value: 'CardFireball' }],
-        });
-        GameManager.flags.boss2LootDropped = true;
-        GameManager.save();
     }
 
     deactivate() {

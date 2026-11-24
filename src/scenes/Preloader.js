@@ -103,6 +103,7 @@ export default class Preloader extends Phaser.Scene {
         this.load.tilemapTiledJSON('tilemapYaya1', 'assets/tilemapYaya1.json');
         this.load.tilemapTiledJSON('tilemapFlow', 'assets/tilemapFlow.json');
         this.load.tilemapTiledJSON('tilemapWorld1', 'assets/tilemapWorld1.json');
+        this.load.tilemapTiledJSON('tilemapWorld2', 'assets/tilemapWorld2.json');
 
 
         this.load.spritesheet('devilMan', 'assets/DevilMan.png', {
@@ -205,6 +206,19 @@ export default class Preloader extends Phaser.Scene {
             .filter((key) => !UI_SCENES.has(key));
         const sceneParam = new URLSearchParams(window.location.search).get('scene');
         const paramIsLevel = sceneParam && LEVEL_SCENES.includes(sceneParam);
+        // The saved area gets the same validation as the URL param: a
+        // hand-edited (or stale, post-rename) save can point at a scene
+        // that was never registered, and scene.start on an unknown key
+        // leaves the player on a blank preloader screen — the same
+        // failure Day 31 fixed for the param. Fall back to Home and
+        // clear the saved position, so the bad value self-heals instead
+        // of blank-screening every boot.
+        const savedIsLevel = LEVEL_SCENES.includes(GameManager.area);
+        if (!paramIsLevel && !savedIsLevel) {
+            GameManager.area = 'Home';
+            GameManager.useLastLocation = false;
+            GameManager.save();
+        }
         const startScene = paramIsLevel ? sceneParam : GameManager.area;
         if (paramIsLevel) {
             GameManager.useLastLocation = false;

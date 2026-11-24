@@ -28,3 +28,22 @@ export function mapRangeClamped(value, inMin, inMax, outMin, outMax) {
     // Remap to output range
     return outMin + (outMax - outMin) * t;
 }
+
+// Wrap a game object around the physics world bounds — the same block
+// lived copy-pasted in Pickup.preUpdate and Bullet.preUpdate (bullets
+// and pickups both wrap instead of despawning at the world edge).
+export function wrapInWorldBounds(obj) {
+    const bounds = obj.scene.physics.world.bounds;
+    if (obj.x > bounds.x + bounds.width) {
+        obj.x = bounds.x - obj.width;
+    }
+    if (obj.x + obj.width < bounds.x) {
+        obj.x = bounds.x + bounds.width;
+    }
+    if (obj.y > bounds.y + bounds.height) {
+        obj.y = bounds.y - obj.height;
+    }
+    if (obj.y + obj.height < bounds.y) {
+        obj.y = bounds.y + bounds.height;
+    }
+}

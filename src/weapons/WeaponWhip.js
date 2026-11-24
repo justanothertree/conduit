@@ -148,10 +148,6 @@ export default class WeaponWhip extends WeaponBase {
         const rayData = this.calculateShot(pointer, 260);
         this.rayTickData = rayData;
         this.holding = true;
-        // this.weaponSprite.on('animationcomplete-whip', () => {
-        //     this.meleeRayTick = true;
-        // });
-
         this.scene.time.delayedCall(50, () => this.meleeRayTick = true)
 
         this.weaponSprite.on('animationcomplete-whipend', () => {

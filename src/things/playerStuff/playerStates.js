@@ -16,11 +16,6 @@ export function setupPlayerStates(player) {
         player.dashDuration = 250;
 
         player.wallrunDecayRate = .5;
-        // idle: {
-        //     enter: () => { },
-        //     update: () => { },
-        //     exit: () => { },
-        // },
 
         function lerp(start, end, t) {
             return start + (end - start) * t;
@@ -141,10 +136,6 @@ export function setupPlayerStates(player) {
                             player.setVelocityX(1);
                             player.flipX = false;
                         }
-                        // if (jump) {
-                        //     const jumpHeight = leftJump ? player.wallRunLeft : player.wallRunRight;
-                        //     player.setState('wallJump', { left: leftJump, right: !leftJump, height: jumpHeight });
-                        // }
                     }
                     if (player.body.velocity.y > 350) {
                         player.setVelocityY(lerp(player.body.velocity.y, 350, .035));
@@ -193,14 +184,6 @@ export function setupPlayerStates(player) {
                 update: (delta, input, time) => {
                     const { left, right, jump } = input;
 
-                    //const dir = (left ? -1 : right ? 1 : 0) * (player.speed);
-
-                    // if ((left && !right) || (!left && right)) {
-                    //     player.setVelocityX(dir);
-                    // } else {
-                    //     player.setVelocityX(player.walkLerp(delta, 0, .02));
-                    // }
-
                     if (player.body.blocked.left) {
                         player.setVelocityY(-player.wallRunLeft);
                         player.setVelocityX(-1);
@@ -217,16 +200,6 @@ export function setupPlayerStates(player) {
                         if (player.wallRunLeft <= 0) {
                             player.wallSlide = true;
                         }
-                        // if (!left && !player.stopRun) {
-                        //     player.stopRun = true;
-                        //     player.wallRunLeft = 0;
-                        // }
-
-                        // if (!left && !player.stopRun) {
-                        //     player.stopRun = true;
-                        //     player.wallRunLeft = player.wallRunLeft > 0 ? 0 : player.wallRunLeft;
-                        //     //player.wallrunDecayRate = 3;
-                        // }
                     }
                     if (player.body.blocked.right) {
                         player.setVelocityY(-player.wallRunRight);
@@ -243,16 +216,6 @@ export function setupPlayerStates(player) {
                         if (player.wallRunRight <= 0) {
                             player.wallSlide = true;
                         }
-                        // if (!right && !player.stopRun) {
-                        //     player.stopRun = true;
-                        //     player.wallRunRight = 0;
-                        // }
-
-                        // if (!right && !player.stopRun) {
-                        //     player.stopRun = true;
-                        //     player.wallRunRight = player.wallRunRight > 0 ? 0 : player.wallRunRight;
-                        //     //player.wallrunDecayRate = 3;
-                        // }
                     }
                     if (player.body.blocked.up) {
                         player.wallRunLeft = 0;
@@ -277,11 +240,6 @@ export function setupPlayerStates(player) {
                     if (!player.body.blocked.left && !player.body.blocked.right) {
                         player.wallRunning = false;
                     }
-                    // !jump || 
-                    // if (((right && jump) && leftBuffer) || ((left && jump) && rightBuffer)) {
-                    //     const jumpHeight = leftBuffer ? player.wallRunLeft : player.wallRunRight;
-                    //     player.setState('wallJump', { left: leftBuffer, right: rightBuffer, height: jumpHeight })
-                    // }
 
                 },
                 exit: () => {

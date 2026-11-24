@@ -1,6 +1,5 @@
 import BaseEnemy from "./_baseEnemy.js";
 import Bullet from "./bullet.js";
-import GameManager from "./GameManager.js";
 
 // FLOWLINE's first real boss — a bigger, meaner duck holding the arena at
 // the end of Flowline, replacing the old scaled-duck mini-boss.
@@ -435,54 +434,14 @@ export default class Boss extends BaseEnemy {
     }
 
     die(player) {
-        // Boss bounty: full 500 only on the first kill of the save (one-time
-        // flag, mirroring flags.flowComplete); a hard-mode rematch pays 100;
-        // any other repeat kill pays a 50-money consolation.
-        // player.updateMoney calls GameManager.save(), so the flag persists
-        // with the payout.
-        const reward = this.rematch ? 100 : (GameManager.flags.bossRewardPaid ? 50 : 500);
-        GameManager.flags.bossRewardPaid = true;
         this.scene.player?.playerUI?.hideBossBar(this);
         this.barVisible = false;
         this.dead = true;
-        player.updateMoney(reward);
-        this.dropFirstKillLoot();
-        // Rematch: leaving the arena and coming back re-spawns the boss in
-        // hard mode (see armRematchTrigger). First-kill loot is flag-guarded,
-        // so a rematch can never pay it twice. Host-only (Part 2): a
-        // non-host's puppet death must never re-spawn the boss locally —
-        // if that client later becomes host, onHostChanged re-arms it.
-        if (this.scene.network?.isHost() !== false) {
-            this.armRematchTrigger(this.homeX, this.homeY,
-                () => this.scene.spawnManager?.spawnBoss(this.homeX, this.homeY));
-        }
+        this.payBossBounty(player, 'bossRewardPaid', 500);
+        this.dropFirstKillLoot('bossLootDropped', 'bossloot-1', 'bossloot-2', 'CardFalcion');
+        this.armBossRematch(() => this.scene.spawnManager?.spawnBoss(this.homeX, this.homeY));
         this.emit('die', player);
         this.deactivate();
-    }
-
-    // First-kill loot: two persistent shards plus one good weapon card,
-    // dropped near the arena. The shards use 'bossloot-' ids so they persist
-    // via GameManager.collectedItems without polluting the ◆ n/12 Flowline
-    // counter (levelShardsFound only counts 'flow-' ids).
-    //
-    // The flag is set and saved only AFTER the spawns succeed: if the
-    // spawnManager is missing, the flag stays unset and the loot is retried
-    // on the next kill instead of being lost forever with a burned flag.
-    dropFirstKillLoot() {
-        if (GameManager.flags.bossLootDropped) return;
-        const sm = this.scene.spawnManager;
-        if (!sm) return;
-        const mkShardObj = (id) => ({ properties: [{ name: 'id', type: 'string', value: id }] });
-        const p1 = this.nudgeDropPoint(this.x - 90, this.y - 60);
-        const p2 = this.nudgeDropPoint(this.x + 90, this.y - 60);
-        const p3 = this.nudgeDropPoint(this.x, this.y - 100);
-        sm.spawnShard(p1.x, p1.y, mkShardObj('bossloot-1'));
-        sm.spawnShard(p2.x, p2.y, mkShardObj('bossloot-2'));
-        sm.spawnCard(p3.x, p3.y, {
-            properties: [{ name: 'type', type: 'string', value: 'CardFalcion' }],
-        });
-        GameManager.flags.bossLootDropped = true;
-        GameManager.save();
     }
 
     deactivate() {

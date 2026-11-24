@@ -96,8 +96,20 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     // client must NOT broadcast enemy state — its fresh scene is
     // full-HP fiction, and one tick of it would reset the shared
     // level (boss HP included) for everyone before the handover
-    // lands. Cleared when the server acks the re-stamped sync.
-    this._pendingRestart = false;
+    // lands. It holds the restart TOKEN for that sync (not just a
+    // boolean): only the ack echoing that token clears it, so an
+    // in-flight ack for an ordinary pre-restart sync can no longer
+    // drop the suppression early. _restartSyncSent marks the token
+    // as already carried by a sync, so a second sync before the ack
+    // doesn't re-stamp the server. The 5s fallback timer (see
+    // flagRestart) covers the old server, whose acks carry no token.
+    this._pendingRestart = null;
+    this._restartSyncSent = false;
+    this._restartClearTimer = null;
+    // Item 5 — the last stamp host seen by recomputeHost (see
+    // there): when it changes, the old stamp host's liveness is
+    // stale and _hostStateSeenAt must reset with it.
+    this._lastStampHost = undefined;
 
     // The server URL is configurable: VITE_SERVER_URL (from
     // .env.production — Evan fills in his own Render URL when he
@@ -150,11 +162,12 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       // Initial sync request after gathering local player data
       const data = GameManager.getNetworkData(this.scene.scene.key);
 
-      // Item 4 — a multiplayer restart re-syncs with restart:true
+      // Item 4 — a multiplayer restart re-syncs with restart:<token>
       // (see flagRestart): the server re-stamps enteredAt, so the
       // other player in the level becomes host with live state.
       const syncPayload = { data };
-      if (this.consumeRestartFlag()) syncPayload.restart = true;
+      const restartToken = this.consumeRestartFlag();
+      if (restartToken) syncPayload.restart = restartToken;
       this.socket.emit('playerSyncRequest', syncPayload);
     });
 
@@ -214,12 +227,15 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     this.socket.on('playerSyncAck', (ack) => {
       const enteredAt = ack?.enteredAt;
       if (!Number.isFinite(enteredAt)) return;
-      // Item 4 — a finite ack after a restart means the server has
-      // processed a post-restart sync: the handover has landed (new
-      // stamp on the new server) or the old server ignored the flag
-      // (then the preserved-dead fallback from the previous batch
-      // applies instead). Either way, stop suppressing broadcasts.
-      if (this._pendingRestart) this._pendingRestart = false;
+      // Item 4 — only the ack echoing MY restart token clears the
+      // suppression: the server echoes the token it re-stamped with,
+      // so an in-flight ack for an ordinary pre-restart sync (or
+      // for another client's restart) can no longer drop the
+      // handover early. The 5s fallback (see flagRestart) covers
+      // the old server, whose acks carry no token at all.
+      if (this._pendingRestart && ack?.restart === this._pendingRestart) {
+        this._clearRestartFlag();
+      }
       if (this._sceneEnteredAt === enteredAt) return;
       this._sceneEnteredAt = enteredAt;
       this.recomputeHost();
@@ -475,12 +491,38 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
   // below). First call just records it — there is no previous host
   // to transition from.
   recomputeHost() {
+    // Item 5 — the stamp host changed (the old one disconnected
+    // mid-failover, or a new player took seniority): _hostStateSeenAt
+    // measures the OLD stamp host's liveness, and a stale value
+    // would make the election think the NEW stamp host is silent —
+    // with 3+ players the wrong client then acts as host. Reset it
+    // (and the retake streak) whenever the stamp host changes.
+    // Deliberately NOT reset on every effective-host change: the
+    // failover itself changes the effective host while
+    // _hostStateSeenAt is still the (stale, >3s) proof the stamp
+    // host went quiet — clearing it there would make
+    // getEffectiveHostId return the stamp host again (no liveness
+    // recorded) and un-do the failover on the next tick. The stamp
+    // host is the right key: it only changes on disconnect /
+    // level-change, which is exactly when the old liveness goes
+    // stale. recomputeHost is the one funnel every election change
+    // passes through (joins, leaves, syncs, acks, the watchdog),
+    // so the reset lands no matter which event drove the change. The
+    // reset runs BEFORE the effective host is computed below: the
+    // stale liveness would otherwise poison this very call's
+    // election (eff would still read as the failover candidate for
+    // up to a watchdog tick after the stamp host changed).
+    const stamp = this.getHostId();
+    if (stamp !== this._lastStampHost) {
+      this._lastStampHost = stamp;
+      this._hostStateSeenAt = undefined;
+      this._stampHostStreakStart = null;
+    }
+    const eff = this.getEffectiveHostId();
     // Item 8b — maintain the failover window: when the effective
     // host stops being the stamp host, the failover started (the
     // hold clock runs from here); when it returns to the stamp
     // host, the failover is over.
-    const eff = this.getEffectiveHostId();
-    const stamp = this.getHostId();
     if (eff && stamp && eff !== stamp) {
       if (!this._failoverAt) this._failoverAt = Date.now();
     } else if (eff === stamp) {
@@ -522,6 +564,7 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     this._sceneEnteredAt = undefined;
     this._netSeenAlive.clear();
     this._hostStateSeenAt = undefined;
+    this._lastStampHost = undefined;
     this._failoverAt = null;
     this._stampHostStreakStart = null;
     // A level change clears the preserved dead set — re-entry is a
@@ -603,20 +646,44 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
   // Item 4 — multiplayer restart handover. respawnPlayer() calls
   // flagRestart() before the scene restart; the next sync (the new
   // Player's constructor sync, or a reconnect) then carries
-  // restart:true, and the server re-stamps enteredAt — the
+  // restart:<token>, and the server re-stamps enteredAt — the
   // restarting player becomes newest, so the OTHER player in the
   // level becomes longest-present and takes over as host with its
-  // live enemy state. The flag stays set until the ack for that
-  // sync lands (see playerSyncAck), and while it is set this
+  // live enemy state. The flag stays set until the ack echoing that
+  // token lands (see playerSyncAck), and while it is set this
   // client broadcasts no enemy state (see broadcastEnemyState).
-  // Solo restarts never set it. On the old server the flag is
-  // ignored and the preserved-dead fallback below still applies.
+  // Solo restarts never set it. On the old server the token is
+  // ignored and the preserved-dead fallback below still applies —
+  // and the 5s fallback timer bounds the suppression there, since
+  // an old-server ack carries no token to match.
   flagRestart() {
-    this._pendingRestart = true;
+    this._pendingRestart = 'restart-' + Date.now().toString(36)
+      + '-' + Math.random().toString(36).slice(2, 8);
+    this._restartSyncSent = false;
+    if (this._restartClearTimer) clearTimeout(this._restartClearTimer);
+    this._restartClearTimer = setTimeout(() => {
+      this._restartClearTimer = null;
+      if (this._pendingRestart) this._clearRestartFlag();
+    }, 5000);
   }
 
+  _clearRestartFlag() {
+    this._pendingRestart = null;
+    this._restartSyncSent = false;
+    if (this._restartClearTimer) {
+      clearTimeout(this._restartClearTimer);
+      this._restartClearTimer = null;
+    }
+  }
+
+  // Returns the restart token exactly once per flag — the first
+  // sync after flagging carries it, later syncs before the ack
+  // don't, so the server re-stamps enteredAt once instead of on
+  // every sync until the ack lands.
   consumeRestartFlag() {
-    return this._pendingRestart === true;
+    if (!this._pendingRestart || this._restartSyncSent) return null;
+    this._restartSyncSent = true;
+    return this._pendingRestart;
   }
 
   // Host death-restart (Part 2): snapshot the shared dead set

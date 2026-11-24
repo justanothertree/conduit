@@ -50,6 +50,11 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
         this.jumpPower = this.baseJumpPower;
         this.jumpMax = 400;
         this.canJump = true;
+        // Wing flap: one air jump per airtime. Set true whenever the
+        // player is grounded again (resetJump); cleared when a flap
+        // fires. It is NOT tied to the ground jump — walking off a
+        // ledge leaves it available too ("per being off the ground").
+        this.canFlap = true;
         this.canDash = true;
         this.canResetDash = true;
         this.dashSpeed = 900;
@@ -175,9 +180,6 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
             if (e?.repeat) return;
             if (this.body.blocked.down && !this.chatting || !this.alive) {
                 this.respawnPlayer();
-                // GameManager.useLastLocation = false;
-                // GameManager.save();
-                // this.scene.scene.restart();
             }
         });
 
@@ -408,8 +410,8 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
         return playerGetInput(this);
     }
 
-    setState(newState, input) {
-        return playerSetState(this, newState, input);
+    setState(newState, input, force = false) {
+        return playerSetState(this, newState, input, force);
     }
 
     walkLerp(delta, a, modify) {
@@ -427,6 +429,9 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
 
     resetJump(dash = true) {
         this.canJump = true;
+        // Landed (resetJump only runs from grounded states + the
+        // constructor): the next airtime gets its flap back.
+        this.canFlap = true;
         this.wallRunLeft = 540;
         this.wallRunRight = 540;
         this.wallJumpLeftMin = 540;

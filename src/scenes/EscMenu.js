@@ -390,7 +390,7 @@ export default class EscMenu extends Phaser.Scene {
     openNameInput() {
         this.nameInput = this.add.dom(600, 300).createFromHTML(`
             <input type="text" id="nameInput" name="name" placeholder="Enter name"
-                   aria-label="Player name"
+                   aria-label="Player name" maxlength="64" enterkeyhint="done"
                    style="font-size: 20px; width: 200px; padding: 5px;" />
         `).setOrigin(0.5);
         this.menuPanel.add(this.nameInput);

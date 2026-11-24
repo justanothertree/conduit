@@ -38,11 +38,16 @@ export default class WeaponShurikan extends WeaponBase {
 
         const { start, vector, direction } = this.calculateShot(pointer, 1000);
 
+        // Shard-shop Chain line: +1 chain jump per level on top of the
+        // base chainCount (1, or 5 with shurikan upgrade A). Read live
+        // so a purchase applies without re-equipping.
+        const chain = this.chainCount + this.shardChain();
+
         const projectile = new ShurikanProjectile(this.scene, start.x, start.y, this.player,
             this,
-            this.chainCount, 
+            chain,
             this.baseDamage,
-            this.initialTargets, 
+            this.initialTargets,
         );
         projectile.setVelocity(vector.x, vector.y);
 
@@ -67,7 +72,7 @@ export default class WeaponShurikan extends WeaponBase {
             extraVelocities.push({ x: vx, y: vy });
             const extra = new ShurikanProjectile(this.scene, start.x, start.y, this.player,
                 this,
-                this.chainCount,
+                chain,
                 this.baseDamage,
                 this.initialTargets,
             );
@@ -77,7 +82,7 @@ export default class WeaponShurikan extends WeaponBase {
         // Chain count + initial targets ride the throw so the receiver's
         // ghost shurikan chains the same way (visual-only, against the
         // receiver's own local enemies — see ShurikanProjectile.enemyHit).
-        this.player.network.socket.emit('shurikanthrow', { start, direction, extras: extraVelocities, chain: this.chainCount, targets: this.initialTargets })
+        this.player.network.socket.emit('shurikanthrow', { start, direction, extras: extraVelocities, chain, targets: this.initialTargets })
 
         this.playThrowSound();
     }

@@ -13,10 +13,14 @@ export function playerWalkLerp(player, delta, a, modify) {
     return Phaser.Math.Linear(player.body.velocity.x, a, modify);
 }
 
-export function playerSetState(player, newState, input) {
+export function playerSetState(player, newState, input, force = false) {
     if (!player.scene) return;
     if (player.scene.time.now < player.stateLockout) return;
-    if (newState === player.currentState) return;
+    // Same-state re-entry is normally a no-op — except a forced one:
+    // the wing flap re-enters 'jump' mid-rise (a fast double-tap
+    // during the first ~150ms), and without force the flap would be
+    // consumed with no effect.
+    if (newState === player.currentState && !force) return;
 
     if (newState === 'idle' && !player.body.blocked.down) {
         newState = 'fall';
@@ -33,28 +37,53 @@ export function playerGetInput(player) {
     const touchCrouch = !!document.crouchButton?.isClicked;
     const touchSlam = touchCrouch && !player._prevTouchCrouch;
     player._prevTouchCrouch = touchCrouch;
+    // Jump rising edge, keyboard + touch alike: the wing flap needs a
+    // FRESH Space press while airborne — holding Space from the ground
+    // jump must not burn it on leaving the ground. (Same manual edge
+    // detect as touchSlam above; JustDown on the keyboard key would
+    // miss the touch Jump button.)
+    const jumpHeld = player.controls.jump.isDown || document.jumpButton.isClicked;
+    const jumpPressed = jumpHeld && !player._prevJump;
+    player._prevJump = jumpHeld;
+    // Up is the W key / touch Heal flag — the same physical input the
+    // heal state reads. The joystick's up direction drives the Heal
+    // flag too (touchAim.computeJoystickInput), so phones get Up from
+    // the stick, not from the pause menu.
+    const upHeld = player.controls.up.isDown || document.healButton.isClicked;
     // DOM panels (inventory, shard shop) pause all game input while open —
     // keyboard and touch alike. The touch overlay is also hidden via
     // updateOverlayBlock; this covers the keyboard side.
     if (document.getElementById('inventory-panel') || document.getElementById('shard-shop')) {
-        return { left: false, right: false, jump: false, dash: false, crouch: false, heal: false, slam: false };
+        return { left: false, right: false, jump: false, jumpPressed: false, up: false, dash: false, crouch: false, heal: false, slam: false };
     }
     return {
         left: player.controls.left.isDown || document.leftButton.isClicked,
         right: player.controls.right.isDown || document.rightButton.isClicked,
-        jump: player.controls.jump.isDown || document.jumpButton.isClicked,
+        jump: jumpHeld,
+        jumpPressed,
+        up: upHeld,
         dash: player.controls.dash.isDown || document.dashButton.isClicked,
         crouch: player.controls.down.isDown || document.crouchButton.isClicked,
-        heal: player.controls.up.isDown || document.healButton.isClicked,
+        heal: upHeld,
         slam: Phaser.Input.Keyboard.JustDown(player.controls.down) || touchSlam,
     };
 }
 
 export function playerDecideState(player, input, delta) {
-    const { left, right, jump, dash, crouch, heal, slam } = input;
+    const { left, right, jump, jumpPressed, up, dash, crouch, heal, slam } = input;
 
     if (dash && player.canDash && !player.isDashing) return player.setState('dash', input);
     if ((slam && !player.slamCD && !player.body.blocked.down)) return player.setState('slam', input);
+    // Wing flap — one air jump per airtime. Checked BEFORE the ground
+    // jump so a fast re-press during the initial rise still flaps
+    // (canJump is still true for ~150ms there); the !blocked.down
+    // guard is what keeps a grounded Up + Space a plain jump that
+    // never consumes the flap. Lockout (e.g. mid-dash) skips the
+    // flap without consuming it — the player can press again after.
+    if (jumpPressed && up && player.canFlap && !player.body.blocked.down
+        && player.scene.time.now >= player.stateLockout) {
+        return playerFlap(player, input);
+    }
     if (jump && player.canJump) return player.setState('jump', input);
     if (heal) return player.setState('heal');
     if ((crouch)) return player.setState('crouch', input);
@@ -65,6 +94,43 @@ export function playerDecideState(player, input, delta) {
     player.meditateTimer += delta / 1000;
     if (player.meditateTimer > 3) return player.setState('meditate');
     return player.setState('idle', input);
+}
+
+// Wing flap: one air jump per airtime, at the SAME jump power as
+// the ground jump — it re-enters the 'jump' state (forced, so a
+// fast double-tap mid-rise isn't swallowed), so the variable-height
+// behavior falls out of the existing code path: hold Space to keep
+// rising, release to cut it. Landing resets canFlap via resetJump.
+export function playerFlap(player, input) {
+    player.canFlap = false;
+    player.setState('jump', input, true);
+    spawnFlapPuff(player);
+}
+
+// Flap visual: the jump animation already plays (the flap re-enters
+// the jump state), so this is just a small white puff at the feet to
+// make the second jump readable. No dedicated wing art exists — the
+// texture is generated at runtime, no new asset (art direction is
+// Yaya's call).
+function spawnFlapPuff(player) {
+    const scene = player.scene;
+    if (!scene?.add?.particles) return;
+    if (!scene.textures.exists('flapPuff')) {
+        const g = scene.make.graphics({ add: false });
+        g.fillStyle(0xffffff, 1);
+        g.fillCircle(8, 8, 7);
+        g.generateTexture('flapPuff', 16, 16);
+        g.destroy();
+    }
+    const emitter = scene.add.particles(player.x, player.y + 30, 'flapPuff', {
+        speed: { min: 20, max: 90 },
+        lifespan: 350,
+        scale: { start: 0.8, end: 0 },
+        alpha: { start: 0.7, end: 0 },
+        emitting: false,
+    });
+    emitter.explode(10);
+    scene.time.delayedCall(600, () => emitter.destroy());
 }
 
 export function playerHandleInput(player, time, delta) {

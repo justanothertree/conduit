@@ -146,6 +146,20 @@ export default class Home extends BaseGame {
                 tint: 0xFF6600,
                 targetScene: 'World1',
             },
+            // World 2 — the second World 1 stage. Deep sky blue, west
+            // of the World 1 portal on the same plaza top (y=3200):
+            // 1100px from it, so the two 140px portal boxes can never
+            // overlap the player at once (see the freeze note below),
+            // and 530px east of the devil shop — clear of his 150px
+            // interact radius. Walking west from spawn (3200, 3150)
+            // passes World 1's portal first, then World 2's.
+            portalWorld2: {
+                x: 1700,
+                y: 3090,
+                tex: 'portal3',
+                tint: 0x00BFFF,
+                targetScene: 'World2',
+            },
         }
 
         Object.entries(this.portalData).forEach(([key, data]) => {
@@ -168,6 +182,11 @@ export default class Home extends BaseGame {
         this.add.text(2800, 3010, 'WORLD 1', {
             fontSize: '18px',
             color: '#FF6600',
+            fontStyle: 'bold',
+        }).setOrigin(.5);
+        this.add.text(1700, 3010, 'WORLD 2', {
+            fontSize: '18px',
+            color: '#00BFFF',
             fontStyle: 'bold',
         }).setOrigin(.5);
 
@@ -225,6 +244,10 @@ export default class Home extends BaseGame {
                 case 'World1':
                     x = this.portalData['portalWorld1'].x;
                     y = this.portalData['portalWorld1'].y;
+                    break;
+                case 'World2':
+                    x = this.portalData['portalWorld2'].x;
+                    y = this.portalData['portalWorld2'].y;
                     break;
                 case 'Level2':
                     x = this.portalData['portal2'].x;

@@ -23,22 +23,42 @@ const BASE_URL = BIN_ID ? `https://api.jsonbin.io/v3/b/${BIN_ID}` : null;
 // Object.prototype.
 let highScores = Object.create(null);
 
+// Score floors: a time no real run of the level could beat, in
+// seconds. Flowline (160x100 tiles, mini-boss arena) and World 1
+// are full levels — even a perfect run takes far longer than 30s;
+// any other level defaults to 5s. A time at or below the floor (or
+// <= 0) is a forged or broken submission, not a run.
+const MIN_SCORE_TIME_SECONDS = 5;
+const MIN_TIME_BY_LEVEL = { LevelFlow: 30, World1: 30 };
+// Stored-score caps: one client must not be able to grow the maps
+// unboundedly. Real levels number ~16 and real players per level
+// far fewer than this; the caps only bite on abuse.
+const MAX_SCORE_LEVELS = 64;
+const MAX_SCORE_PLAYERS_PER_LEVEL = 256;
+
 // Rebuild a score record into null-prototype maps, keeping only
 // well-formed entries (string level/player <= 64 chars, finite time).
 // Used for the JSONBin payload, so a hostile key in stored data can
-// never pollute Object.prototype.
+// never pollute Object.prototype. Enforces the stored-score caps
+// too, so a hostile payload can't smuggle in an unbounded map.
 function toScoreStore(record) {
   const store = Object.create(null);
   if (!record || typeof record !== 'object') return store;
+  let levelCount = 0;
   for (const [level, players] of Object.entries(record)) {
     if (typeof level !== 'string' || !level || level.length > 64) continue;
     if (!players || typeof players !== 'object') continue;
+    if (levelCount >= MAX_SCORE_LEVELS) break;
+    levelCount += 1;
     const levelStore = Object.create(null);
+    let playerCount = 0;
     for (const [player, data] of Object.entries(players)) {
       if (typeof player !== 'string' || !player || player.length > 64) continue;
+      if (playerCount >= MAX_SCORE_PLAYERS_PER_LEVEL) break;
       const t = data && typeof data === 'object' ? Number(data.time) : NaN;
       if (!Number.isFinite(t)) continue;
       levelStore[player] = { time: t };
+      playerCount += 1;
     }
     store[level] = levelStore;
   }
@@ -102,7 +122,6 @@ const io = new Server(server, {
       "https://krazay17.github.io",
       "https://justanothertree.github.io",
       "http://localhost:5173",
-      "http://10.0.0.194:5173",
     ],
     methods: ["GET", "POST"]
   }
@@ -113,10 +132,15 @@ const players = {};
 // loadHighScores() Promise to a filename and passed it to
 // fs.existsSync, so the path was dead. JSONBin is the only store.)
 
-// Save on shutdown
+// Save on shutdown — await the flush before exiting, so a deploy
+// restart (Render sends SIGTERM) doesn't lose the latest scores.
+// The 'exit' handler below can't await, so it stays a best-effort
+// no-op for async saves; SIGINT/SIGTERM are the real flush paths.
 process.on('SIGINT', () => {
-  saveHighScores();
-  process.exit();
+  saveHighScores().finally(() => process.exit(0));
+});
+process.on('SIGTERM', () => {
+  saveHighScores().finally(() => process.exit(0));
 });
 process.on('exit', () => {
   saveHighScores();
@@ -145,19 +169,115 @@ function getScores() {
 // next-longest-present player becomes the effective host (the three
 // host gates below all read this function). A player with no
 // lastStateAt has never broadcast as host, so it is never skipped
-// for silence. A skipped host that resumes broadcasting is dropped
-// by the gates until the effective host goes quiet or disconnects —
-// the client-side yield-back (NetworkManager) covers the handover
-// the other way.
+// for silence.
+//
+// Failover hold (mirrors the client's hysteresis in NetworkManager,
+// same constants and rationale): once a failover has taken effect,
+// the failover host keeps authority for HOST_HOLD_MS even if the
+// stamp host resumes sending — 10s covers a brief backgrounding
+// (check a notification, switch apps) plus the socket's reconnect
+// time, while a host that never comes back is simply never
+// retaken. After the hold, the stamp host retakes only after
+// HOST_RETAKE_MS of STEADY packets (~24 at 12Hz, proving the tab's
+// timers are actually running again rather than a single burst
+// flushed when a throttled tab wakes), with any gap over
+// HOST_STREAK_GAP_MS restarting the streak. Without the hold, a
+// resumed host retook on its first packet — lastStateAt is stamped
+// BEFORE the host check in enemyStateRequest (so a resumed host can
+// re-register as alive instead of staying stale-skipped forever) —
+// while the clients still held the failover host for 10s, leaving
+// up to ~12s with no enemy state applied anywhere.
 const HOST_SILENCE_MS = 3000;
-function getLevelHostId(sceneKey) {
-  const now = Date.now();
+const HOST_HOLD_MS = 10000;
+const HOST_RETAKE_MS = 2000;
+const HOST_STREAK_GAP_MS = 1000;
+// Per-scene failover-hold state, keyed by sceneKey:
+// { stampHost, failoverAt, streakStart, lastStampPacketAt }.
+// stampHost is the stamp host this record belongs to: when the stamp
+// host changes (the old one disconnected), the record resets, so a
+// departed host's liveness can never gate the new election.
+const hostFailover = Object.create(null);
+
+// The stamp host: earliest-entered player in the scene, ignoring
+// silence. The effective host (getLevelHostId) may differ while a
+// failover hold is running.
+function getStampHostId(sceneKey) {
   let host = null;
   let hostEnteredAt = Infinity;
   for (const [id, rec] of Object.entries(players)) {
     if (rec.data?.scene !== sceneKey) continue;
     const enteredAt = Number.isFinite(rec.data?.enteredAt) ? rec.data.enteredAt : Infinity;
-    if (Number.isFinite(rec.lastStateAt) && now - rec.lastStateAt > HOST_SILENCE_MS) continue;
+    if (enteredAt < hostEnteredAt || (enteredAt === hostEnteredAt && (host === null || id < host))) {
+      host = id;
+      hostEnteredAt = enteredAt;
+    }
+  }
+  return host;
+}
+
+function getLevelHostId(sceneKey) {
+  const now = Date.now();
+  const stampHost = getStampHostId(sceneKey);
+  if (!stampHost) {
+    delete hostFailover[sceneKey];
+    return null;
+  }
+  // Failover already in progress for THIS stamp host: the hold and
+  // the retake streak govern alone. lastStateAt must NOT be read
+  // here — enemyStateRequest stamps it BEFORE the host check (so a
+  // resumed host can re-register as alive), so a freshness read
+  // would always say "fresh" for the packet under test and the hold
+  // would never hold.
+  const state = hostFailover[sceneKey];
+  if (state && state.stampHost === stampHost) {
+    const failoverHost = getNextHostId(sceneKey, stampHost);
+    if (!failoverHost) {
+      delete hostFailover[sceneKey];
+      return stampHost; // alone now: nobody else to hold for
+    }
+    if (!state.failoverAt) state.failoverAt = now;
+    // In failover: hold the new host for HOST_HOLD_MS even if the
+    // stamp host resumes sending.
+    if (now - state.failoverAt < HOST_HOLD_MS) return failoverHost;
+    // After the hold, yield back only on sustained stamp-host
+    // liveness — steady packets for HOST_RETAKE_MS with no gap over
+    // HOST_STREAK_GAP_MS (the streak is maintained in
+    // enemyStateRequest, before the host check, so a held-out stamp
+    // host still accrues it while its packets are dropped).
+    if (state.streakStart !== null
+      && now - state.streakStart >= HOST_RETAKE_MS
+      && state.lastStampPacketAt !== null
+      && now - state.lastStampPacketAt <= HOST_STREAK_GAP_MS) {
+      delete hostFailover[sceneKey];
+      return stampHost;
+    }
+    return failoverHost;
+  }
+  // No failover in progress: a fresh stamp host is the host, and a
+  // silent one hands over (starting the hold clock).
+  const stampRec = players[stampHost];
+  const stampFresh = !Number.isFinite(stampRec?.lastStateAt)
+    || now - stampRec.lastStateAt <= HOST_SILENCE_MS;
+  if (stampFresh) {
+    delete hostFailover[sceneKey];
+    return stampHost;
+  }
+  const failoverHost = getNextHostId(sceneKey, stampHost);
+  if (!failoverHost) return stampHost; // alone: nobody else to fail over to
+  hostFailover[sceneKey] = {
+    stampHost, failoverAt: now, streakStart: null, lastStampPacketAt: null,
+  };
+  return failoverHost;
+}
+
+// Next-longest-present player in the scene after the given host
+// (the failover candidate), or null when there is none.
+function getNextHostId(sceneKey, excludeId) {
+  let host = null;
+  let hostEnteredAt = Infinity;
+  for (const [id, rec] of Object.entries(players)) {
+    if (id === excludeId || rec.data?.scene !== sceneKey) continue;
+    const enteredAt = Number.isFinite(rec.data?.enteredAt) ? rec.data.enteredAt : Infinity;
     if (enteredAt < hostEnteredAt || (enteredAt === hostEnteredAt && (host === null || id < host))) {
       host = id;
       hostEnteredAt = enteredAt;
@@ -179,6 +299,10 @@ const RATE_LIMITS = {
   enemyStateRequest: 30,
   enemyHitRequest: 40,
   enemyShotRequest: 30,
+  // A legit client submits at most one score per finish; 5/s leaves
+  // headroom for a fast double-finish while a spammer's flood is
+  // dropped after the first five.
+  highScoreRequest: 5,
 };
 const RATE_WINDOW_MS = 1000;
 function checkRate(socket, event) {
@@ -233,6 +357,12 @@ io.on('connection', (socket) => {
     // level becomes longest-present and takes over as host with its
     // live enemy state — dead enemies stay dead, living ones keep
     // their HP — instead of the fresh scene resetting the level.
+    // restart carries a client-generated token (not just `true`):
+    // the token is echoed in the ack below, so only the ack for
+    // THAT sync clears the client's broadcast suppression — an
+    // in-flight ack for an ordinary pre-restart sync used to clear
+    // it and let one full-HP broadcast tick out before the handover
+    // landed.
     // A disconnect deletes the record, so
     // a player who leaves and comes back is stamped fresh (newest).
     // The stamp is written INTO the stored data object, so it rides
@@ -242,7 +372,8 @@ io.on('connection', (socket) => {
     // never compared: every stamp comes from this one clock, so
     // every client elects the same host.
     const sceneChanged = !prev || prev.data?.scene !== newScene;
-    const isRestart = payload.restart === true;
+    const isRestart = typeof payload.restart === 'string'
+      && payload.restart.length > 0 && payload.restart.length <= 64;
     const sceneEnteredAt = (sceneChanged || isRestart) ? Date.now() : (prev.sceneEnteredAt ?? Date.now());
     // Item 3 — carry lastStateAt across the record rebuild: the
     // sync arrives every ~500ms and would otherwise wipe the stamp
@@ -268,8 +399,12 @@ io.on('connection', (socket) => {
     }
     // Item 2 — ack the sender with its own stamp. A client never
     // sees its own data in a broadcast, so without this it could
-    // not compare its entry time against the other players'.
-    socket.emit('playerSyncAck', { enteredAt: sceneEnteredAt });
+    // not compare its entry time against the other players'. A
+    // restart sync's token rides back in the ack, so the client can
+    // match it to the sync it sent.
+    socket.emit('playerSyncAck', isRestart
+      ? { enteredAt: sceneEnteredAt, restart: payload.restart }
+      : { enteredAt: sceneEnteredAt });
   });
 
   socket.on('pingCheck', () => {
@@ -395,6 +530,23 @@ io.on('connection', (socket) => {
     // earliest non-stale, and a spammer that keeps itself fresh is
     // by definition alive and broadcasting — a fine host candidate.
     players[socket.id].lastStateAt = Date.now();
+    // Failover hold — retake streak: while a failover is in
+    // progress for this scene, a packet from the STAMP host accrues
+    // steady-liveness toward the HOST_RETAKE_MS yield-back. A gap
+    // over HOST_STREAK_GAP_MS restarts the streak, so a single burst
+    // flushed when a throttled tab wakes can never count as
+    // sustained liveness. Maintained here, before the host check,
+    // so a held-out stamp host still accrues it while its packets
+    // are dropped by the hold.
+    const failoverState = hostFailover[payload.sceneKey];
+    if (failoverState && failoverState.stampHost === socket.id) {
+      const nowMs = Date.now();
+      if (failoverState.lastStampPacketAt === null
+        || nowMs - failoverState.lastStampPacketAt > HOST_STREAK_GAP_MS) {
+        failoverState.streakStart = nowMs;
+      }
+      failoverState.lastStampPacketAt = nowMs;
+    }
     if (getLevelHostId(payload.sceneKey) !== socket.id) return;
     if (!Array.isArray(payload.enemies) || payload.enemies.length > 48) return;
     const enemies = [];
@@ -483,6 +635,10 @@ io.on('connection', (socket) => {
   });
 
   socket.on('highScoreRequest', async (score) => {
+    // Rate-capped like the other events: a flood of score
+    // submissions is dropped after the first five per second.
+    if (!checkRate(socket, 'highScoreRequest')) return;
+    let changed = false;
     if (score && typeof score === 'object') {
       const { level, time, player } = score;
       const parsedTime = parseFloat(time);
@@ -492,26 +648,46 @@ io.on('connection', (socket) => {
       // Score maps are null-prototype objects (see toScoreStore)
       // and keys are validated here, so no key can ever resolve
       // through a prototype. A bad level/player/time is dropped.
+      // Time must also clear the per-level floor (see
+      // MIN_TIME_BY_LEVEL): <= 0 or impossibly fast is forged.
+      // Player names are capped at 64 chars server-side (the name
+      // input carries the same maxlength client-side).
+      const minTime = typeof level === 'string'
+        && Object.hasOwn(MIN_TIME_BY_LEVEL, level)
+        ? MIN_TIME_BY_LEVEL[level] : MIN_SCORE_TIME_SECONDS;
       if (typeof level === 'string' && level && level.length <= 64
         && typeof player === 'string' && player && player.length <= 64
-        && Number.isFinite(parsedTime)) {
+        && Number.isFinite(parsedTime) && parsedTime >= minTime) {
         if (!Object.hasOwn(highScores, level)) {
-          highScores[level] = Object.create(null);
+          // At the level cap, a brand-new level is dropped — the
+          // stored maps must stay bounded no matter what clients send.
+          if (Object.keys(highScores).length < MAX_SCORE_LEVELS) {
+            highScores[level] = Object.create(null);
+          }
         }
         const levelScores = highScores[level];
-        if (!Object.hasOwn(levelScores, player)) {
-          levelScores[player] = { time: parsedTime };
-          await saveHighScores(); // Save only if it's a new best
-        } else if (parsedTime < levelScores[player].time) {
-          console.log(`[highScore] ${player} on ${level}: ${parsedTime}`);
-          levelScores[player].time = parsedTime;
-          await saveHighScores(); // Save only if it's a new best
+        if (levelScores) {
+          if (!Object.hasOwn(levelScores, player)) {
+            if (Object.keys(levelScores).length < MAX_SCORE_PLAYERS_PER_LEVEL) {
+              levelScores[player] = { time: parsedTime };
+              changed = true;
+              await saveHighScores(); // Save only if it's a new entry
+            }
+          } else if (parsedTime < levelScores[player].time) {
+            console.log(`[highScore] ${player} on ${level}: ${parsedTime}`);
+            levelScores[player].time = parsedTime;
+            changed = true;
+            await saveHighScores(); // Save only if it's a new best
+          }
         }
-        console.log(parsedTime);
       }
     }
 
-    io.emit('highScoreUpdate', getScores());
+    // Only broadcast when a score actually changed (new entry or
+    // new best) — the old code io.emit'd every score to everyone on
+    // every request, valid or not. A request with no score payload
+    // (Home's refresh on load) still gets the current board.
+    if (changed || !score) io.emit('highScoreUpdate', getScores());
   });
 
   socket.on('signal', (payload) => {
@@ -578,29 +754,33 @@ setInterval(() => {
   }
 }, 5000);
 
-// REPL for live commands
-const r = repl.start('> ');
-r.context.io = io;
-r.context.connectedSockets = players;
+// REPL for live commands — dev only, off by default in production:
+// ENABLE_REPL=true to open it. It used to start unconditionally,
+// which left a live console attached to the deployed server.
+if (process.env.ENABLE_REPL === 'true') {
+  const r = repl.start('> ');
+  r.context.io = io;
+  r.context.connectedSockets = players;
 
-//force disconnect player by 'id'
-r.context.forceDrop = (id) => {
-  const sock = io.sockets.sockets.get(id);
-  if (sock) {
-    sock.emit('droppedDueToInactivity');
-    sock.disconnect(true);
-  }
-};
+  //force disconnect player by 'id'
+  r.context.forceDrop = (id) => {
+    const sock = io.sockets.sockets.get(id);
+    if (sock) {
+      sock.emit('droppedDueToInactivity');
+      sock.disconnect(true);
+    }
+  };
 
-r.context.disconnectSocket = (id) => {
-  const socket = io.sockets.sockets.get(id);
-  if (socket) {
-    console.log(`Force disconnecting ${id}`);
-    socket.disconnect(true);
-  } else {
-    console.log(`Socket ${id} not found`);
-  }
-};
+  r.context.disconnectSocket = (id) => {
+    const socket = io.sockets.sockets.get(id);
+    if (socket) {
+      console.log(`Force disconnecting ${id}`);
+      socket.disconnect(true);
+    } else {
+      console.log(`Socket ${id} not found`);
+    }
+  };
+}
 
 // Start server
 const PORT = process.env.PORT || 3000;

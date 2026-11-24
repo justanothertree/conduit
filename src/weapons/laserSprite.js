@@ -91,9 +91,6 @@ boxTrace() {
 
 
     flicker() {
-        // if (this.flickerTimer) {
-        //     this.scene.time.removeEvent(this.flickerTimer)
-        // }
         const start = this.props.start || 0;
         const onTime = this.props.onTime || 3000;
         const offTime = this.props.offTime || 1000;

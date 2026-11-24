@@ -65,14 +65,20 @@ function bindSlideOff(btn, touches, onPress, onRelease) {
     }, { passive: true });
 }
 
-function setMoveFlags({ left, right, crouch }) {
+function setMoveFlags({ left, right, crouch, up }) {
     if (document.leftButton) document.leftButton.isClicked = left;
     if (document.rightButton) document.rightButton.isClicked = right;
     if (document.crouchButton) document.crouchButton.isClicked = crouch;
+    // Stick up drives the Heal flag — that IS the Up input in
+    // playerGetInput (W key / healButton), so the wing flap works on
+    // phones with stick-up + Jump. Same flag the pause-menu Heal
+    // button writes; the menu blocks the stick while open, so the
+    // two writers never fight.
+    if (document.healButton) document.healButton.isClicked = up;
 }
 
 function clearMoveFlags() {
-    setMoveFlags({ left: false, right: false, crouch: false });
+    setMoveFlags({ left: false, right: false, crouch: false, up: false });
 }
 
 export function setupTouchControls() {

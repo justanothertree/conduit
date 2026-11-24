@@ -3,9 +3,9 @@
 // A shard-keeper crystal the player walks up to and interacts with (F key,
 // or the touch menu's Interact entry — same interactGroup convention as the
 // devil shop). Interacting opens a DOM shop panel (src/domStuff/shardShop.css)
-// where Flowline and World 1 shards can be spent on eight upgrade lines:
+// where Flowline and World 1 shards can be spent on nine upgrade lines:
 // Aura, Max Health, Damage, Cooldown, Lifesteal, Multishot, Pierce,
-// Second Wind. DOM, not canvas, so taps land on phones: the panel sits at
+// Second Wind, Chain. DOM, not canvas, so taps land on phones: the panel sits at
 // z-index 20, above the touch overlay (z-index 10), and needs no changes
 // to the touch joystick-zone menu-open polling.
 //
@@ -20,15 +20,15 @@
 //   upgrades.shardShop  = { aura, maxHealth, damage, ... } (purchased levels)
 //   upgrades.shardsSpent = ['flow-03', ...]            (ids already spent)
 // Spendable shards = collectedItems minus shardsSpent. Shards are finite
-// (~30 in the world), so spending is a real tradeoff. No GameManager code
+// (~42 in the world), so spending is a real tradeoff. No GameManager code
 // changes were needed — the upgrades object is already serialized by
 // GameManager.save()/load().
 //
-// Costs: the four original lines stay 1/2/3 shards per level; the four
-// combat lines (Lifesteal, Multishot, Pierce, Second Wind) cost 2/3/4 —
-// premium lines, since ~30 shards now exist and maxing everything
-// (60 shards) must stay out of reach, so the player picks a build
-// instead of buying it all.
+// Costs: the four original lines stay 1/2/3 shards per level; the five
+// combat lines (Lifesteal, Multishot, Pierce, Second Wind, Chain) cost
+// 2/3/4 — premium lines, since ~42 shards now exist and maxing
+// everything (69 shards) must stay out of reach, so the player picks a
+// build instead of buying it all.
 
 import GameManager from "./GameManager.js";
 import "../domStuff/shardShop.css";
@@ -57,8 +57,8 @@ export const SHARD_UPGRADES = {
         cost: (level) => level + 1,
     },
     // Premium combat lines (2/3/4 shards): they feed fights directly,
-    // and with ~30 shards in the world the shop has to stay a choice,
-    // not a checklist — maxing all seven lines costs 51 shards.
+    // and with ~42 shards in the world the shop has to stay a choice,
+    // not a checklist — maxing all nine lines costs 69 shards.
     lifesteal: {
         name: 'Lifesteal',
         desc: (level) => `+${level} HP per direct boss hit (1 heal per 250ms)`,
@@ -70,9 +70,9 @@ export const SHARD_UPGRADES = {
         cost: (level) => level + 2,
     },
     // Premium combat line (2/3/4 shards), like Lifesteal/Multishot:
-    // it feeds fights directly, and with ~30 shards in the world the
-    // shop has to stay a choice, not a checklist — maxing all eight
-    // lines costs 60 shards.
+    // it feeds fights directly, and with ~42 shards in the world the
+    // shop has to stay a choice, not a checklist — maxing all nine
+    // lines costs 69 shards.
     pierce: {
         name: 'Pierce',
         desc: (level) => `Shurikans pass through +${level} enemies`,
@@ -91,6 +91,22 @@ export const SHARD_UPGRADES = {
         desc: (level) => level === 0
             ? 'Cheat death once per life — survive a fatal hit at 10 HP'
             : `Cheat death once per life — survive a fatal hit at ${5 + 5 * level} HP`,
+        cost: (level) => level + 2, // cost of the NEXT level: 2, 3, 4 shards
+    },
+    // Premium combat line (2/3/4 shards), like the other four: the
+    // Splitter's direct counter — a shurikan that chains onto one more
+    // enemy per level clears the two swarmers a splitter pops on death
+    // instead of costing a second throw per child. Stacks with the
+    // shurikan upgrade A chain (5 base) — flagged, not capped: the
+    // 9-shard total for the line is the cost of that stacking. Read
+    // live in WeaponShurikan.fire() via WeaponBase.shardChain(), so
+    // old saves are fine (shardShopLevels() lazily adds the key at 0).
+    // Maxing all nine lines now costs 69 shards vs ~42 in the world
+    // (12 Flowline + 12 World 1 + 12 World 2 + boss loot) — still a
+    // real build choice, not a checklist.
+    chain: {
+        name: 'Chain',
+        desc: (level) => `Shurikans chain onto +${level} more enem${level === 1 ? 'y' : 'ies'} per throw`,
         cost: (level) => level + 2, // cost of the NEXT level: 2, 3, 4 shards
     },
 };
@@ -130,6 +146,7 @@ function applyUpgrade(line, player) {
     // 'cooldown' is read live via WeaponBase.shardCooldownMult() — nothing to apply.
     // 'lifesteal' is read live in BaseEnemy.TakeDamage() — nothing to apply.
     // 'multishot' is read live via WeaponBase.shardMultishot() — nothing to apply.
+    // 'chain' is read live in WeaponShurikan.fire() via WeaponBase.shardChain() — nothing to apply.
 }
 
 function buy(line, player) {
@@ -180,6 +197,8 @@ function render(player) {
     const flowFound = found.filter((id) => typeof id === 'string' && id.startsWith('flow-')).length;
     const w1Found = found.filter((id) => typeof id === 'string' && id.startsWith('w1-')
         && !id.startsWith('w1boss-')).length;
+    const w2Found = found.filter((id) => typeof id === 'string' && id.startsWith('w2-')
+        && !id.startsWith('w2boss-')).length;
     const bossFound = found.filter((id) => typeof id === 'string'
         && (id.startsWith('bossloot-') || id.startsWith('w1boss-')
             || id.startsWith('miniboss-'))).length;
@@ -192,7 +211,7 @@ function render(player) {
     const totalsLine1 = document.createElement('div');
     totalsLine1.textContent = `Flowline ◆ ${flowFound}/12 · World 1 ◆ ${w1Found}/12`;
     const totalsLine2 = document.createElement('div');
-    totalsLine2.textContent = `Boss loot ◆ ${bossFound}`;
+    totalsLine2.textContent = `World 2 ◆ ${w2Found}/12 · Boss loot ◆ ${bossFound}`;
     totalsEl.append(totalsLine1, totalsLine2);
     const rows = root.querySelector('.ss-rows');
     rows.innerHTML = '';
@@ -254,7 +273,7 @@ export function openShardShop(player) {
             <div class="ss-totals"></div>
             <div class="ss-rows"></div>
             <div class="ss-toast" aria-live="polite"></div>
-            <div class="ss-note">Shards are finite — 12 in Flowline, 12 in World 1, plus boss loot. Spend wisely.</div>
+            <div class="ss-note">Shards are finite — 12 in Flowline, 12 in World 1, 12 in World 2, plus boss loot. Spend wisely.</div>
         </div>`;
     document.body.appendChild(root);
     root.querySelector('.ss-close').onclick = closeShardShop;

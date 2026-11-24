@@ -84,12 +84,16 @@ export function getTouchAimPointer(player) {
 export function computeJoystickInput(dx, dy, radius = 60, deadZone = 0.25) {
     const dz = radius * deadZone;
     const dist = Math.sqrt(dx * dx + dy * dy);
-    if (dist < dz) return { left: false, right: false, crouch: false };
+    if (dist < dz) return { left: false, right: false, crouch: false, up: false };
     const nx = dx / radius;
     const ny = dy / radius;
     return {
         left: nx < -deadZone,
         right: nx > deadZone,
         crouch: ny > 0.5,
+        // Stick up was dead before — it now reads as Up (same input as
+        // the W key / Heal flag), which is what the wing flap needs on
+        // phones. Mirrors the crouch threshold, opposite direction.
+        up: ny < -0.5,
     };
 }

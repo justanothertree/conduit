@@ -40,6 +40,12 @@ function sanitizeBestRuns(data) {
     if (!data || typeof data !== 'object' || Array.isArray(data)) return {};
     const out = {};
     for (const key of Object.keys(data)) {
+        // Cap the level count at 64 (mirrors the server's per-save cap):
+        // starts are already capped at 8 per level, but nothing capped
+        // the number of levels — a hand-edited save with thousands of
+        // fake level keys would balloon the parsed save in memory, and
+        // the game only has a dozen real levels.
+        if (Object.keys(out).length >= 64) break;
         const level = data[key];
         if (!level || typeof level !== 'object') continue;
         // Legacy shape: the level value IS a run (flat, no start key).
@@ -63,6 +69,265 @@ function sanitizeBestRuns(data) {
     return out;
 }
 
+// ---- Save-field validation ------------------------------------------
+// load()'s `??` defaults only guard null/undefined — a save field of
+// the WRONG TYPE sailed straight through (power: "lots", stats: "x",
+// cards: "nope", collectedItems: 42), and the first reader to touch it
+// threw (cards.filter / collectedItems.includes on a non-array) or
+// silently computed NaN (health from a string stats object). A
+// truncated write is already caught by the JSON.parse guard; this
+// catches the subtler case: well-formed JSON whose fields are the
+// wrong shape (hand edit, bad merge). Every field is checked against
+// the shape the game actually reads; anything wrong falls back to
+// the same default load() used before, so a valid save loads
+// identically and a corrupt one degrades to defaults instead of
+// breaking the boot. Unknown extra keys are dropped (the game never
+// reads them); known nested values are sanitized per-field so one bad
+// entry can't poison the rest (one junk card doesn't drop the hand).
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const finiteNum = (v, fallback) => (Number.isFinite(v) ? v : fallback);
+const nonEmptyStr = (v, fallback) => (typeof v === 'string' && v ? v : fallback);
+
+// One source of truth for the flags shape: the GameManager default
+// below and sanitizeFlags both spread this, so a flag added in one
+// place can't be silently dropped by the other (that is exactly how
+// the boss/daily flags were lost on load before).
+const DEFAULT_FLAGS = {
+    seenIntro: false,
+    devmode: false,
+    flowComplete: false,
+    world1Complete: false,
+    world2Complete: false,
+    // One-time boss bounties / first-kill loot (enemyBoss.js,
+    // enemyBoss2.js, enemyMiniboss.js) and the daily bonus card
+    // claim stamp (Home.js) — all persisted through the save.
+    bossRewardPaid: false,
+    bossLootDropped: false,
+    boss2RewardPaid: false,
+    boss2LootDropped: false,
+    minibossRewardPaid: false,
+    minibossLootDropped: false,
+    bonusCard: 0,
+};
+
+function sanitizeName(v) {
+    if (!isObj(v)) return { text: 'Hunter', color: '#FFFFFF' };
+    return {
+        text: nonEmptyStr(v.text, 'Hunter'),
+        // The color feeds Phaser's setColor and the Esc menu's
+        // <input type="color">, both of which want a #RRGGBB hex —
+        // a hand-edited "banana" loaded through and the color
+        // picker silently fell back to black, mismatching the name.
+        color: (typeof v.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.color))
+            ? v.color : '#FFFFFF',
+    };
+}
+
+function sanitizeLocation(v) {
+    if (!isObj(v)) return { x: 0, y: 0 };
+    return { x: finiteNum(v.x, 0), y: finiteNum(v.y, 0) };
+}
+
+function sanitizePower(v) {
+    if (!isObj(v)) return { money: 0, spent: 0, auraLevel: 1, vault: 0 };
+    // Money is whole units everywhere the game spends it (updateMoney
+    // floors), so floor here too; a negative balance only ever comes
+    // from a hand edit — it would display as a negative and a death
+    // penalty on it would pay the player instead of charging them.
+    // auraLevel is the divisor in the zap cooldown and the base of
+    // the level-up cost (level^3 + level*50, see WeaponAuraZap):
+    // 0 makes the cost 0 (free levels forever) and the cooldown
+    // Infinity (the aura never zaps); negative makes the cost
+    // negative, so buying a level PAYS the player — an infinite-money
+    // farm from a hand edit. Clamp to an integer >= 1.
+    return {
+        money: Math.max(0, Math.floor(finiteNum(v.money, 0))),
+        spent: Math.max(0, Math.floor(finiteNum(v.spent, 0))),
+        auraLevel: Math.max(1, Math.floor(finiteNum(v.auraLevel, 1))),
+        vault: Math.max(0, Math.floor(finiteNum(v.vault, 0))),
+    };
+}
+
+function sanitizeStats(v) {
+    if (!isObj(v)) return { healthMax: 25, health: 25 };
+    // healthMax must be positive (it divides the health bar); health
+    // is clamped into [0, healthMax] — a hand-edited negative or
+    // over-max health used to draw a negative-width bar / NaN.
+    const healthMax = finiteNum(v.healthMax, 25);
+    const hm = healthMax > 0 ? healthMax : 25;
+    return {
+        healthMax: hm,
+        health: Math.min(hm, Math.max(0, finiteNum(v.health, hm))),
+    };
+}
+
+function sanitizeWeapons(v) {
+    const d = { left: 'shurikan', right: 'sword', aura: 'zap' };
+    if (!isObj(v)) return d;
+    return {
+        left: nonEmptyStr(v.left, d.left),
+        right: nonEmptyStr(v.right, d.right),
+        aura: nonEmptyStr(v.aura, d.aura),
+    };
+}
+
+function sanitizeVolume(v) {
+    const d = { master: 1, music: 1, voice: 1 };
+    if (!isObj(v)) return d;
+    const clamp01 = (x, fb) => Math.min(1, Math.max(0, finiteNum(x, fb)));
+    return {
+        master: clamp01(v.master, 1),
+        music: clamp01(v.music, 1),
+        voice: clamp01(v.voice, 1),
+    };
+}
+
+// The only shard ids the game ever spawns — 12 per level (Flowline,
+// World 1, World 2: the generators number them flow-/w1-/w2-01..12
+// and the loaded maps carry them as explicit id props) plus the 6
+// boss-loot shards (enemyBoss.js 'bossloot-1/2', enemyBoss2.js
+// 'w1boss-1/2', enemyMiniboss.js 'miniboss-1/2'). collectedItems is
+// the shard-shop currency (spendable = collected minus shardsSpent,
+// see shardShop.js) and feeds the ◆ n/12 HUD counters by prefix — a
+// hand-edited save with fake ids ('flow-99', a hundred copies of one
+// id) used to buy every shop line and inflate the counters without
+// collecting anything. Keep only legit ids, deduped: a duplicate
+// entry counted twice as spendable, so one collected shard paid
+// twice. If a future level adds shards, grow this set with it —
+// the shard.js fallback id (flow-<x>-<y>) never fires for real
+// shards, every map/boss shard carries an explicit id prop.
+const LEGIT_SHARD_IDS = new Set([
+    ...['flow', 'w1', 'w2'].flatMap((p) =>
+        Array.from({ length: 12 }, (_, i) => `${p}-${String(i + 1).padStart(2, '0')}`)),
+    'bossloot-1', 'bossloot-2',
+    'w1boss-1', 'w1boss-2',
+    'miniboss-1', 'miniboss-2',
+]);
+
+function sanitizeShardIds(v) {
+    if (!Array.isArray(v)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const id of v) {
+        if (typeof id !== 'string' || !LEGIT_SHARD_IDS.has(id) || seen.has(id)) continue;
+        seen.add(id);
+        out.push(id);
+    }
+    return out;
+}
+
+// Highest legit card value: the daily CardDaily pays 100000 (an explicit
+// value in Home.js spawnBonusCard); random cards top out at 66666
+// (CardScythe, see cardPickup.js). Anything above that — or below zero,
+// which would charge the player on consume — is a hand edit, and the
+// value pays out in full on consume (cardPickup.js updateMoney).
+const MAX_CARD_MONEY = 100000;
+
+function sanitizeCards(v) {
+    if (!Array.isArray(v)) return [];
+    // A card is { src, title, money, locked } (see cardPickup.js).
+    // Anything else can't render in the grid — drop the entry, keep
+    // the rest, rather than dropping the whole hand for one bad card.
+    return v
+        .filter((c) => isObj(c)
+            && typeof c.src === 'string' && c.src
+            && typeof c.title === 'string'
+            && Number.isFinite(c.money)
+            && typeof c.locked === 'boolean')
+        .map((c) => ({ src: c.src, title: c.title, money: Math.max(0, Math.min(MAX_CARD_MONEY, Math.floor(c.money))), locked: c.locked }));
+}
+
+function sanitizeUpgrades(v) {
+    if (!isObj(v)) return {};
+    const out = {};
+    for (const [k, val] of Object.entries(v)) {
+        if (k === 'shardShop') {
+            // { aura, maxHealth, damage, lifesteal, secondWind, ... } —
+            // per-line levels, all finite numbers. Clamped to 0..3:
+            // buy() never sells above MAX_LEVEL (3, see
+            // shardShop.js), so a level outside that range is a
+            // hand edit — an uncapped `damage: 50` loaded as +500%
+            // damage and `cooldown: 11` as a negative cooldown.
+            // Floored too: only whole levels exist.
+            if (!isObj(val)) continue;
+            const shop = {};
+            for (const [sk, sv] of Object.entries(val)) {
+                if (Number.isFinite(sv)) shop[sk] = Math.max(0, Math.min(3, Math.floor(sv)));
+            }
+            out.shardShop = shop;
+        } else if (k === 'shardsSpent') {
+            // Same universe as collectedItems (see LEGIT_SHARD_IDS):
+            // buy() only ever spends ids from the collected pool, so
+            // a spent entry outside it is a hand edit — and a
+            // duplicate spent entry is dead weight either way.
+            out.shardsSpent = sanitizeShardIds(val);
+        } else if (Number.isFinite(val)) {
+            // A talent rank is a finite number; anything else (a
+            // string, an object, null) is not a rank — drop it.
+            out[k] = val;
+        }
+    }
+    return out;
+}
+
+function sanitizeFlags(v) {
+    if (!isObj(v)) return { ...DEFAULT_FLAGS };
+    return {
+        seenIntro: v.seenIntro === true,
+        devmode: v.devmode === true,
+        // Shard-completion bonuses: each level pays its one-time
+        // 500-money bonus when its flag flips (LevelFlow / World1 /
+        // World2 onShardCollected). Dropping these here used to reset
+        // them on every load, so a reload re-paid the bonus — a
+        // 500-money farm for free. Strict booleans, like the rest.
+        flowComplete: v.flowComplete === true,
+        world1Complete: v.world1Complete === true,
+        world2Complete: v.world2Complete === true,
+        // One-time boss bounties and first-kill loot: same class of
+        // bug — dropping them on load re-paid the 500 bounty and
+        // re-armed the first-kill loot after every reload (die() pays
+        // 500 when the flag is unset and 100/50 after; spawnBoss reads
+        // the flag for rematch mode; NetworkManager re-arms rematch
+        // triggers from it). Strict booleans, like the rest.
+        bossRewardPaid: v.bossRewardPaid === true,
+        bossLootDropped: v.bossLootDropped === true,
+        boss2RewardPaid: v.boss2RewardPaid === true,
+        boss2LootDropped: v.boss2LootDropped === true,
+        minibossRewardPaid: v.minibossRewardPaid === true,
+        minibossLootDropped: v.minibossLootDropped === true,
+        // Daily bonus card claim stamp (a midnight timestamp, Home.js
+        // spawnBonusCard): without it the daily CardDaily respawned on
+        // every reload and could be claimed once per boot. A finite
+        // number, else unclaimed (0 < any midnight). Clamped to now:
+        // a future-dated stamp (hand edit) would pass the
+        // `bonusCard >= startOfToday()` check forever and suppress the
+        // daily card indefinitely — clamped, it stays claimed today
+        // and comes back tomorrow.
+        bonusCard: Number.isFinite(v.bonusCard) ? Math.max(0, Math.min(v.bonusCard, Date.now())) : 0,
+    };
+}
+
+// Full save object, every field validated. `parsed` is already known
+// to be a plain object (load() checks); missing fields default, so
+// this is also the reset() keep sanitizer.
+function sanitizeSave(parsed) {
+    return {
+        name: sanitizeName(parsed.name),
+        location: sanitizeLocation(parsed.location),
+        area: nonEmptyStr(parsed.area, 'Home'),
+        power: sanitizePower(parsed.power),
+        upgrades: sanitizeUpgrades(parsed.upgrades),
+        stats: sanitizeStats(parsed.stats),
+        weapons: sanitizeWeapons(parsed.weapons),
+        volume: sanitizeVolume(parsed.volume),
+        collectedItems: sanitizeShardIds(parsed.collectedItems),
+        cards: sanitizeCards(parsed.cards),
+        bestRuns: sanitizeBestRuns(parsed.bestRuns),
+        flags: sanitizeFlags(parsed.flags),
+        useLastLocation: parsed.useLastLocation === true,
+    };
+}
+
 export default {
     version: CURRENT_VERSION,
     name: { text: 'Hunter', color: '#FFFFFF' },
@@ -79,10 +344,7 @@ export default {
     // level (see things/timeTrialGhost.js). Session-only checkpoint
     // stays separate.
     bestRuns: {},
-    flags: {
-        seenIntro: false,
-        devmode: false,
-    },
+    flags: { ...DEFAULT_FLAGS },
     useLastLocation: false,
     // Session-only (never serialized): World 1's per-run respawn
     // checkpoint { scene, x, y, index }. Cleared on fresh level entries
@@ -157,42 +419,48 @@ export default {
                 return;
             }
 
-            // Normal loading path
-            this.version = parsed.version ?? CURRENT_VERSION;
-            this.location = parsed.location ?? { x: 0, y: 0 };
-            this.name = parsed.name ?? { text: 'Hunter', color: '#FFFFFF' };
-            this.area = parsed.area ?? 'Home';
-            this.power = parsed.power ?? { money: 0, spent: 0, auraLevel: 1, vault: 0};
-            this.upgrades = parsed.upgrades ?? {};
-            this.stats = parsed.stats ?? { healthMax: 25, health: 25 };
-            this.weapons = parsed.weapons ?? { left: 'shurikan', right: 'sword', aura: 'zap' };
-            this.volume = parsed.volume ?? { master: 1, music: 1, voice: 1 };
-            this.collectedItems = parsed.collectedItems ?? [];
-            this.cards = parsed.cards ?? [];
-            this.bestRuns = sanitizeBestRuns(parsed.bestRuns);
-            this.flags = parsed.flags ?? {};
-            this.useLastLocation = parsed.useLastLocation ?? false;
+            // Normal loading path — every field validated through
+            // sanitizeSave, so a wrong-typed field falls back to its
+            // default instead of poisoning the live state (see the
+            // sanitizers above).
+            const s = sanitizeSave(parsed);
+            this.version = CURRENT_VERSION;
+            this.location = s.location;
+            this.name = s.name;
+            this.area = s.area;
+            this.power = s.power;
+            this.upgrades = s.upgrades;
+            this.stats = s.stats;
+            this.weapons = s.weapons;
+            this.volume = s.volume;
+            this.collectedItems = s.collectedItems;
+            this.cards = s.cards;
+            this.bestRuns = s.bestRuns;
+            this.flags = s.flags;
+            this.useLastLocation = s.useLastLocation;
         }
     },
 
     reset({ keep = {} } = {}) {
-        // Merge preserved values first
+        // Merge preserved values first — sanitized the same way load()
+        // is, so a corrupt field can't survive a reset either (the
+        // version-mismatch path passes parsed save fields in as keep).
+        // location stays {0,0} and useLastLocation stays false by
+        // design: a reset is a fresh start, wherever the old save was.
+        const k = sanitizeSave(keep);
         this.version = CURRENT_VERSION;
-        this.name = keep.name ?? { text: 'Hunter', color: '#FFFFFF' };
+        this.name = k.name;
         this.location = { x: 0, y: 0 };
-        this.area = keep.area ?? 'Home';
-        this.power = keep.power ?? { money: 0, spent: 0, auraLevel: 1, vault: 0};
-        this.upgrades = keep.upgrades ?? {};
-        this.stats = keep.stats ?? { healthMax: 25, health: 25 };
-        this.weapons = keep.weapons ?? { left: 'shurikan', right: 'sword', aura: 'zap' };
-        this.volume = keep.volume ?? { master: 1, music: 1, voice: 1 };
-        this.collectedItems = keep.collectedItems ?? [];
-        this.cards = keep.cards ?? [];
-        this.bestRuns = sanitizeBestRuns(keep.bestRuns);
-        this.flags = keep.flags ?? {
-            seenIntro: false,
-            devmode: false,
-        };
+        this.area = k.area;
+        this.power = k.power;
+        this.upgrades = k.upgrades;
+        this.stats = k.stats;
+        this.weapons = k.weapons;
+        this.volume = k.volume;
+        this.collectedItems = k.collectedItems;
+        this.cards = k.cards;
+        this.bestRuns = k.bestRuns;
+        this.flags = k.flags;
         this.useLastLocation = false;
         this.checkpoint = null;
 

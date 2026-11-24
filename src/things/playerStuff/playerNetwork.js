@@ -63,9 +63,11 @@ export function playerSyncNetwork(player) {
     // 500ms throttle above bounds the outbound buffer to ~1 pending
     // packet while the transport is down, so nothing piles up.
     // Item 4 — a multiplayer restart (flagged by respawnPlayer)
-    // rides this sync as restart:true: the server re-stamps
+    // rides this sync as restart:<token>: the server re-stamps
     // enteredAt, so the other player in the level takes over as host
-    // with live state instead of my fresh scene resetting it.
+    // with live state instead of my fresh scene resetting it. The
+    // token is echoed in the ack, so only the ack for THIS sync
+    // clears the broadcast suppression (see NetworkManager).
     const syncPayload = {
         data: {
             // Scene key for per-level host election (Part 2): the host is
@@ -78,7 +80,8 @@ export function playerSyncNetwork(player) {
             stats: GameManager.stats
         }
     };
-    if (player.network?.consumeRestartFlag?.()) syncPayload.restart = true;
+    const restartToken = player.network?.consumeRestartFlag?.();
+    if (restartToken) syncPayload.restart = restartToken;
     player.network.socket.emit('playerSyncRequest', syncPayload);
 }
 
@@ -90,19 +93,6 @@ export function playerSyncGhost(player, delta, state) {
     if (player.statSyncTimer < 15) return;
 
     player.statSyncTimer = 0;
-
-    // const state = {
-    //     x: player.x,
-    //     y: player.y,
-    //     f: player.flipX ? 1 : 0,
-    //     a: player.anims?.currentAnim?.key || '',
-    //     c: player.isCrouch ? 1 : 0,
-    //     j: !player.body.blocked.down ? 1 : 0,
-    //     s: player.isSliding ? 1 : 0,
-    //     h: player.isHealing ? 1 : 0,
-    //     t: player.stunned ? 1 : 0,
-    //     d: player.isDashing ? 1 : 0,
-    // };
 
     if (!player.hasStateChanged(state, player.lastSentState)) return;
 

@@ -12,8 +12,6 @@ export default class VoiceChatManager {
     this.modifiedStream = null;
 
     this.maxDistance = 1100;
-
-    //this._initMic().then(() => this._setupSocketHandlers());
   }
 
   async _initMic() {

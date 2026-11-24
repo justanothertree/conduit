@@ -418,6 +418,7 @@ export default class PlayerUI extends Phaser.Scene {
             maxlength="200"
             aria-label="Chat message"
             autocomplete="off"
+            enterkeyhint="send"
             style="font-size: 20px; width: 300px; padding: 5px;" />
         `);
         } else {

@@ -61,6 +61,13 @@ export default class WeaponBase {
         return GameManager.upgrades?.shardShop?.multishot ?? 0;
     }
 
+    // Shard-shop Chain line: shurikans chain onto +1 enemy per
+    // purchased level (up to +3). Read live from the save; WeaponShurikan
+    // adds it to its base chainCount on every throw.
+    shardChain() {
+        return GameManager.upgrades?.shardShop?.chain ?? 0;
+    }
+
     // Shard-shop Pierce line: shurikans pass through +1 enemy per
     // purchased level (up to +3) instead of stopping at the first.
     // Read live from the save; ShurikanProjectile counts pierced hits
@@ -222,10 +229,6 @@ export default class WeaponBase {
         rayRect.width = maxX - minX + 2;
         rayRect.height = maxY - minY + 2;
 
-        // Debug draw (was: stroke the ray polygon points)
-        // const graphics = this.scene.add.graphics();
-        // graphics.lineStyle(1, 0xffff00);
-
         return rayRect;
     }
 
@@ -242,7 +245,6 @@ export default class WeaponBase {
         const knockback = this.getKnockBack(target);
         if (target.TakeDamage(knockback.x, knockback.y, this.damage(), stunDuration, allowLifesteal)) {
             playHitSound(this.scene, this.hitSoundId);
-            //this.scene.add.particles()
         }
     }
 

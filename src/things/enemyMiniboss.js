@@ -1,6 +1,5 @@
 import BaseEnemy from "./_baseEnemy.js";
 import Bullet from "./bullet.js";
-import GameManager from "./GameManager.js";
 
 // WORLD 1's mini-boss: the Bombardier, an oversized bomber guarding the
 // antechamber before the Iron Warden. The bomber area's gatekeeper —
@@ -393,57 +392,15 @@ export default class Miniboss extends BaseEnemy {
     }
 
     die(player) {
-        // Mini-boss bounty: 250 on the first kill of the save (one-time
-        // flag, mirroring flags.bossRewardPaid); a hard-mode rematch pays
-        // 100; any other repeat kill pays a 50-money consolation.
-        // player.updateMoney calls GameManager.save(), so the flag persists
-        // with the payout.
-        const reward = this.rematch ? 100 : (GameManager.flags.minibossRewardPaid ? 50 : 250);
-        GameManager.flags.minibossRewardPaid = true;
         this.scene.player?.playerUI?.hideBossBar(this);
         this.barVisible = false;
         this.gen++; // invalidate any in-flight telegraphs
         this.dead = true;
-        player.updateMoney(reward);
-        this.dropFirstKillLoot();
-        // Rematch: leaving the arena and coming back re-spawns the boss in
-        // hard mode (see armRematchTrigger). First-kill loot is flag-guarded,
-        // so a rematch can never pay it twice. Host-only (Part 2): a
-        // non-host's puppet death must never re-spawn the boss locally —
-        // if that client later becomes host, onHostChanged re-arms it.
-        if (this.scene.network?.isHost() !== false) {
-            this.armRematchTrigger(this.homeX, this.homeY,
-                () => this.scene.spawnManager?.spawnMiniboss(this.homeX, this.homeY));
-        }
+        this.payBossBounty(player, 'minibossRewardPaid', 250);
+        this.dropFirstKillLoot('minibossLootDropped', 'miniboss-1', 'miniboss-2', 'CardCrystal');
+        this.armBossRematch(() => this.scene.spawnManager?.spawnMiniboss(this.homeX, this.homeY));
         this.emit('die', player);
         this.deactivate();
-    }
-
-    // First-kill loot: two persistent shards plus a mid-tier weapon card,
-    // dropped near the arena. The shards use 'miniboss-' ids so they
-    // persist via GameManager.collectedItems without polluting the ◆ n/12
-    // World 1 counter (World1 counts only 'w1-' ids, excluding
-    // 'w1boss-') — same convention as the Flowline boss's 'bossloot-'
-    // shards.
-    //
-    // The flag is set and saved only AFTER the spawns succeed: if the
-    // spawnManager is missing, the flag stays unset and the loot is retried
-    // on the next kill instead of being lost forever with a burned flag.
-    dropFirstKillLoot() {
-        if (GameManager.flags.minibossLootDropped) return;
-        const sm = this.scene.spawnManager;
-        if (!sm) return;
-        const mkShardObj = (id) => ({ properties: [{ name: 'id', type: 'string', value: id }] });
-        const p1 = this.nudgeDropPoint(this.x - 90, this.y - 60);
-        const p2 = this.nudgeDropPoint(this.x + 90, this.y - 60);
-        const p3 = this.nudgeDropPoint(this.x, this.y - 100);
-        sm.spawnShard(p1.x, p1.y, mkShardObj('miniboss-1'));
-        sm.spawnShard(p2.x, p2.y, mkShardObj('miniboss-2'));
-        sm.spawnCard(p3.x, p3.y, {
-            properties: [{ name: 'type', type: 'string', value: 'CardCrystal' }],
-        });
-        GameManager.flags.minibossLootDropped = true;
-        GameManager.save();
     }
 
     deactivate() {
