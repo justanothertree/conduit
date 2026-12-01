@@ -33,6 +33,7 @@ export default class Charger extends BaseEnemy {
         this.nextCharge = 0;
         this.stateEnd = 0;
         this.setTint(0x7fb2d9);   // steel blue — reads as "armored"
+        this.persistentTint = 0x7fb2d9;
         // NOTE: scaleCollision is NOT called here — this.body is null until
         // the sprite joins the physics world (Group.add). It's called in
         // activate() instead, like the Boss does.
@@ -41,7 +42,7 @@ export default class Charger extends BaseEnemy {
     activate(x, y, health = 30) {
         super.activate(x, y, health);
         this.setScale(0.45); // bigger than a duck (0.3), smaller than the boss (0.75)
-        this.setTint(0x7fb2d9); // activate() clears tint
+        this.restoreTint(); // activate() clears tint
         this.scaleCollision(70, 70); // body exists now (in the physics world)
         this.state = 'walk';
         this.shieldDown = false;
@@ -51,16 +52,10 @@ export default class Charger extends BaseEnemy {
         return true;
     }
 
-    // After the base hit-flash clears the tint, restore the steel color.
-    restoreTint() {
-        this.setTint(0x7fb2d9);
-    }
-
     preUpdate(time, delta) {
         super.preUpdate(time, delta);
-        if (this.dead || this.stunned) return;
         // Remote puppet: no walk, no charge state machine.
-        if (this.isRemote) return;
+        if (this.aiBlocked()) return;
         const now = this.scene.time.now;
         switch (this.state) {
             case 'walk': this.walk(now); break;

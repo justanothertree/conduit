@@ -23,6 +23,7 @@ export default class Swarmer extends BaseEnemy {
         this.speed = 280;         // px/s — fast ground patrol, the whole threat
         this.setScale(0.22);      // duckling: ~62x79 on screen vs a duck's 85x107
         this.setTint(0x99ff33);   // lime — reads as "small and fast" next to ducks
+        this.persistentTint = 0x99ff33;
         // NOTE: scaleCollision is NOT called here — this.body is null until
         // the sprite joins the physics world (Group.add). It's called in
         // activate() instead, like the Charger does.
@@ -35,7 +36,7 @@ export default class Swarmer extends BaseEnemy {
     activate(x, y, health = 3) {
         super.activate(x, y, health);
         this.setScale(0.22);
-        this.setTint(0x99ff33); // activate() clears tint
+        this.restoreTint(); // activate() clears tint
         // Hitbox math: scaleCollision takes SOURCE px and the body displays
         // at source x scale, so (220, 280) -> 48x62 on screen, snug to the
         // visible duckling (a full-frame body would be 62x79 and overlap
@@ -46,21 +47,14 @@ export default class Swarmer extends BaseEnemy {
         return true;
     }
 
-    // After the base hit-flash clears the tint, restore the lime.
-    restoreTint() {
-        this.setTint(0x99ff33);
-    }
-
     preUpdate(time, delta) {
         super.preUpdate(time, delta);
-        if (this.dead || this.stunned) return;
         // Remote puppet: no patrol.
-        if (this.isRemote) return;
+        if (this.aiBlocked()) return;
         // Fast ground patrol (edge-aware, like the charger walk). No chase:
         // the pack's pressure comes from numbers and speed, not homing —
         // three of them patrolling a room at 280px/s already cut off the
         // player's space, and homing would make them un-kitable.
-        this.patrol(time);
-        this.flipX = this.direction > 0;
+        this.patrolAndFace(time);
     }
 }

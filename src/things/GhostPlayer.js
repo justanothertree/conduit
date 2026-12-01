@@ -1,4 +1,4 @@
-import { changeCollision } from "../myFunctions.js";
+import { changeCollision, chooseDudeAnim } from "../myFunctions.js";
 import AuraSprite from "../weapons/auraSprite.js";
 import ShurikanProjectile from "../weapons/shurikanProjectile.js";
 import ZapSprite from "../weapons/zapSprite.js";
@@ -137,91 +137,29 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
 
     this.sprite.flipX = f;
 
-
+    // Tint first, exactly as before: dead / stunned read red, every
+    // other branch restores the cyan base. The old code set the base
+    // tint in the dead/t branches' else-clauses — and the dead branch
+    // RETURNS, so its else never runs when dead is true: the t
+    // branch's else is likewise guarded by !dead, or a dead ghost
+    // would end up cyan instead of red. Same calls, same order.
     if (dead) {
       this.sprite.setTint('0xFF0000');
-      this.sprite.stop();
-      this.sprite.setFrame(22);
-      return;
     } else {
       this.sprite.setTint(this.baseTint);
     }
-
     if (t) {
       this.sprite.setTint('0xFF0000');
-      this.sprite.stop();
-      this.sprite.setFrame(16);
-      return;
-    } else {
+    } else if (!dead) {
       this.sprite.setTint(this.baseTint);
     }
 
-    if (wj) {
-      this.sprite.play('dudetwist', true);
-      return;
-    }
+    // The flag → animation chain is shared with Player.animChooser.
+    // The ghost plays 'dudejump' once (ignoreIfPlaying), unlike the
+    // player, which replays it every frame.
+    const branch = chooseDudeAnim(this.sprite, state, true);
 
-    if (m) {
-      this.sprite.play('dudemantle', true);
-      return;
-    }
-
-    if (ws) {
-      this.sprite.stop();
-      this.sprite.setFrame(12);
-      return;
-    }
-
-    if (wr) {
-      this.sprite.play('dudeclimb', true);
-      return;
-    }
-
-    if (d) {
-      this.sprite.stop();
-      this.sprite.setFrame(11);
-      return;
-    }
-
-    if (s && !j) {
-      this.sprite.stop();
-      this.sprite.setFrame(9);
-      return;
-    }
-
-    if (slam) {
-      this.sprite.stop();
-      this.sprite.setFrame(15);
-      return;
-    }
-
-    if (jp) {
-      this.sprite.play('dudejump', true);
-      return;
-    }
-
-    if (c) {
-      this.sprite.stop();
-      this.sprite.setFrame(6);
-      return;
-    }
-
-    if (h) {
-      this.sprite.stop();
-      this.sprite.setFrame(10);
-      return;
-    }
-
-
-    if (j) {
-      this.sprite.stop();
-      this.sprite.setFrame(5);
-      return;
-    }
-
-    if (med) {
-      this.sprite.stop();
-      this.sprite.setFrame(23);
+    if (branch === 'med') {
       if (!this.meditateEmitter) {
         this.meditateEmitter = this.scene.add.particles(this.x, this.y, 'greenFlame', {
           speed: 100,
@@ -235,19 +173,12 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
         this.meditateEmitter.setPosition(this.x, this.y)
         this.meditateEmitter.start();
       }
-      return;
-    } else {
+    } else if (branch === 'w' || branch === 'idle') {
+      // The old code stopped the emitter in the med branch's else
+      // — which only runs when no earlier branch returned, i.e.
+      // exactly the walk/idle branches.
       this.meditateEmitter?.stop();
     }
-
-    if (w) {
-      this.sprite.play('dudewalk', true);
-    } else {
-      this.sprite.stop();
-      this.sprite.setFrame(0);
-    }
-
-
   }
 
   updateName(text, color) {

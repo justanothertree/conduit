@@ -69,12 +69,14 @@ function setMoveFlags({ left, right, crouch, up }) {
     if (document.leftButton) document.leftButton.isClicked = left;
     if (document.rightButton) document.rightButton.isClicked = right;
     if (document.crouchButton) document.crouchButton.isClicked = crouch;
-    // Stick up drives the Heal flag — that IS the Up input in
-    // playerGetInput (W key / healButton), so the wing flap works on
-    // phones with stick-up + Jump. Same flag the pause-menu Heal
-    // button writes; the menu blocks the stick while open, so the
-    // two writers never fight.
-    if (document.healButton) document.healButton.isClicked = up;
+    // Stick up drives its OWN Up flag — NOT the Heal flag. The Heal
+    // flag is the W key / pause-menu Heal hold (see playerGetInput):
+    // writing it from the stick put phones into the heal state on any
+    // upward drift. The flap reads Up, heal reads Heal, and the two
+    // never cross on touch. Same flag the pause-menu Heal button
+    // writes is untouched here; the menu blocks the stick while open,
+    // so the two writers never fight.
+    if (document.upButton) document.upButton.isClicked = up;
 }
 
 function clearMoveFlags() {
@@ -88,6 +90,13 @@ export function setupTouchControls() {
     // Slot 1, document.attackButton2?.isClicked for Slot 2 / Whip).
     document.attackButton = document.attackButton || { isClicked: false };
     document.attackButton2 = document.attackButton2 || { isClicked: false };
+    // Review fix for 77a17a23: stick-up gets its OWN flag. It used to
+    // write the Heal flag, and heal is checked before walk/fall in
+    // playerDecideState — so any upward stick drift put phones into
+    // the heal state mid-air (slow-fall at 135 max velocity vs 423)
+    // and drained 1 money per 250ms. Up (flap) and heal are different
+    // inputs now; see playerGetInput.
+    document.upButton = document.upButton || { isClicked: false };
 
     const root = document.createElement('div');
     root.id = 'touch-controls';
@@ -396,7 +405,7 @@ export function setupTouchControls() {
         base.style.display = 'none';
         knob.style.transform = 'translate(0px, 0px)';
         clearMoveFlags();
-        for (const f of [document.jumpButton, document.dashButton, document.attackButton, document.attackButton2, document.healButton]) {
+        for (const f of [document.jumpButton, document.dashButton, document.attackButton, document.attackButton2, document.healButton, document.upButton]) {
             if (f) f.isClicked = false;
         }
         releaseAttack();

@@ -1,5 +1,4 @@
 import BaseEnemy from "./_baseEnemy.js";
-import Bullet from "./bullet.js";
 
 // WORLD 1's boss — the Iron Warden, holding the arena at the end of World 1.
 //
@@ -41,6 +40,7 @@ export default class Boss2 extends BaseEnemy {
     constructor(scene, x, y, health = Boss2.MAX_HEALTH) {
         super(scene, x, y, 'warden', health);
         this.name = 'boss2';
+        this.bossBarLabel = 'THE IRON WARDEN'; // BaseEnemy.updateBossBarVisibility
 
         this.setScale(.8);
         // No base tint: the Warden art is already a distinct grey/orange
@@ -151,10 +151,7 @@ export default class Boss2 extends BaseEnemy {
 
     activate(x, y, health = Boss2.MAX_HEALTH, rematch = false) {
         super.activate(x, y, health);
-        // Home position: the first spawn point. Rematches always respawn
-        // and center here — the boss used to respawn where it died,
-        // drifting a little further from its arena every rematch.
-        if (this.homeX === undefined) { this.homeX = x; this.homeY = y; }
+        this.setHomePosition(x, y);
         this.setScale(.8);
         this.scaleCollision(64, 64); // body exists now (in the physics world)
         // Rematch (hard mode): faster volleys and faster bullets. HP and
@@ -163,22 +160,7 @@ export default class Boss2 extends BaseEnemy {
         this.rematch = rematch;
         this.rateMult = rematch ? 0.7 : 1;
         this.shotSpeedMult = rematch ? 1.15 : 1;
-        if (rematch) {
-            const label = this.scene.add.text(x, y - 130, 'REMATCH', {
-                fontSize: '28px',
-                color: '#ff5555',
-                fontStyle: 'bold',
-                stroke: '#000000',
-                strokeThickness: 5,
-            }).setOrigin(.5);
-            this.scene.tweens.add({
-                targets: label,
-                alpha: 0,
-                delay: 1500,
-                duration: 600,
-                onComplete: () => label.destroy(),
-            });
-        }
+        if (rematch) this.showRematchLabel(x, y);
         // Spawn fix (same class as the Flowline boss): snap onto solid
         // ground below the spawn point and derive the arena bounds from the
         // walls layer, so no tilemap edits are needed.
@@ -250,21 +232,6 @@ export default class Boss2 extends BaseEnemy {
         }
         this.arenaLeft = left;
         this.arenaRight = right;
-    }
-
-    updateBossBarVisibility() {
-        const ui = this.scene.player?.playerUI;
-        if (!ui) return;
-        const close = this.player && this.distanceToPlayer() < 900;
-        // showBossBar is nearest-wins and reports whether this boss owns
-        // the bar now; retry while close so a boss that lost the bar to
-        // a nearer one retakes it when that fight ends or moves away.
-        if (close && (!this.barVisible || ui._boss !== this)) {
-            this.barVisible = ui.showBossBar(this, 'THE IRON WARDEN');
-        } else if (!close && this.barVisible) {
-            ui.hideBossBar(this);
-            this.barVisible = false;
-        }
     }
 
     updatePhase() {
@@ -503,17 +470,6 @@ export default class Boss2 extends BaseEnemy {
         });
     }
 
-    ensureFireballAnim() {
-        if (!this.scene.anims.get('fireball')) {
-            this.scene.anims.create({
-                key: 'fireball',
-                frames: this.scene.anims.generateFrameNumbers('fireballsheet', { start: 0, end: 2 }),
-                frameRate: 8,
-                repeat: -1,
-            });
-        }
-    }
-
     pruneShots() {
         this.bossShots = this.bossShots.filter((b) => b && b.active);
     }
@@ -528,25 +484,17 @@ export default class Boss2 extends BaseEnemy {
 
     fireBulletAt(bx, by, angleDeg, speed) {
         if (this.isRemote) return; // puppets never shoot (Part 2)
-        const sm = this.scene.spawnManager;
-        if (!sm?.softBulletGroup) return;
         this.pruneShots();
         if (this.bossShots.length >= Boss2.MAX_SHOTS) return;
-        this.ensureFireballAnim();
-        const bullet = new Bullet(this.scene, bx, by, 'fireballsheet');
-        sm.softBulletGroup.add(bullet);
-        bullet.play('fireball');
         // Rematch mode fires faster bullets (shotSpeedMult); the cap is unchanged.
-        this.scene.physics.velocityFromAngle(angleDeg, speed * this.shotSpeedMult, bullet.body.velocity);
+        const bullet = this.spawnFireball(bx, by, angleDeg, speed * this.shotSpeedMult);
+        if (!bullet) return;
         this.bossShots.push(bullet);
         // Part 2: the host also emits the shot so non-hosts spawn the
         // same fireball locally. Every Warden pattern funnels through
         // here (sweeps, bursts, rings, pinwheel, slam waves), so one
         // emit covers them all. The 36-bullet cap stays host-side.
         this.emitEnemyShot(bullet);
-        this.scene.time.delayedCall(4000, () => {
-            if (bullet.active) bullet.destroy();
-        });
     }
 
     die(player) {

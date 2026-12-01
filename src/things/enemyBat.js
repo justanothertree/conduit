@@ -13,9 +13,7 @@ export default class Bat extends BaseEnemy {
     }
 
     init() {
-        if (!this.isRemote) {
-        this.accelToPlayer(100, 600);
-        }
+        this.startHoming(100, 600);
         this.scaleCollision(30, 30)
     }
 

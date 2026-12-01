@@ -8,6 +8,11 @@ export default class Duck extends BaseEnemy {
 
         this.setScale(.3);
 
+        // Contact hit: same shape as the base playerCollide, just
+        // harder — 600 knockback, 5 damage (base: 500 / 1). Set as
+        // fields so the shared method does the work; no override.
+        this.knockPower = 600;
+        this.damage = 5;
     }
 
     preUpdate(time, delta) {
@@ -17,13 +22,6 @@ export default class Duck extends BaseEnemy {
         if (this.isRemote) return;
         this.patrol(time);
         this.chasePlayer(time);
-    }
-
-    playerCollide(player) {
-        const direction = new Phaser.Math.Vector2(player.x - this.x, player.y - this.y);
-        const knockback = direction.normalize().scale(600);
-
-        player.TakeDamage(knockback.x, knockback.y, 5);
     }
 
 }

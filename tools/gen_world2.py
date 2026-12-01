@@ -188,7 +188,7 @@ checkpoint(75, 66)                       # checkpoint 2: nest cleared
 rect(walls2, 78, 74, 92, 79, LAVA)
 rect(walls2, 82, 74, 84, 76, LAVA2)
 rect(walls2, 88, 74, 90, 76, LAVA2)
-for (px, py) in [(80, 66), (86, 63), (92, 66)]:
+for (px, py) in [(80, 67), (86, 63), (92, 67)]:
     platform(px, py, 4)
 rect(walls, 94, 70, 104, 79, STONE)      # far shore
 add("spawnHarrier", 88, 52)              # harrier 3: over the pit

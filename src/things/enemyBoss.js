@@ -1,5 +1,4 @@
 import BaseEnemy from "./_baseEnemy.js";
-import Bullet from "./bullet.js";
 
 // FLOWLINE's first real boss — a bigger, meaner duck holding the arena at
 // the end of Flowline, replacing the old scaled-duck mini-boss.
@@ -36,6 +35,7 @@ export default class Boss extends BaseEnemy {
     constructor(scene, x, y, health = Boss.MAX_HEALTH) {
         super(scene, x, y, 'duck', health);
         this.name = 'boss';
+        this.bossBarLabel = 'FLOWLINE GUARDIAN'; // BaseEnemy.updateBossBarVisibility
 
         this.setScale(.75);
         this.setTint(0xcc55ff); // purple — reads as "boss" next to the old red mini-boss
@@ -128,10 +128,7 @@ export default class Boss extends BaseEnemy {
 
     activate(x, y, health = Boss.MAX_HEALTH, rematch = false) {
         super.activate(x, y, health);
-        // Home position: the first spawn point. Rematches always respawn
-        // and center here — the boss used to respawn where it died,
-        // drifting a little further from its arena every rematch.
-        if (this.homeX === undefined) { this.homeX = x; this.homeY = y; }
+        this.setHomePosition(x, y);
         this.setScale(.75);
         this.setTint(0xcc55ff); // activate() clears tint
         this.scaleCollision(60, 60); // body exists now (in the physics world)
@@ -141,22 +138,7 @@ export default class Boss extends BaseEnemy {
         this.rematch = rematch;
         this.rateMult = rematch ? 0.7 : 1;
         this.shotSpeedMult = rematch ? 1.15 : 1;
-        if (rematch) {
-            const label = this.scene.add.text(x, y - 130, 'REMATCH', {
-                fontSize: '28px',
-                color: '#ff5555',
-                fontStyle: 'bold',
-                stroke: '#000000',
-                strokeThickness: 5,
-            }).setOrigin(.5);
-            this.scene.tweens.add({
-                targets: label,
-                alpha: 0,
-                delay: 1500,
-                duration: 600,
-                onComplete: () => label.destroy(),
-            });
-        }
+        if (rematch) this.showRematchLabel(x, y);
         // Spawn fix: the boss used to spawn in mid-air, fall through the
         // arena floor and wedge itself in a corner. Snap it onto solid
         // ground below the spawn point (computed from the walls layer, so no
@@ -230,24 +212,6 @@ export default class Boss extends BaseEnemy {
         }
         this.arenaLeft = left;
         this.arenaRight = right;
-    }
-
-    // Show the big purple HP bar only while the player is within ~900px of
-    // the boss. Guarded by barVisible so show/hide aren't called every frame
-    // (showBossBar rebuilds the bar objects).
-    updateBossBarVisibility() {
-        const ui = this.scene.player?.playerUI;
-        if (!ui) return;
-        const close = this.player && this.distanceToPlayer() < 900;
-        // showBossBar is nearest-wins and reports whether this boss owns
-        // the bar now; retry while close so a boss that lost the bar to
-        // a nearer one retakes it when that fight ends or moves away.
-        if (close && (!this.barVisible || ui._boss !== this)) {
-            this.barVisible = ui.showBossBar(this, 'FLOWLINE GUARDIAN');
-        } else if (!close && this.barVisible) {
-            ui.hideBossBar(this);
-            this.barVisible = false;
-        }
     }
 
     updatePhase() {
@@ -394,17 +358,6 @@ export default class Boss extends BaseEnemy {
         }
     }
 
-    ensureFireballAnim() {
-        if (!this.scene.anims.get('fireball')) {
-            this.scene.anims.create({
-                key: 'fireball',
-                frames: this.scene.anims.generateFrameNumbers('fireballsheet', { start: 0, end: 2 }),
-                frameRate: 8,
-                repeat: -1,
-            });
-        }
-    }
-
     pruneShots() {
         this.bossShots = this.bossShots.filter((b) => b && b.active);
     }
@@ -415,22 +368,14 @@ export default class Boss extends BaseEnemy {
     // Rematch mode fires faster bullets (shotSpeedMult); the cap is unchanged.
     fireBullet(angleDeg, speed = 450) {
         if (this.isRemote) return; // puppets never shoot (Part 2)
-        const sm = this.scene.spawnManager;
-        if (!sm?.softBulletGroup) return;
         this.pruneShots();
         if (this.bossShots.length >= Boss.MAX_SHOTS) return;
-        this.ensureFireballAnim();
-        const bullet = new Bullet(this.scene, this.x, this.y, 'fireballsheet');
-        sm.softBulletGroup.add(bullet);
-        bullet.play('fireball');
-        this.scene.physics.velocityFromAngle(angleDeg, speed * this.shotSpeedMult, bullet.body.velocity);
+        const bullet = this.spawnFireball(this.x, this.y, angleDeg, speed * this.shotSpeedMult);
+        if (!bullet) return;
         this.bossShots.push(bullet);
         // Part 2: the host also emits the shot so non-hosts spawn the
         // same fireball locally. The 36-bullet cap stays host-side.
         this.emitEnemyShot(bullet);
-        this.scene.time.delayedCall(4000, () => {
-            if (bullet.active) bullet.destroy();
-        });
     }
 
     die(player) {

@@ -7,13 +7,10 @@ export default class LevelYaya1 extends BaseGame {
     }
 
     create() {
-        this.setupSky({ sky1: 'redsky0' });
-        this.setupWorld(0, 0, 7104, 30304);
-        this.setupPlayer();
-        this.setupGroups();
-        this.setupTileMap('tilemapYaya1');
-        this.setupCollisions();
-        this.setupMusic();
-        this.setupNet();
+        this.setupLevel({
+            sky: { sky1: 'redsky0' },
+            world: [0, 0, 7104, 30304],
+            tilemap: 'tilemapYaya1',
+        });
     }
 }

@@ -7,15 +7,10 @@ export default class Level3 extends BaseGame {
     }
 
     create() {
-
-        this.setupSky({ sky1: 'redsky0' });
-        this.setupWorld(0, 0, 6400, 6400);
-        this.setupPlayer();
-        this.setupGroups();
-        this.setupTileMap('tilemap3');
-        this.setupCollisions();
-        this.setupMusic();
-        this.setupNet();
-
+        this.setupLevel({
+            sky: { sky1: 'redsky0' },
+            world: [0, 0, 6400, 6400],
+            tilemap: 'tilemap3',
+        });
     }
 }

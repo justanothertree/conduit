@@ -1,5 +1,6 @@
 import BaseGame from './_basegame.js'
 import GameManager from '../things/GameManager.js';
+import { changeCollision } from '../myFunctions.js';
 import ScoreBoard from '../things/scoreBoard.js';
 import Shop from '../things/shop.js';
 import ShardShop from '../things/shardShop.js';
@@ -11,14 +12,11 @@ export default class Home extends BaseGame {
     }
 
     create() {
-        this.setupSky();
-        this.setupWorld(0, 0, 6400, 6400);
-        this.setupPlayer(3200, 3150);
-        this.setupGroups();
-        this.setupTileMap('tilemapHome');
-        this.setupCollisions();
-        this.setupMusic();
-        this.setupNet();
+        this.setupLevel({
+            world: [0, 0, 6400, 6400],
+            player: [3200, 3150],
+            tilemap: 'tilemapHome',
+        });
 
         this.setupPortals();
         this.setupShop();
@@ -169,7 +167,7 @@ export default class Home extends BaseGame {
                 .setTint(data.tint);
 
             portal.targetScene = data.targetScene;
-            this.shrinkCollision(portal, 140, 140);
+            changeCollision(portal, 140, 140);
         });
 
         // Labels so the two new portals read as separate destinations,

@@ -23,6 +23,50 @@ import CardPickup from "./cardPickup.js";
 import Shard from "./shard.js";
 import GameManager from "./GameManager.js";
 
+// The 19 physics groups, one table row each: [property, classType,
+// group options, collision handler, zap, walls]. Shared by
+// setupGroups (creation) and getGroups (collision wiring) — see the
+// comment there.
+const GROUP_DEFS = [
+    ['batGroup', Bat, { allowGravity: false, bounce: .9 }, 'enemyHit', true, true],
+    ['sunmanGroup', SunMan, { runChildUpdate: true, allowGravity: false }, 'enemyHit', true, false],
+    ['duckGroup', Duck, {}, 'enemyHit', true, true],
+    ['bossGroup', Boss, {}, 'enemyHit', true, true],
+    ['boss2Group', Boss2, {}, 'enemyHit', true, true],
+    ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
+    ['chargerGroup', Charger, {}, 'enemyHit', true, true],
+    ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
+    ['minibossGroup', Miniboss, { allowGravity: false }, 'enemyHit', true, true],
+    ['swarmerGroup', Swarmer, {}, 'enemyHit', true, true],
+    ['spitterGroup', Spitter, {}, 'enemyHit', true, true],
+    ['splitterGroup', Splitter, {}, 'enemyHit', true, true],
+    ['harrierGroup', Harrier, { allowGravity: false }, 'enemyHit', true, true],
+    ['bulletGroup', null, { allowGravity: false }, 'bulletHit', false, false],
+    ['softBulletGroup', null, { allowGravity: false }, 'bulletHit', false, false],
+    ['itemGroup', null, {}, 'itemHit', false, true],
+    ['cardGroup', null, {}, 'itemHit', false, true],
+    ['staticItemGroup', null, { allowGravity: false, immovable: true }, 'itemHit', false, false],
+    ['pvpGroup', null, { allowGravity: false, immovable: true }, 'enemyHit', false, false],
+];
+
+// Remote-puppet dispatch table for SpawnManager.spawnRemote: [type,
+// spawn method, whether the spawn takes a health argument]. See the
+// comment on spawnRemote.
+const REMOTE_SPAWNS = [
+    ['duck', 'spawnDuck', true],
+    ['bat', 'spawnBat', true],
+    ['sunman', 'spawnSunMan', true],
+    ['turret', 'spawnTurret', true],
+    ['charger', 'spawnCharger', true],
+    ['bomber', 'spawnBomber', true],
+    ['spitter', 'spawnSpitter', true],
+    ['splitter', 'spawnSplitter', true],
+    ['harrier', 'spawnHarrier', true],
+    ['boss', 'spawnBoss', false],
+    ['boss2', 'spawnBoss2', false],
+    ['miniboss', 'spawnMiniboss', false],
+];
+
 export default class SpawnManager {
     static instance;
     constructor(scene, player) {
@@ -82,27 +126,26 @@ export default class SpawnManager {
     // BaseEnemy.setRemote / the per-class preUpdate gates). The host's
     // netId is threaded through as `id` so the puppet registers under
     // exactly the id the host broadcasts.
+    // Remote-puppet dispatch, one table row each: [type, spawn
+    // method, whether the spawn takes a health argument]. The three
+    // bosses don't take health (their HP comes from the Tiled object
+    // / class max), so they pass isRemote in that slot instead. The
+    // swarmer is special — one tilemap object is THREE enemies (see
+    // below) — and stays a hand-written case.
     spawnRemote(type, x, y, hp, netId = null) {
-        switch (type) {
-            case 'duck': return this.spawnDuck(x, y, null, hp, true, netId);
-            case 'bat': return this.spawnBat(x, y, null, hp, true, netId);
-            case 'sunman': return this.spawnSunMan(x, y, null, hp, true, netId);
-            case 'turret': return this.spawnTurret(x, y, null, hp, true, netId);
-            case 'charger': return this.spawnCharger(x, y, null, hp, true, netId);
-            case 'bomber': return this.spawnBomber(x, y, null, hp, true, netId);
-            case 'spitter': return this.spawnSpitter(x, y, null, hp, true, netId);
-            case 'splitter': return this.spawnSplitter(x, y, null, hp, true, netId);
-            case 'harrier': return this.spawnHarrier(x, y, null, hp, true, netId);
+        if (type === 'swarmer') {
             // Swarmers are one tilemap object for THREE enemies: a pack
             // spawn centered on a member's current position would give
             // the siblings wrong ids. Spawn one member, under the
             // entry's exact netId, per host entry instead.
-            case 'swarmer': return this.spawnSwarmerMember(netId, x, y, hp);
-            case 'boss': return this.spawnBoss(x, y, null, true, netId);
-            case 'boss2': return this.spawnBoss2(x, y, null, true, netId);
-            case 'miniboss': return this.spawnMiniboss(x, y, null, true, netId);
-            default: return null;
+            return this.spawnSwarmerMember(netId, x, y, hp);
         }
+        const row = REMOTE_SPAWNS.find(([t]) => t === type);
+        if (!row) return null;
+        const [, method, takesHealth] = row;
+        return takesHealth
+            ? this[method](x, y, null, hp, true, netId)
+            : this[method](x, y, null, true, netId);
     }
 
     // One swarmer pack member, for the remote path only (see
@@ -112,88 +155,31 @@ export default class SpawnManager {
         return this._spawnPooledEnemy(this.swarmerGroup, Swarmer, 'swarmer', x, y, hp, true, netId);
     }
 
+    // The 19 physics groups, one table row each: [property, classType,
+    // group options, collision handler, zap, walls]. setupGroups and
+    // getGroups both read this table — one list, so the two can never
+    // drift apart. Same groups, same options, same creation order as
+    // the old setupGroups table; getGroups returns the same 19 rows
+    // (miniboss now sits after bomber, matching setupGroups — the
+    // registration order of independent colliders/overlaps has no
+    // gameplay effect). Groups without a class (bullets, items,
+    // cards, statics, pvp) pass no classType, exactly as before.
     setupGroups(scene) {
-        this.batGroup = this.scene.physics.add.group({
-            classType: Bat,
-            allowGravity: false,
-            bounce: .9,
-        });
-        this.sunmanGroup = this.scene.physics.add.group({
-            classType: SunMan,
-            runChildUpdate: true,
-            allowGravity: false,
-        });
-        this.duckGroup = this.scene.physics.add.group({
-            classType: Duck,
-        });
-        this.bossGroup = this.scene.physics.add.group({
-            classType: Boss,
-        });
-        this.boss2Group = this.scene.physics.add.group({
-            classType: Boss2,
-        });
-        this.turretGroup = this.scene.physics.add.group({
-            classType: Turret,
-            allowGravity: false,
-            immovable: true,
-        });
-        this.chargerGroup = this.scene.physics.add.group({
-            classType: Charger,
-        });
-        this.bomberGroup = this.scene.physics.add.group({
-            classType: Bomber,
-            allowGravity: false,
-        });
-        this.minibossGroup = this.scene.physics.add.group({
-            classType: Miniboss,
-            allowGravity: false,
-        });
-        this.swarmerGroup = this.scene.physics.add.group({
-            classType: Swarmer,
-        });
-        this.spitterGroup = this.scene.physics.add.group({
-            classType: Spitter,
-        });
-        this.splitterGroup = this.scene.physics.add.group({
-            classType: Splitter,
-        });
-        this.harrierGroup = this.scene.physics.add.group({
-            classType: Harrier,
-            allowGravity: false,
-        });
-        this.bulletGroup = this.scene.physics.add.group({ allowGravity: false });
-        this.softBulletGroup = this.scene.physics.add.group({ allowGravity: false });
-        this.itemGroup = this.scene.physics.add.group();
-        this.cardGroup = this.scene.physics.add.group();
-        this.staticItemGroup = this.scene.physics.add.group({ allowGravity: false, immovable: true });
-        this.pvpGroup = this.scene.physics.add.group({ allowGravity: false, immovable: true });
+        for (const [prop, Cls, opts] of GROUP_DEFS) {
+            this[prop] = this.scene.physics.add.group({
+                ...(Cls ? { classType: Cls } : {}),
+                ...opts,
+            });
+        }
         this.pvpGroup.name = 'pvpGroup';
 
         scene.physics.add.collider(this.sunmanGroup, this.sunmanGroup);
     }
 
     getGroups() {
-        return [
-            { group: this.batGroup, handler: 'enemyHit', zap: true, walls: true },
-            { group: this.sunmanGroup, handler: 'enemyHit', zap: true, walls: false },
-            { group: this.duckGroup, handler: 'enemyHit', zap: true, walls: true },
-            { group: this.bossGroup, handler: 'enemyHit', zap: true, walls: true },
-            { group: this.boss2Group, handler: 'enemyHit', zap: true, walls: true },
-            { group: this.turretGroup, handler: 'enemyHit', zap: true, walls: true },
-            { group: this.chargerGroup, handler: 'enemyHit', zap: true, walls: true },
-            { group: this.bomberGroup, handler: 'enemyHit', zap: true, walls: true },
-            { group: this.swarmerGroup, handler: 'enemyHit', zap: true, walls: true },
-            { group: this.spitterGroup, handler: 'enemyHit', zap: true, walls: true },
-            { group: this.splitterGroup, handler: 'enemyHit', zap: true, walls: true },
-            { group: this.harrierGroup, handler: 'enemyHit', zap: true, walls: true },
-            { group: this.minibossGroup, handler: 'enemyHit', zap: true, walls: true },
-            { group: this.bulletGroup, handler: 'bulletHit', zap: false, walls: false },
-            { group: this.softBulletGroup, handler: 'bulletHit', zap: false, walls: false },
-            { group: this.itemGroup, handler: 'itemHit', zap: false, walls: true },
-            { group: this.cardGroup, handler: 'itemHit', zap: false, walls: true },
-            { group: this.staticItemGroup, handler: 'itemHit', zap: false, walls: false },
-            { group: this.pvpGroup, handler: 'enemyHit', zap: false, walls: false },
-        ];
+        return GROUP_DEFS.map(([prop, , , handler, zap, walls]) => ({
+            group: this[prop], handler, zap, walls,
+        }));
     }
 
     // Pooled single-enemy spawn, shared by the turret-family classes
@@ -204,18 +190,25 @@ export default class SpawnManager {
     // constructor can't scale the hitbox before Group.add creates the
     // body, so without this a fresh spawn kept its unscaled hitbox and
     // skipped its opening pause (see the Day-53-batch fix in spawnTurret).
-    // setRemote is deliberately NOT called here: bat/sunman need it before
-    // init(), but for every other class registerNetEnemy runs the
-    // transition after init() (see its comment).
-    _spawnPooledEnemy(group, Cls, type, x, y, health, isRemote = false, id = null) {
+    // The homing family (bat/sunman, via the homing flag) shares this
+    // shape with two differences, both preserved here: isRemote is set
+    // BEFORE init() (init() only starts the homing timer for local
+    // enemies), and a fresh member is NOT activate()d — the old homing
+    // path never did (their constructors set position/health and init()
+    // scales the hitbox). setRemote is deliberately NOT called here for
+    // the rest: registerNetEnemy runs the transition after init() (see
+    // its comment).
+    _spawnPooledEnemy(group, Cls, type, x, y, health, isRemote = false, id = null, homing = false) {
         let enemy = group.getFirst(false);
         if (enemy && enemy.activate(x, y, health)) {
+            if (homing) enemy.setRemote(isRemote);
             enemy.init();
         } else {
             // Create new if no usable pooled enemy
             enemy = new Cls(this.scene, x, y, health);
             group.add(enemy);
-            enemy.activate(x, y, health);
+            if (!homing) enemy.activate(x, y, health);
+            if (homing) enemy.setRemote(isRemote);
             enemy.init();
         }
         return this.registerNetEnemy(enemy, type, x, y, isRemote, id);
@@ -225,10 +218,14 @@ export default class SpawnManager {
     // the class max), rematch from the bounty flag, pooled via group.get
     // (which creates a member when the pool is empty), then
     // registerNetEnemy. The create() fallback only runs when activate()
-    // refuses the pooled member.
-    _spawnBoss(group, type, x, y, obj, maxHealth, rematch, isRemote = false, id = null) {
+    // refuses the pooled member. Rematch: after the first kill the
+    // bounty flag is set, so any later spawn (level re-entry, or the
+    // arena re-entry trigger armed in die()) is hard mode — faster
+    // volleys, faster bullets.
+    _spawnBoss(group, type, x, y, obj, maxHealth, rewardFlag, isRemote = false, id = null) {
         const props = getProperty(obj);
         const health = props?.health ?? maxHealth;
+        const rematch = !!GameManager.flags[rewardFlag];
         let boss = group.get(x, y);
         if (boss) {
             if (!boss.activate(x, y, health, rematch)) {
@@ -239,46 +236,14 @@ export default class SpawnManager {
         return this.registerNetEnemy(boss, type, x, y, isRemote, id);
     }
 
+    // Bat/sunman pass homing=true: isRemote is set before init() and
+    // a fresh member skips activate() — see _spawnPooledEnemy.
     spawnBat(x, y, obj, health, isRemote = false, id = null) {
-        let bat = this.batGroup.getFirst(false);
-
-        if (bat && bat.activate(x, y, health)) {
-            // isRemote must be set BEFORE init(): init() only starts
-            // the homing timer for local enemies. Route through
-            // setRemote, not a direct write — a direct write leaves
-            // the puppet setup (gravity parked, 90ms lerp, AI off)
-            // unrun, and registerNetEnemy below would early-return
-            // on the already-set flag (see registerNetEnemy).
-            bat.setRemote(isRemote);
-            bat.init();
-            return this.registerNetEnemy(bat, 'bat', x, y, isRemote, id);
-        }
-        // Create new if no usable bat
-        bat = new Bat(this.scene, x, y, health);
-        this.batGroup.add(bat);
-        bat.setRemote(isRemote);
-        bat.init();
-        return this.registerNetEnemy(bat, 'bat', x, y, isRemote, id);
+        return this._spawnPooledEnemy(this.batGroup, Bat, 'bat', x, y, health, isRemote, id, true);
     }
 
     spawnSunMan(x, y, obj, health = 3, isRemote = false, id = null) {
-        let sunMan = this.sunmanGroup.getFirstDead(false);
-
-        if (sunMan && sunMan.activate(x, y, health)) {
-            // setRemote, not a direct write — see spawnBat: the flag
-            // must be set before init(), and the puppet setup must
-            // actually run.
-            sunMan.setRemote(isRemote);
-            sunMan.init();
-            return this.registerNetEnemy(sunMan, 'sunman', x, y, isRemote, id);
-        }
-
-        // Create new if no usable bat
-        sunMan = new SunMan(this.scene, x, y, health);
-        this.sunmanGroup.add(sunMan);
-        sunMan.setRemote(isRemote);
-        sunMan.init();
-        return this.registerNetEnemy(sunMan, 'sunman', x, y, isRemote, id);
+        return this._spawnPooledEnemy(this.sunmanGroup, SunMan, 'sunman', x, y, health, isRemote, id, true);
     }
 
 
@@ -300,10 +265,7 @@ export default class SpawnManager {
     // A per-run set piece guarding the arena — unlike regular ducks it does
     // not respawn.
     spawnBoss(x, y, obj, isRemote = false, id = null) {
-        // Rematch: after the first kill the bounty flag is set, so any
-        // later spawn (level re-entry, or the arena re-entry trigger
-        // armed in die()) is hard mode — faster volleys, faster bullets.
-        return this._spawnBoss(this.bossGroup, 'boss', x, y, obj, Boss.MAX_HEALTH, !!GameManager.flags.bossRewardPaid, isRemote, id);
+        return this._spawnBoss(this.bossGroup, 'boss', x, y, obj, Boss.MAX_HEALTH, 'bossRewardPaid', isRemote, id);
     }
 
     // World 1 boss: the Iron Warden (Boss2 class, 3 distinct phases —
@@ -311,10 +273,7 @@ export default class SpawnManager {
     // guarding the World 1 arena — unlike regular ducks it does not
     // respawn.
     spawnBoss2(x, y, obj, isRemote = false, id = null) {
-        // Rematch: after the first kill the bounty flag is set, so any
-        // later spawn (level re-entry, or the arena re-entry trigger
-        // armed in die()) is hard mode — faster volleys, faster bullets.
-        return this._spawnBoss(this.boss2Group, 'boss2', x, y, obj, Boss2.MAX_HEALTH, !!GameManager.flags.boss2RewardPaid, isRemote, id);
+        return this._spawnBoss(this.boss2Group, 'boss2', x, y, obj, Boss2.MAX_HEALTH, 'boss2RewardPaid', isRemote, id);
     }
 
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —
@@ -322,10 +281,7 @@ export default class SpawnManager {
     // antechamber before the Iron Warden — unlike regular bombers it does
     // not respawn.
     spawnMiniboss(x, y, obj, isRemote = false, id = null) {
-        // Rematch: after the first kill the bounty flag is set, so any
-        // later spawn (level re-entry, or the arena re-entry trigger
-        // armed in die()) is hard mode — faster attacks, faster bullets.
-        return this._spawnBoss(this.minibossGroup, 'miniboss', x, y, obj, Miniboss.MAX_HEALTH, !!GameManager.flags.minibossRewardPaid, isRemote, id);
+        return this._spawnBoss(this.minibossGroup, 'miniboss', x, y, obj, Miniboss.MAX_HEALTH, 'minibossRewardPaid', isRemote, id);
     }
 
     // World 1 checkpoint marker: records a per-run respawn point
@@ -334,6 +290,15 @@ export default class SpawnManager {
     spawnCheckpoint(x, y, obj) {
         const props = getProperty(obj);
         new Checkpoint(this.scene, x, y, props?.index ?? 0);
+    }
+
+    // Coins and dash buffs come back 45s after pickup, so a level's
+    // pickups are never permanently gone. The respawned pickup
+    // re-registers its own listener, so the cycle repeats.
+    _respawnPickupAfter(thing, respawn) {
+        thing.once('pickup', () => {
+            this.scene.time.delayedCall(45000, respawn);
+        });
     }
 
     spawnCoin(x, y, obj) {
@@ -354,11 +319,7 @@ export default class SpawnManager {
             coin.body.allowGravity = false;
         }
 
-        coin.once('pickup', () => {
-            this.scene.time.delayedCall(45000, () => {
-                this.spawnCoin(x, y, obj);
-            })
-        })
+        this._respawnPickupAfter(coin, () => this.spawnCoin(x, y, obj));
 
         return coin;
     }
@@ -391,26 +352,33 @@ export default class SpawnManager {
         block.play('box')
     }
 
+    // Pooled-enemy spawn with the health override from the Tiled
+    // object: the six pooled wrappers (turret, charger, bomber,
+    // spitter, splitter, harrier) all read props?.health ?? health
+    // the same way. The swarmer pack and the single-split spawn pass
+    // their health straight to _spawnPooledEnemy, so they stay direct.
+    _spawnPooledFromProps(group, Cls, type, x, y, obj, health, isRemote = false, id = null) {
+        const props = getProperty(obj);
+        return this._spawnPooledEnemy(group, Cls, type, x, y, props?.health ?? health, isRemote, id);
+    }
+
     // Flowline ranged turret: stationary emplacement that fires aimed
     // fireballs on a timer (Turret class). Pooled like the bat. Replaces the
     // old ad-hoc spawnTurret, which was never called from any tilemap.
     spawnTurret(x, y, obj, health = 25, isRemote = false, id = null) {
-        const props = getProperty(obj);
-        return this._spawnPooledEnemy(this.turretGroup, Turret, 'turret', x, y, props?.health ?? health, isRemote, id);
+        return this._spawnPooledFromProps(this.turretGroup, Turret, 'turret', x, y, obj, health, isRemote, id);
     }
 
     // Flowline shielded charger: armored duck that dashes at the player
     // (Charger class). Pooled like the bat.
     spawnCharger(x, y, obj, health = 30, isRemote = false, id = null) {
-        const props = getProperty(obj);
-        return this._spawnPooledEnemy(this.chargerGroup, Charger, 'charger', x, y, props?.health ?? health, isRemote, id);
+        return this._spawnPooledFromProps(this.chargerGroup, Charger, 'charger', x, y, obj, health, isRemote, id);
     }
 
     // World 1 flying bomber: hovers above the fight and drops explosives
     // straight down (Bomber class). Pooled like the turret/charger.
     spawnBomber(x, y, obj, health = 15, isRemote = false, id = null) {
-        const props = getProperty(obj);
-        return this._spawnPooledEnemy(this.bomberGroup, Bomber, 'bomber', x, y, props?.health ?? health, isRemote, id);
+        return this._spawnPooledFromProps(this.bomberGroup, Bomber, 'bomber', x, y, obj, health, isRemote, id);
     }
 
     // World 1 swarmer pack: one tilemap object spawns a cluster of three
@@ -433,22 +401,19 @@ export default class SpawnManager {
     // World 1 walking ranged duck: slow patrol, stops to spit an aimed
     // fireball (Spitter class). Pooled like the turret/charger.
     spawnSpitter(x, y, obj, health = 12, isRemote = false, id = null) {
-        const props = getProperty(obj);
-        return this._spawnPooledEnemy(this.spitterGroup, Spitter, 'spitter', x, y, props?.health ?? health, isRemote, id);
+        return this._spawnPooledFromProps(this.spitterGroup, Spitter, 'spitter', x, y, obj, health, isRemote, id);
     }
 
     // World 2 bulky splitter: slow emerald duck that splits into two
     // swarmers on death (Splitter class). Pooled like the turret/charger.
     spawnSplitter(x, y, obj, health = 40, isRemote = false, id = null) {
-        const props = getProperty(obj);
-        return this._spawnPooledEnemy(this.splitterGroup, Splitter, 'splitter', x, y, props?.health ?? health, isRemote, id);
+        return this._spawnPooledFromProps(this.splitterGroup, Splitter, 'splitter', x, y, obj, health, isRemote, id);
     }
 
     // World 2 diving harrier: cyan bat that hovers out of melee reach
     // and dives at the player (Harrier class). Pooled like the bomber.
     spawnHarrier(x, y, obj, health = 14, isRemote = false, id = null) {
-        const props = getProperty(obj);
-        return this._spawnPooledEnemy(this.harrierGroup, Harrier, 'harrier', x, y, props?.health ?? health, isRemote, id);
+        return this._spawnPooledFromProps(this.harrierGroup, Harrier, 'harrier', x, y, obj, health, isRemote, id);
     }
 
     // One swarmer, for the splitter's death split (see Splitter.die):
@@ -458,33 +423,34 @@ export default class SpawnManager {
         return this._spawnPooledEnemy(this.swarmerGroup, Swarmer, 'swarmer', x, y, health, false);
     }
 
-    spawnBooster(x, y, obj) {
-        const booster = new Booster(this.scene, x, y, obj);
-        this.staticItemGroup.add(booster);
+    // Static (non-physics) item spawn: construct the thing and add it
+    // to the static item group. The booster, portal, finish line, and
+    // dash buff all share this shape — only the class differs.
+    _spawnStatic(Cls, x, y, obj) {
+        const thing = new Cls(this.scene, x, y, obj);
+        this.staticItemGroup.add(thing);
+        return thing;
     }
 
-    spawnDashBuff(x, y, obj) {
-        const dashBuff = new DashBuff(this.scene, x, y);
-        this.staticItemGroup.add(dashBuff);
+    spawnBooster(x, y, obj) {
+        this._spawnStatic(Booster, x, y, obj);
+    }
 
-        dashBuff.once('pickup', () => {
-            this.scene.time.delayedCall(45000, () => {
-                this.spawnDashBuff(x, y, obj);
-            })
-        })
+    // Dash buff: a static item like the booster (see _spawnStatic),
+    // plus the 45s pickup respawn. DashBuff's constructor takes
+    // (scene, x, y) and ignores the obj _spawnStatic passes.
+    spawnDashBuff(x, y, obj) {
+        const dashBuff = this._spawnStatic(DashBuff, x, y, obj);
+
+        this._respawnPickupAfter(dashBuff, () => this.spawnDashBuff(x, y, obj));
     }
 
     spawnPortal(x, y, obj) {
-        const newX = x;
-        const newY = y;
-        const portal = new Portal(this.scene, newX, newY, obj)
-        this.staticItemGroup.add(portal);
-
+        this._spawnStatic(Portal, x, y, obj);
     }
 
     spawnFinishLine(x, y, obj) {
-        const finish = new FinishLine(this.scene, x, y, obj);
-        this.staticItemGroup.add(finish);
+        this._spawnStatic(FinishLine, x, y, obj);
     }
 
     respawn(obj, x, y, health, spawnFunc) {
@@ -504,7 +470,7 @@ export default class SpawnManager {
     armDuckRespawn(obj, x, y, health, spawnFunc) {
         if (!obj || obj._duckRespawnTimer) return;
         const checkDistanceTimer = this.scene.time.addEvent({
-            delay: 5000, // check every 1 second (adjust if you want)
+            delay: 5000, // check every 5 seconds
             callback: () => {
                 const dx = this.scene.player.x - x;
                 const dy = this.scene.player.y - y;
@@ -542,12 +508,16 @@ export default class SpawnManager {
         });
     }
 
+    // The laser self-registers — LaserSprite's constructor calls
+    // scene.add.existing — so there is no local to keep.
     spawnLaser(x, y, obj) {
-        const laser = new LaserSprite(this.scene, x, y, this.player, obj)
+        new LaserSprite(this.scene, x, y, this.player, obj);
     }
 
+    // scene.add.text already adds the text to the display list, so
+    // there is no local to keep.
     spawnText(x, y, obj) {
-        const text = this.scene.add.text(x, y, obj.text.text, {
+        this.scene.add.text(x, y, obj.text.text, {
             fontStyle: 'bold',
             fontSize: '20px',
             color: '#FFFFFF',

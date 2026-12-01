@@ -31,6 +31,12 @@ export default class ChatBubble extends Phaser.GameObjects.Container {
 
         clearTimeout(this.oldChatTimer);
         const removeOldChat = () => {
+            // The bubble can be destroyed while messages remain (a ghost
+            // player leaving destroys its bubble with it) — GameObject
+            // .destroy() clears this.scene, and the raw setTimeout would
+            // otherwise keep firing setText on the destroyed text and
+            // re-arming every 5s until the list drained. Stop here.
+            if (!this.scene) return;
             if(!this.message.shift()) return;
             // Expiry dropped a message from the list but never repainted it,
             // so expired messages stayed visible until the whole bubble

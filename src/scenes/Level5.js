@@ -8,13 +8,11 @@ export default class Level5 extends BaseGame {
     }
 
     create() {
-        this.setupSky({ sky1: 'redsky0' });
-        this.setupWorld(0, 0, 3168, 4768);
-        this.setupPlayer();
-        this.setupGroups();
-        this.setupTileMap('tilemap5');
-        this.setupCollisions();
-        this.setupMusic('music1');
-        this.setupNet();
+        this.setupLevel({
+            sky: { sky1: 'redsky0' },
+            world: [0, 0, 3168, 4768],
+            tilemap: 'tilemap5',
+            music: 'music1',
+        });
     }
 }

@@ -23,7 +23,19 @@ export default class Harrier extends BaseEnemy {
         this.driftSpeed = 70;     // px/s — slow hover toward the player
         this.diveRange = 700;     // px — only dives when the player is near
         this.diveSpeed = 520;     // px/s — the dive itself
-        this.diveTime = 550;      // ms the dive lasts
+        this.diveTime = 1500;     // ms the dive lasts — review fix for
+        // 77a17a23: 550ms only carried the dive ~286px, so from the
+        // ~576px hover it never reached a grounded player and the
+        // dive-and-recover could never be punished. 1500ms carries it
+        // 780px: the dive triggers inside 700px straight-line range,
+        // so the floor (locked point + ~50px overshoot) is within
+        // reach for every in-range dive, and the existing hitFloor
+        // check in diving() still ends it early on contact — it lands
+        // low and recovers there. Speed, telegraph, and recover time
+        // are unchanged. Residual: a player who dashes away during
+        // the 500ms windup can stretch the locked point past 780px —
+        // then the dive ends mid-air instead of on the floor (a dodge
+        // that worked, not a bug).
         this.windUp = 500;        // ms telegraph flash before the dive
         this.recoverTime = 1000;  // ms climbing slowly back to altitude
         this.state = 'hover';     // 'hover' | 'windup' | 'dive' | 'recover'
@@ -32,6 +44,7 @@ export default class Harrier extends BaseEnemy {
         this.baseY = y;           // hover anchor — set properly in activate()
         this.diveTarget = null;   // player position locked at dive start
         this.setTint(0x66ccff);   // cyan — reads as "fast" next to bats
+        this.persistentTint = 0x66ccff;
         // NOTE: scaleCollision is NOT called here — this.body is null until
         // the sprite joins the physics world (Group.add). It's called in
         // activate() instead, like the Turret does.
@@ -45,7 +58,7 @@ export default class Harrier extends BaseEnemy {
 
     activate(x, y, health = 14) {
         super.activate(x, y, health);
-        this.setTint(0x66ccff); // activate() clears tint
+        this.restoreTint(); // activate() clears tint
         this.scaleCollision(40, 40); // body exists now (in the physics world)
         this.body.allowGravity = false;
         this.setVelocity(0, 0);
@@ -57,16 +70,10 @@ export default class Harrier extends BaseEnemy {
         return true;
     }
 
-    // After the base hit-flash clears the tint, restore the cyan.
-    restoreTint() {
-        this.setTint(0x66ccff);
-    }
-
     preUpdate(time, delta) {
         super.preUpdate(time, delta);
-        if (this.dead || this.stunned) return;
         // Remote puppet: no hover, no dive state machine.
-        if (this.isRemote) return;
+        if (this.aiBlocked()) return;
         const now = this.scene.time.now;
         switch (this.state) {
             case 'hover': this.hovering(time, now); break;
@@ -77,22 +84,10 @@ export default class Harrier extends BaseEnemy {
     }
 
     // Gentle hover: drift toward the nearest live player's x at 70px/s
-    // and hold altitude around the spawn height with a sine bob. The
-    // spring term keeps the bob from wandering off over a long fight.
+    // and hold altitude around the spawn height with a sine bob — the
+    // shared flier drift (see BaseEnemy.hoverDrift).
     hovering(time, now) {
-        const target = this.nearestPlayer();
-        if (target) {
-            const dx = target.x - this.x;
-            if (Math.abs(dx) > 30) {
-                this.setVelocityX(Math.sign(dx) * this.driftSpeed);
-            } else {
-                this.setVelocityX(0);
-            }
-        }
-        const bob = Math.sin(time / 700) * 30;
-        const spring = (this.baseY - this.y) * 2;
-        this.setVelocityY(Phaser.Math.Clamp(spring + bob, -120, 120));
-        this.flipX = target ? target.x < this.x : false;
+        this.hoverDrift(time);
         if (!this.player) return;
         if (now >= this.nextDive && this.distanceToPlayer() < this.diveRange) {
             // Telegraph: flash bright so the dive is fair to dodge —

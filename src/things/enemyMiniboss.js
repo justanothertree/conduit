@@ -1,5 +1,4 @@
 import BaseEnemy from "./_baseEnemy.js";
-import Bullet from "./bullet.js";
 
 // WORLD 1's mini-boss: the Bombardier, an oversized bomber guarding the
 // antechamber before the Iron Warden. The bomber area's gatekeeper —
@@ -21,6 +20,7 @@ export default class Miniboss extends BaseEnemy {
         super(scene, x, y, 'bombardier', health);
 
         this.name = 'miniboss';
+        this.bossBarLabel = 'THE BOMBARDIER'; // BaseEnemy.updateBossBarVisibility
         this.damage = 4;          // contact damage (base playerCollide)
         this.driftSpeed = 60;     // px/s — slow hover toward the player
         this.dropRate = 3200;     // ms between attacks (phase 1)
@@ -56,10 +56,7 @@ export default class Miniboss extends BaseEnemy {
 
     activate(x, y, health = Miniboss.MAX_HEALTH, rematch = false) {
         super.activate(x, y, health);
-        // Home position: the first spawn point. Rematches always respawn
-        // and center here — the mini-boss used to respawn where it died,
-        // drifting a little further from its room every rematch.
-        if (this.homeX === undefined) { this.homeX = x; this.homeY = y; }
+        this.setHomePosition(x, y);
         // Display size: the new sprite is 284x357 (content ~284x228,
         // transparent top/bottom), vs the old 49x41 bat at scale 1.5
         // (~74x62 on screen). Scale 0.3 puts the content at ~85x68 on
@@ -94,22 +91,7 @@ export default class Miniboss extends BaseEnemy {
         this.rematch = rematch;
         this.rateMult = rematch ? 0.7 : 1;
         this.shotSpeedMult = rematch ? 1.15 : 1;
-        if (rematch) {
-            const label = this.scene.add.text(x, y - 130, 'REMATCH', {
-                fontSize: '28px',
-                color: '#ff5555',
-                fontStyle: 'bold',
-                stroke: '#000000',
-                strokeThickness: 5,
-            }).setOrigin(.5);
-            this.scene.tweens.add({
-                targets: label,
-                alpha: 0,
-                delay: 1500,
-                duration: 600,
-                onComplete: () => label.destroy(),
-            });
-        }
+        if (rematch) this.showRematchLabel(x, y);
         this.gen++; // invalidate any delayed telegraphs from a previous life
         this.phase = 1;
         this.shots = [];
@@ -130,12 +112,6 @@ export default class Miniboss extends BaseEnemy {
         this.windingUp = false;
         this.barVisible = false;
         return true;
-    }
-
-    // After the base hit-flash clears the tint, restore it — the
-    // Bombardier is untinted (see activate), so this just clears.
-    restoreTint() {
-        this.setTint();
     }
 
     preUpdate(time, delta) {
@@ -280,17 +256,13 @@ export default class Miniboss extends BaseEnemy {
     // (Bullet + 'fireballsheet' + softBulletGroup, 4s lifespan).
     dropBombs() {
         if (this.isRemote) return; // puppets never shoot (Part 2)
-        const sm = this.scene.spawnManager;
-        if (!sm?.softBulletGroup || !this.player) return;
-        this.ensureFireballAnim();
+        if (!this.player) return;
         const target = this.nearestPlayer() ?? this.player;
         const base = Phaser.Math.RadToDeg(
             Phaser.Math.Angle.Between(this.x, this.y, target.x, target.y));
         for (const off of [-25, 0, 25]) {
-            const bomb = new Bullet(this.scene, this.x, this.y + 24, 'fireballsheet');
-            sm.softBulletGroup.add(bomb);
-            bomb.play('fireball');
-            this.scene.physics.velocityFromAngle(base + off, 380 * this.shotSpeedMult, bomb.body.velocity);
+            const bomb = this.spawnFireball(this.x, this.y + 24, base + off, 380 * this.shotSpeedMult);
+            if (!bomb) continue;
             this.trackShot(bomb);
             // Part 2: the host also emits each shot so non-hosts spawn
             // the same bomb locally.
@@ -305,17 +277,13 @@ export default class Miniboss extends BaseEnemy {
     // it moves it, and the fan follows.
     fireFan() {
         if (this.isRemote) return; // puppets never shoot (Part 2)
-        const sm = this.scene.spawnManager;
-        if (!sm?.softBulletGroup || !this.player) return;
-        this.ensureFireballAnim();
+        if (!this.player) return;
         const target = this.nearestPlayer() ?? this.player;
         const base = Phaser.Math.Angle.Between(this.x, this.y, target.x, target.y);
         for (let i = -2; i <= 2; i++) {
             const angleDeg = Phaser.Math.RadToDeg(base) + i * 12;
-            const bullet = new Bullet(this.scene, this.x, this.y, 'fireballsheet');
-            sm.softBulletGroup.add(bullet);
-            bullet.play('fireball');
-            this.scene.physics.velocityFromAngle(angleDeg, 450 * this.shotSpeedMult, bullet.body.velocity);
+            const bullet = this.spawnFireball(this.x, this.y, angleDeg, 450 * this.shotSpeedMult);
+            if (!bullet) continue;
             this.trackShot(bullet);
             // Part 2: the host also emits each shot so non-hosts spawn
             // the same fireball locally.
@@ -333,34 +301,20 @@ export default class Miniboss extends BaseEnemy {
     // player can jump it or dash through the gap behind it.
     fireSweeper() {
         if (this.isRemote) return; // puppets never shoot (Part 2)
-        const sm = this.scene.spawnManager;
-        if (!sm?.softBulletGroup || !this.player) return;
-        this.ensureFireballAnim();
+        if (!this.player) return;
         const target = this.nearestPlayer() ?? this.player;
         const dir = Math.sign(target.x - this.x) || 1;
-        const sweep = new Bullet(this.scene, this.x, this.groundTop - 24, 'fireballsheet');
-        sm.softBulletGroup.add(sweep);
-        sweep.play('fireball');
-        sweep.body.velocity.set(dir * 380 * this.shotSpeedMult, 0);
+        const sweep = this.spawnFireball(this.x, this.groundTop - 24, dir > 0 ? 0 : 180, 380 * this.shotSpeedMult);
+        if (!sweep) return;
         this.trackShot(sweep);
         // Part 2: the host also emits the shot so non-hosts spawn the
         // same sweeper locally.
         this.emitEnemyShot(sweep);
     }
 
-    ensureFireballAnim() {
-        if (!this.scene.anims.get('fireball')) {
-            this.scene.anims.create({
-                key: 'fireball',
-                frames: this.scene.anims.generateFrameNumbers('fireballsheet', { start: 0, end: 2 }),
-                frameRate: 8,
-                repeat: -1,
-            });
-        }
-    }
-
     // 36-bullet cap, same as the big bosses: prune dead shots, then skip
-    // firing while at the cap. The 4s lifespan keeps the list short.
+    // firing while at the cap. The 4s lifespan comes from spawnFireball,
+    // which is the only place the destroy timer is scheduled now.
     trackShot(bullet) {
         this.shots = this.shots.filter((b) => b.active);
         if (this.shots.length >= 36) {
@@ -368,27 +322,6 @@ export default class Miniboss extends BaseEnemy {
             return;
         }
         this.shots.push(bullet);
-        this.scene.time.delayedCall(4000, () => {
-            if (bullet.active) bullet.destroy();
-        });
-    }
-
-    // Show the boss HP bar only while the player is within ~900px.
-    // Guarded by barVisible so show/hide aren't called every frame
-    // (showBossBar rebuilds the bar objects).
-    updateBossBarVisibility() {
-        const ui = this.scene.player?.playerUI;
-        if (!ui) return;
-        const close = this.player && this.distanceToPlayer() < 900;
-        // showBossBar is nearest-wins and reports whether this boss owns
-        // the bar now; retry while close so a boss that lost the bar to
-        // a nearer one retakes it when that fight ends or moves away.
-        if (close && (!this.barVisible || ui._boss !== this)) {
-            this.barVisible = ui.showBossBar(this, 'THE BOMBARDIER');
-        } else if (!close && this.barVisible) {
-            ui.hideBossBar(this);
-            this.barVisible = false;
-        }
     }
 
     die(player) {

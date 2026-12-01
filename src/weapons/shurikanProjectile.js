@@ -1,4 +1,5 @@
 import { playHitSound } from "../things/soundUtils.js";
+import { changeCollision } from "../myFunctions.js";
 import WeaponProjectile from "./_baseWeaponProjectile.js";
 
 export default class ShurikanProjectile extends WeaponProjectile {
@@ -10,7 +11,7 @@ export default class ShurikanProjectile extends WeaponProjectile {
         this.chainCount = chainCount;
         this.destroyOnHit = false;
         this.visualOnly = visualOnly;
-        this.shrinkCollision(this, this.width/1.6, this.height/1.6)
+        changeCollision(this, this.width/1.6, this.height/1.6)
 
         
         this.setBounce(.8);

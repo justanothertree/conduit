@@ -1,4 +1,5 @@
 import GameManager from "./GameManager.js";
+import Bullet from "./bullet.js";
 
 export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     constructor(scene, x, y, id = 'duck', health = 1) {
@@ -7,6 +8,11 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         scene.add.existing(this);
 
         this.player = scene.player;
+
+        // Normal tint, restored after the red hit-flash (see
+        // restoreTint): tinted enemies set this to their color, plain
+        // ones leave it undefined (restore = clear).
+        this.persistentTint = undefined;
 
         // Part 2 — host-authoritative enemies. isRemote: this enemy is
         // a puppet driven by the host's state broadcasts (no AI, no
@@ -271,6 +277,99 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         });
     }
 
+    // The 'fireball' animation, created once per scene — every shooter
+    // (turret, spitter, bomber, all three bosses) uses the same key,
+    // frames, and frame rate, so it lives here instead of once per file.
+    ensureFireballAnim() {
+        if (!this.scene.anims.get('fireball')) {
+            this.scene.anims.create({
+                key: 'fireball',
+                frames: this.scene.anims.generateFrameNumbers('fireballsheet', { start: 0, end: 2 }),
+                frameRate: 8,
+                repeat: -1,
+            });
+        }
+    }
+
+    // One fireball in softBulletGroup: anim, sprite, velocity, 4s
+    // lifespan. Returns the bullet, or null when there is no bullet
+    // group. Callers track it (boss caps) and emit it (multiplayer)
+    // themselves, so the cap check and the emit keep their existing
+    // order — in particular emitEnemyShot still runs after trackShot,
+    // which skips destroyed (capped) bullets. The 4s destroy is the
+    // only lifespan any shot gets now (trackShot no longer schedules
+    // its own); the sweeper's old direct velocity.set(±speed, 0) is
+    // the same shot through angle 0/180 — its y velocity is sin(π)·speed
+    // ≈ 5e-14 instead of exactly 0, invisible in-game and rounded to 0
+    // on the wire.
+    spawnFireball(x, y, angleDeg, speed) {
+        const sm = this.scene.spawnManager;
+        if (!sm?.softBulletGroup) return null;
+        this.ensureFireballAnim();
+        const bullet = new Bullet(this.scene, x, y, 'fireballsheet');
+        sm.softBulletGroup.add(bullet);
+        bullet.play('fireball');
+        this.scene.physics.velocityFromAngle(angleDeg, speed, bullet.body.velocity);
+        this.scene.time.delayedCall(4000, () => {
+            if (bullet.active) bullet.destroy();
+        });
+        return bullet;
+    }
+
+    // One aimed fireball at the nearest live player, emitted for
+    // multiplayer — the turret/spitter/bomber shot shape (Day 81):
+    // the only differences are bullet speed, a fixed angle (the bomber
+    // drops straight down instead of aiming), and a spawn offset.
+    // angleDeg null = aim at the player. Returns the bullet, or null
+    // when nothing was fired.
+    fireAimedShot(speed, angleDeg = null, yOff = 0) {
+        if (this.isRemote) return null; // puppets never shoot (Part 2)
+        if (!this.player) return null;
+        let angle = angleDeg;
+        if (angle === null) {
+            const target = this.nearestPlayer() ?? this.player;
+            angle = Phaser.Math.RadToDeg(Phaser.Math.Angle.Between(this.x, this.y, target.x, target.y));
+        }
+        const bullet = this.spawnFireball(this.x, this.y + yOff, angle, speed);
+        // Part 2: the host also emits the shot so non-hosts spawn the
+        // same fireball locally.
+        if (bullet) this.emitEnemyShot(bullet);
+        return bullet;
+    }
+
+    // Shared ranged-enemy shot gate (Day 81): when the cooldown is up
+    // and the player is in range, telegraph then fire and re-arm. The
+    // turret and the spitter share the field names (nextShot/fireRange/
+    // fireRate) — only the shot itself differs, so it comes in as a
+    // callback, with the spitter's plant-feet step as onTelegraph.
+    tryRangedShot(fire, onTelegraph) {
+        const now = this.scene.time.now;
+        if (now >= this.nextShot && this.distanceToPlayer() < this.fireRange) {
+            this.telegraphShot(fire, () => { this.nextShot = this.scene.time.now + this.fireRate; }, onTelegraph);
+        }
+    }
+
+    // Shared single-shot telegraph for the turret family: flash yellow
+    // for windUp ms, then fire and re-arm. The flash, the windingUp
+    // flag, and the dead/inactive guard are the same in all three — only
+    // the shot and the cooldown field differ, so those come in as
+    // callbacks. onTelegraph is an optional extra step at flash time
+    // (the spitter plants its feet the moment it flashes).
+    // restoreTint() is the base hook: plain enemies clear, tinted ones
+    // (Spitter/Bomber) restore their color.
+    telegraphShot(fire, rearm, onTelegraph) {
+        this.windingUp = true;
+        this.setTint(0xfff176);
+        onTelegraph?.();
+        this.scene.time.delayedCall(this.windUp, () => {
+            this.windingUp = false;
+            this.restoreTint();
+            if (this.dead || !this.active) return;
+            fire();
+            rearm?.();
+        });
+    }
+
     // Boss phase from HP fraction, without side effects (Part 2):
     // puppets need the phase tint + bar phase to track the host's HP,
     // but updatePhase() fires volleys and phase bursts — never call
@@ -408,10 +507,16 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     }
 
     playerCollide(player) {
-        const direction = new Phaser.Math.Vector2(player.x - this.x, player.y - this.y);
-        const knockback = direction.normalize().scale(this.knockPower);
+        // Scalar knockback — no Vector2 allocation per hit. Same values
+        // as the old normalize-then-scale: a zero-length direction stays
+        // (0, 0), matching Phaser's Vector2.normalize guard.
+        const dx = player.x - this.x;
+        const dy = player.y - this.y;
+        const len = Math.sqrt(dx * dx + dy * dy);
+        const inv = len > 0 ? 1 / len : 0;
+        const k = inv * this.knockPower;
 
-        player.TakeDamage(knockback.x, knockback.y, this.damage);
+        player.TakeDamage(dx * k, dy * k, this.damage);
     }
 
     scaleCollision(x, y) {
@@ -422,10 +527,36 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         );
     }
 
-    // Hook: clear the hit-flash tint. Subclasses with a persistent tint
-    // (e.g. Boss phase colors) override this to restore it instead.
+    // Hook: clear the hit-flash tint. Enemies with a constant tint set
+    // persistentTint (their normal color) and this restores it; enemies
+    // whose tint varies (Boss phase colors) override this instead.
+    // setTint(undefined) defaults to white (0xffffff) in Phaser, so a
+    // plain enemy restores to clear exactly as before.
     restoreTint() {
-        this.setTint();
+        this.setTint(this.persistentTint);
+    }
+
+    // Shared preUpdate gate for AI-driven enemies (Day 82): dead,
+    // stunned, and remote-puppet enemies all skip their AI the same
+    // way — the seven subclasses used to repeat the two-line pair
+    // `if (this.dead || this.stunned) return;` + `if (this.isRemote)
+    // return;`. One predicate, same short-circuit order, same result.
+    // (BaseEnemy.preUpdate already returns early on dead, but the
+    // subclass keeps running after the super call, so the dead check
+    // still belongs here.)
+    aiBlocked() {
+        return this.dead || this.stunned || this.isRemote;
+    }
+
+    // Patrol + face the walk direction (Day 82): patrol() sets flipX
+    // itself when grounded, but returns early while airborne — so the
+    // explicit flipX line after it is the only thing keeping facing
+    // current mid-air (Day 81 finding). The three ground patrollers
+    // (Splitter, Swarmer, Spitter) all ran the same two lines; one
+    // helper keeps the order and the values identical.
+    patrolAndFace(time) {
+        this.patrol(time);
+        this.flipX = this.direction > 0;
     }
 
     currentSpeed(time, delta) {
@@ -467,6 +598,27 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
 
         this.setVelocityX(this.direction * this.speed);
         this.flipX = this.direction > 0;
+    }
+
+    // Hover drift shared by the bomber and the harrier (Day 81): drift
+    // toward the nearest live player's x, hold altitude around baseY
+    // with a sine bob, and face the player. The spring term keeps the
+    // bob from wandering off over a long fight. Both fliers read their
+    // own driftSpeed/baseY — the math is identical.
+    hoverDrift(time) {
+        const target = this.nearestPlayer();
+        if (target) {
+            const dx = target.x - this.x;
+            if (Math.abs(dx) > 30) {
+                this.setVelocityX(Math.sign(dx) * this.driftSpeed);
+            } else {
+                this.setVelocityX(0);
+            }
+        }
+        const bob = Math.sin(time / 700) * 30;
+        const spring = (this.baseY - this.y) * 2;
+        this.setVelocityY(Phaser.Math.Clamp(spring + bob, -120, 120));
+        this.flipX = target ? target.x < this.x : false;
     }
 
     chasePlayer(time) {
@@ -522,6 +674,14 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         this.accelToPlayerSpeed = Phaser.Math.Between(this._accelMin, this._accelMax);
     }
 
+    // Homing start shared by Bat/SunMan init(): only local enemies
+    // chase — puppets are driven by the host, so their homing timer
+    // never starts (and init() runs after setRemote, so the flag is
+    // already correct when this is called).
+    startHoming(min, max) {
+        if (!this.isRemote) this.accelToPlayer(min, max);
+    }
+
     // Distance to the nearest live player (see nearestPlayer) —
     // Infinity when nobody is around, so range gates (`< range`,
     // `> range`) stay false/true respectively instead of comparing
@@ -549,25 +709,34 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     nearestPlayer() {
         let best = null;
         let bestD2 = Infinity;
-        const consider = (p, alive) => {
-            if (!p || !alive) return;
+        this.forEachLivePlayer((p) => {
             const dx = p.x - this.x;
             const dy = p.y - this.y;
             const d2 = dx * dx + dy * dy;
             if (d2 < bestD2) { bestD2 = d2; best = p; }
-        };
-        const local = this.player;
-        consider(local, local && local.alive !== false);
-        const others = this.scene?.network?.otherPlayers;
-        if (others) {
-            const key = this.scene?.scene?.key;
-            for (const id in others) {
-                const g = others[id];
-                if (!g || g.myData?.scene !== key) continue;
-                consider(g, g.health === undefined || g.health > 0);
-            }
-        }
+        });
         return best;
+    }
+
+    // Visit every live player in this scene — the local player plus
+    // each same-scene ghost — for host-side AI targeting (see
+    // nearestPlayer / anyPlayerIn). One loop, same filters both used
+    // to repeat: the local player counts unless dead (alive ===
+    // false), a ghost counts only when its broadcast scene matches
+    // this scene and its health is unknown or above 0. No allocation:
+    // a plain for-in over a handful of entries, same as before.
+    forEachLivePlayer(fn) {
+        const local = this.player;
+        if (local && local.alive !== false) fn(local);
+        const others = this.scene?.network?.otherPlayers;
+        if (!others) return;
+        const key = this.scene?.scene?.key;
+        for (const id in others) {
+            const g = others[id];
+            if (!g || g.myData?.scene !== key) continue;
+            if (g.health !== undefined && g.health <= 0) continue;
+            fn(g);
+        }
     }
 
     // True when any live player in this scene (local or same-scene
@@ -575,19 +744,9 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     // for arena gates so a fight starts for whoever walks in, not
     // just the host's player (see Boss2.tickAttacks).
     anyPlayerIn(x0, x1) {
-        const local = this.player;
-        if (local && local.alive !== false && local.x > x0 && local.x < x1) return true;
-        const others = this.scene?.network?.otherPlayers;
-        if (others) {
-            const key = this.scene?.scene?.key;
-            for (const id in others) {
-                const g = others[id];
-                if (!g || g.myData?.scene !== key) continue;
-                if (g.health !== undefined && g.health <= 0) continue;
-                if (g.x > x0 && g.x < x1) return true;
-            }
-        }
-        return false;
+        let found = false;
+        this.forEachLivePlayer((p) => { if (p.x > x0 && p.x < x1) found = true; });
+        return found;
     }
 
     // Boss rematch trigger: after a boss dies, watch for the player
@@ -798,5 +957,55 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         if (this.scene.network?.isHost() !== false) {
             this.armRematchTrigger(this.homeX, this.homeY, spawnFn);
         }
+    }
+
+    // ---- Boss plumbing (shared by the three bosses) ----
+    // The Flowline Guardian, the Iron Warden, and the Bombardier all run
+    // the same three activate/preUpdate chores — only the bar label
+    // differs, so it rides on bossBarLabel (set in each boss's
+    // constructor, next to this.name).
+
+    // Show the big HP bar only while a live player is within ~900px of
+    // the boss. Guarded by barVisible so show/hide aren't called every
+    // frame (showBossBar rebuilds the bar objects). showBossBar is
+    // nearest-wins and reports whether this boss owns the bar now; retry
+    // while close so a boss that lost the bar to a nearer one retakes it
+    // when that fight ends or moves away.
+    updateBossBarVisibility() {
+        const ui = this.scene.player?.playerUI;
+        if (!ui) return;
+        const close = this.player && this.distanceToPlayer() < 900;
+        if (close && (!this.barVisible || ui._boss !== this)) {
+            this.barVisible = ui.showBossBar(this, this.bossBarLabel);
+        } else if (!close && this.barVisible) {
+            ui.hideBossBar(this);
+            this.barVisible = false;
+        }
+    }
+
+    // Home position: the first spawn point. Rematches always respawn and
+    // center here — a boss used to respawn where it died, drifting a
+    // little further from its arena every rematch.
+    setHomePosition(x, y) {
+        if (this.homeX === undefined) { this.homeX = x; this.homeY = y; }
+    }
+
+    // Rematch (hard mode) banner: a floating 'REMATCH' that fades after
+    // a beat. Same text, size, color, and timing in all three fights.
+    showRematchLabel(x, y) {
+        const label = this.scene.add.text(x, y - 130, 'REMATCH', {
+            fontSize: '28px',
+            color: '#ff5555',
+            fontStyle: 'bold',
+            stroke: '#000000',
+            strokeThickness: 5,
+        }).setOrigin(.5);
+        this.scene.tweens.add({
+            targets: label,
+            alpha: 0,
+            delay: 1500,
+            duration: 600,
+            onComplete: () => label.destroy(),
+        });
     }
 }

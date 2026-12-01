@@ -29,11 +29,22 @@ let highScores = Object.create(null);
 // any other level defaults to 5s. A time at or below the floor (or
 // <= 0) is a forged or broken submission, not a run.
 const MIN_SCORE_TIME_SECONDS = 5;
-const MIN_TIME_BY_LEVEL = { LevelFlow: 30, World1: 30 };
-// Stored-score caps: one client must not be able to grow the maps
-// unboundedly. Real levels number ~16 and real players per level
-// far fewer than this; the caps only bite on abuse.
-const MAX_SCORE_LEVELS = 64;
+const MIN_TIME_BY_LEVEL = { LevelFlow: 30, World1: 30, World2: 30 };
+// Score allowlist (review fix for 77a17a23): the only levels that can
+// legitimately submit scores are the ones with a finish line AND a
+// race timer — LevelFlow, World1, World2 (finishLine.js only fires
+// when scene.raceTimer exists), plus LevelYaya1 (its map has a finish
+// line and _basegame starts the timer on spawn). Anything else is
+// forged or stale, not a level that ran out of room — so the old
+// "first 64 level names win" cap is gone: unknown levels are dropped
+// outright, and a real level can never be crowded out by junk keys.
+// (LevelYaya1 has no per-level floor, so it keeps the 5s default.)
+const SCORE_LEVELS = new Set(['LevelFlow', 'World1', 'World2', 'LevelYaya1']);
+// Stored-score cap: one client must not be able to grow a level's
+// map unboundedly. Real players per level number far fewer than
+// this; the cap only bites on abuse — and a full level now drops its
+// worst time for a faster newcomer instead of rejecting them (see
+// highScoreRequest).
 const MAX_SCORE_PLAYERS_PER_LEVEL = 256;
 
 // Rebuild a score record into null-prototype maps, keeping only
@@ -44,12 +55,9 @@ const MAX_SCORE_PLAYERS_PER_LEVEL = 256;
 function toScoreStore(record) {
   const store = Object.create(null);
   if (!record || typeof record !== 'object') return store;
-  let levelCount = 0;
   for (const [level, players] of Object.entries(record)) {
-    if (typeof level !== 'string' || !level || level.length > 64) continue;
+    if (typeof level !== 'string' || !SCORE_LEVELS.has(level)) continue;
     if (!players || typeof players !== 'object') continue;
-    if (levelCount >= MAX_SCORE_LEVELS) break;
-    levelCount += 1;
     const levelStore = Object.create(null);
     let playerCount = 0;
     for (const [player, data] of Object.entries(players)) {
@@ -103,6 +111,29 @@ async function saveHighScores() {
   }
 }
 
+// Debounced JSONBin save (review fix for 77a17a23): every new score
+// used to fire its own PUT. Now a change only marks the store dirty
+// and a single PUT goes out at most once per SAVE_DEBOUNCE_MS while
+// changes keep coming. A process crash may lose up to ~30s of scores;
+// SIGINT/SIGTERM still flush immediately (see below), so a clean
+// deploy restart loses nothing.
+const SAVE_DEBOUNCE_MS = 30000;
+let scoresDirty = false;
+let scoresSaveTimer = null;
+function scheduleSaveHighScores() {
+  scoresDirty = true;
+  if (scoresSaveTimer) return;
+  scoresSaveTimer = setTimeout(async () => {
+    scoresSaveTimer = null;
+    if (!scoresDirty) return;
+    scoresDirty = false;
+    await saveHighScores();
+  }, SAVE_DEBOUNCE_MS);
+  // A pending save must not hold the process open on its own; the
+  // HTTP server is what keeps it alive.
+  scoresSaveTimer.unref?.();
+}
+
 // App setup
 const app = express();
 const server = http.createServer(app);
@@ -136,14 +167,24 @@ const players = {};
 // restart (Render sends SIGTERM) doesn't lose the latest scores.
 // The 'exit' handler below can't await, so it stays a best-effort
 // no-op for async saves; SIGINT/SIGTERM are the real flush paths.
+// shutdownFlushDone keeps the 'exit' handler from firing a second,
+// redundant PUT as the process dies — the signal flush already saved,
+// and an async save started during 'exit' could never complete
+// anyway (the process exits right after the listeners run).
+let shutdownFlushDone = false;
 process.on('SIGINT', () => {
+  // Drop any pending debounced save — the flush below covers it.
+  if (scoresSaveTimer) { clearTimeout(scoresSaveTimer); scoresSaveTimer = null; }
+  shutdownFlushDone = true;
   saveHighScores().finally(() => process.exit(0));
 });
 process.on('SIGTERM', () => {
+  if (scoresSaveTimer) { clearTimeout(scoresSaveTimer); scoresSaveTimer = null; }
+  shutdownFlushDone = true;
   saveHighScores().finally(() => process.exit(0));
 });
 process.on('exit', () => {
-  saveHighScores();
+  if (!shutdownFlushDone) saveHighScores();
 });
 
 function getScores() {
@@ -273,10 +314,19 @@ function getLevelHostId(sceneKey) {
 // Next-longest-present player in the scene after the given host
 // (the failover candidate), or null when there is none.
 function getNextHostId(sceneKey, excludeId) {
+  const now = Date.now();
   let host = null;
   let hostEnteredAt = Infinity;
   for (const [id, rec] of Object.entries(players)) {
     if (id === excludeId || rec.data?.scene !== sceneKey) continue;
+    // Review fix for 77a17a23 (3+ players): skip candidates that have
+    // gone silent. A backgrounded tab that hasn't sent state in over
+    // HOST_SILENCE_MS is not alive to host — electing it would hand
+    // authority to a dead tab while a live player waits. A player with
+    // no lastStateAt yet (just joined, first packet imminent) is never
+    // skipped for silence, same as the stamp-host check above.
+    if (Number.isFinite(rec.lastStateAt)
+      && now - rec.lastStateAt > HOST_SILENCE_MS) continue;
     const enteredAt = Number.isFinite(rec.data?.enteredAt) ? rec.data.enteredAt : Infinity;
     if (enteredAt < hostEnteredAt || (enteredAt === hostEnteredAt && (host === null || id < host))) {
       host = id;
@@ -655,15 +705,13 @@ io.on('connection', (socket) => {
       const minTime = typeof level === 'string'
         && Object.hasOwn(MIN_TIME_BY_LEVEL, level)
         ? MIN_TIME_BY_LEVEL[level] : MIN_SCORE_TIME_SECONDS;
-      if (typeof level === 'string' && level && level.length <= 64
+      if (typeof level === 'string' && SCORE_LEVELS.has(level)
         && typeof player === 'string' && player && player.length <= 64
         && Number.isFinite(parsedTime) && parsedTime >= minTime) {
         if (!Object.hasOwn(highScores, level)) {
-          // At the level cap, a brand-new level is dropped — the
-          // stored maps must stay bounded no matter what clients send.
-          if (Object.keys(highScores).length < MAX_SCORE_LEVELS) {
-            highScores[level] = Object.create(null);
-          }
+          // Allowlisted levels always have room — the old 64-level cap
+          // is gone (see SCORE_LEVELS above).
+          highScores[level] = Object.create(null);
         }
         const levelScores = highScores[level];
         if (levelScores) {
@@ -671,13 +719,28 @@ io.on('connection', (socket) => {
             if (Object.keys(levelScores).length < MAX_SCORE_PLAYERS_PER_LEVEL) {
               levelScores[player] = { time: parsedTime };
               changed = true;
-              await saveHighScores(); // Save only if it's a new entry
+              scheduleSaveHighScores(); // Debounced — one PUT per ~30s
+            } else {
+              // Level full: the newcomer displaces the worst time only
+              // if they beat it. A slower newcomer is dropped, not the
+              // board — so a full board still accepts faster players.
+              let worstPlayer = null;
+              let worstTime = -Infinity;
+              for (const [p, d] of Object.entries(levelScores)) {
+                if (d.time > worstTime) { worstTime = d.time; worstPlayer = p; }
+              }
+              if (worstPlayer !== null && parsedTime < worstTime) {
+                delete levelScores[worstPlayer];
+                levelScores[player] = { time: parsedTime };
+                changed = true;
+                scheduleSaveHighScores();
+              }
             }
           } else if (parsedTime < levelScores[player].time) {
             console.log(`[highScore] ${player} on ${level}: ${parsedTime}`);
             levelScores[player].time = parsedTime;
             changed = true;
-            await saveHighScores(); // Save only if it's a new best
+            scheduleSaveHighScores(); // Debounced — one PUT per ~30s
           }
         }
       }

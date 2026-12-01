@@ -305,18 +305,5 @@ export default class WeaponBase {
         this.player?.network?.socket?.volatile.emit('attackRequest', { kind, ...params });
     }
 
-    mapRangeClamped(value, inMin, inMax, outMin, outMax) {
-        if (inMin === inMax) return outMin; // Avoid divide by zero
-
-        // Normalize input range to 0–1
-        let t = (value - inMin) / (inMax - inMin);
-
-        // Clamp the normalized value
-        t = Math.max(0, Math.min(1, t));
-
-        // Remap to output range
-        return outMin + (outMax - outMin) * t;
-    }
-
 }
 

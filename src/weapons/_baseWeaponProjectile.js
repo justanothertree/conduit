@@ -67,14 +67,6 @@ export default class WeaponProjectile extends Phaser.Physics.Arcade.Sprite {
         return true;
     }
 
-    shrinkCollision(object, x, y) {
-        object.body.setSize(x, y); // Smaller than sprite size
-        object.body.setOffset(
-            (object.width - x) / 2,
-            (object.height - y) / 2
-        );
-    }
-
     customBounce(scale = 1) {
         const body = this.body;
 

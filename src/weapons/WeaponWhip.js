@@ -1,4 +1,5 @@
 import WeaponBase from './_weaponbase.js';
+import { mapRangeClamped } from "../myFunctions.js";
 
 export default class WeaponWhip extends WeaponBase {
     constructor(scene, player) {
@@ -91,7 +92,7 @@ export default class WeaponWhip extends WeaponBase {
             ));
 
             this.weaponSprite.setAngle(angleDeg);
-            this.weaponSprite.setScale(this.mapRangeClamped(dist, 25, 400, 0.02, 0.6));
+            this.weaponSprite.setScale(mapRangeClamped(dist, 25, 400, 0.02, 0.6));
         }
 
     }

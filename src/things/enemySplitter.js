@@ -30,6 +30,7 @@ export default class Splitter extends BaseEnemy {
         this.walkSpeed = 90;      // px/s — slow patrol, it lumbers at you
         this.setScale(0.45);      // bigger than a duck (0.3), same as charger
         this.setTint(0x00cc66);   // emerald — reads as "heavy" next to ducks
+        this.persistentTint = 0x00cc66;
         // NOTE: scaleCollision is NOT called here — this.body is null until
         // the sprite joins the physics world (Group.add). It's called in
         // activate() instead, like the Turret does.
@@ -42,7 +43,7 @@ export default class Splitter extends BaseEnemy {
     activate(x, y, health = 40) {
         super.activate(x, y, health);
         this.setScale(0.45);
-        this.setTint(0x00cc66); // activate() clears tint
+        this.restoreTint(); // activate() clears tint
         // Hitbox math: scaleCollision takes SOURCE px and the body displays
         // at source x scale, so (220, 280) -> 99x126 on screen, snug to the
         // visible body (a full-frame body would be 128x144).
@@ -51,19 +52,12 @@ export default class Splitter extends BaseEnemy {
         return true;
     }
 
-    // After the base hit-flash clears the tint, restore the emerald.
-    restoreTint() {
-        this.setTint(0x00cc66);
-    }
-
     preUpdate(time, delta) {
         super.preUpdate(time, delta);
-        if (this.dead || this.stunned) return;
         // Remote puppet: no patrol.
-        if (this.isRemote) return;
+        if (this.aiBlocked()) return;
         this.speed = this.walkSpeed;
-        this.patrol(time);
-        this.flipX = this.direction > 0;
+        this.patrolAndFace(time);
     }
 
     // The split: two swarmers pop out at half-tile offsets when the big

@@ -6,14 +6,10 @@ export default class Level2 extends BaseGame {
     }
 
     create() {
-        this.setupSky();
-        this.setupWorld(0, 0, 6400, 6400);
-        this.setupPlayer();
-        this.setupGroups();
-        this.setupTileMap('tilemap2');
-        this.setupCollisions();
-        this.setupMusic('music0');
-        this.setupNet();
-
+        this.setupLevel({
+            world: [0, 0, 6400, 6400],
+            tilemap: 'tilemap2',
+            music: 'music0',
+        });
     }
 }

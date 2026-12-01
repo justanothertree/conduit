@@ -11,6 +11,10 @@ import Bullet from './bullet.js';
 const ENEMY_TYPES = new Set([
   'duck', 'bat', 'sunman', 'turret', 'charger', 'bomber',
   'miniboss', 'boss', 'boss2', 'swarmer', 'spitter',
+  // Review fix for 77a17a23: World 2's splitter + harrier were missing
+  // here, so non-hosts dropped their state packets and World 2
+  // multiplayer desynced (host saw them, everyone else saw nothing).
+  'splitter', 'harrier',
 ]);
 const ENEMY_BROADCAST_HZ_MS = 83; // ~12Hz host broadcast
 const ENEMY_MAX_ENTRIES = 48; // per-tick cap (levels hold 17–24)

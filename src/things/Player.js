@@ -1,6 +1,7 @@
 import GameManager from "./GameManager.js";
 import NetworkManager from "./NetworkManager.js";
 import { createWeapon } from "../weapons/WeaponManager.js"
+import { chooseDudeAnim } from "../myFunctions.js";
 import ChatBubble from "./chatBubble.js";
 import SoundUtil, { playSound } from "./soundUtils.js";
 import { getChatting } from "../domStuff/Chat.js";
@@ -520,96 +521,11 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
         };
         this.syncGhost(delta, state);
 
-        const { x, y, f, a, c, j, jp, s, h, t, d, w, wj, wr, ws, slam, m, med, dead } = state;
-
-
-        if (dead) {
-            this.stop();
-            this.setFrame(22);
-            return;
-        }
-
-        if (t) {
-            this.stop();
-            this.setFrame(16);
-            return;
-        }
-
-        if (wj) {
-            this.play('dudetwist', true);
-            return;
-        }
-
-        if (m) {
-            this.play('dudemantle', true);
-            return;
-        }
-
-        if (ws) {
-            this.stop();
-            this.setFrame(12);
-            return;
-        }
-
-        if (wr) {
-            this.play('dudeclimb', true);
-            return;
-        }
-
-        if (d) {
-            this.stop();
-            this.setFrame(11);
-            return;
-        }
-
-        if (s && !j) {
-            this.stop();
-            this.setFrame(9);
-            return;
-        }
-
-        if (slam) {
-            this.stop();
-            this.setFrame(15);
-            return;
-        }
-
-        if (jp) {
-            this.play('dudejump');
-            return;
-        }
-
-        if (c) {
-            this.stop();
-            this.setFrame(6);
-            return;
-        }
-
-        if (h) {
-            this.stop();
-            this.setFrame(10);
-            return;
-        }
-
-
-        if (j) {
-            this.stop();
-            this.setFrame(5);
-            return;
-        }
-
-        if (med) {
-            this.stop();
-            this.setFrame(23);
-            return;
-        }
-
-        if (w) {
-            this.play('dudewalk', true);
-        } else {
-            this.stop();
-            this.setFrame(0);
-        }
+        // The flag → animation chain lives in chooseDudeAnim (shared
+        // with GhostPlayer). The player replays 'dudejump' every frame
+        // (ignoreIfPlaying false, i.e. play() with no flag — exactly as
+        // before); the ghost plays it once.
+        chooseDudeAnim(this, state, false);
     }
 
     syncGhost(delta, state) {

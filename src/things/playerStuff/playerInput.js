@@ -45,11 +45,18 @@ export function playerGetInput(player) {
     const jumpHeld = player.controls.jump.isDown || document.jumpButton.isClicked;
     const jumpPressed = jumpHeld && !player._prevJump;
     player._prevJump = jumpHeld;
-    // Up is the W key / touch Heal flag — the same physical input the
-    // heal state reads. The joystick's up direction drives the Heal
-    // flag too (touchAim.computeJoystickInput), so phones get Up from
-    // the stick, not from the pause menu.
-    const upHeld = player.controls.up.isDown || document.healButton.isClicked;
+    // Up is the W key / touch Heal flag / touch stick-up flag — the
+    // flap check reads this. Heal is W / the pause-menu Heal hold
+    // ONLY: the stick's upButton is deliberately NOT a heal input
+    // (review fix for 77a17a23 — stick-up used to write the Heal flag,
+    // and heal is checked before walk/fall in playerDecideState, so
+    // any upward stick drift slow-fell the player at 135 max velocity
+    // and drained 1 money per 250ms). Desktop W behavior is unchanged
+    // (W still heals and still flaps); on phones, heal is the
+    // pause-menu Heal hold, and stick-up is flap-only.
+    const upHeld = player.controls.up.isDown || document.healButton.isClicked
+        || document.upButton?.isClicked;
+    const healHeld = player.controls.up.isDown || document.healButton.isClicked;
     // DOM panels (inventory, shard shop) pause all game input while open —
     // keyboard and touch alike. The touch overlay is also hidden via
     // updateOverlayBlock; this covers the keyboard side.
@@ -64,7 +71,7 @@ export function playerGetInput(player) {
         up: upHeld,
         dash: player.controls.dash.isDown || document.dashButton.isClicked,
         crouch: player.controls.down.isDown || document.crouchButton.isClicked,
-        heal: upHeld,
+        heal: healHeld,
         slam: Phaser.Input.Keyboard.JustDown(player.controls.down) || touchSlam,
     };
 }
@@ -104,6 +111,15 @@ export function playerDecideState(player, input, delta) {
 export function playerFlap(player, input) {
     player.canFlap = false;
     player.setState('jump', input, true);
+    // Review fix for 77a17a23: the flap re-enters 'jump' with
+    // canJump false (the first jump already maxed jumpPower, and
+    // jump's exit clears it) — so the next frame's decideState fell
+    // through to fall/heal and the flap was only a ~30px hop instead
+    // of a real second jump. Restoring canJump lets the jump state's
+    // own update ramp jumpPower 200→425 and end the rise the same way
+    // a ground jump ends. If Evan vetoes the flap outright, this whole
+    // function goes, not just the flag.
+    player.canJump = true;
     spawnFlapPuff(player);
 }
 

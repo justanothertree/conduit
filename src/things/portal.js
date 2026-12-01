@@ -54,14 +54,13 @@ playerCollide(player) {
     // Get player speed (magnitude only)
     const speed = player.body.velocity.length();
 
-    // Build direction vector from adjusted portal rotation
-    const dir = new Phaser.Math.Vector2(
-        Math.cos(portalAngle),
-        Math.sin(portalAngle)
-    );
-
-    // Scale by player speed
-    const newVelocity = dir.scale(speed);
+    // Build the exit velocity from the adjusted portal rotation —
+    // plain scalars, no Vector2 allocation per portal use. Same values
+    // as the old direction.scale(speed): (cos, sin) is already unit.
+    const newVelocity = {
+        x: Math.cos(portalAngle) * speed,
+        y: Math.sin(portalAngle) * speed,
+    };
 
     // Cooldown
     otherPortal.justPortaled = now + 1000;

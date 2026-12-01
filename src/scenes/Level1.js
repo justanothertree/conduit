@@ -10,19 +10,18 @@ export default class Level1 extends BaseGame {
     }
 
     create() {
-        this.setupSky({ sky2: false, sky3: false });
-        this.sky2 = this.add.image(1000, 900, 'purplesky1').setScale(1.1).setScrollFactor(.15);
-        this.sky3 = this.add.image(1200, 600, 'skybluestreaks').setScale(.8).setScrollFactor(.3);
-        this.setupWorld(0, 0, 6400, 12800);
-        this.setupPlayer(3200, 6200);
-        this.setupGroups();
-        this.setupTileMap('tilemap1');
-        this.setupCollisions();
-        this.setupMusic('music2');
-        this.enemyTimers();
-        this.setupNet();
-
-
+        this.setupLevel({
+            sky: { sky2: false, sky3: false },
+            world: [0, 0, 6400, 12800],
+            player: [3200, 6200],
+            tilemap: 'tilemap1',
+            music: 'music2',
+            afterSky: () => {
+                this.sky2 = this.add.image(1000, 900, 'purplesky1').setScale(1.1).setScrollFactor(.15);
+                this.sky3 = this.add.image(1200, 600, 'skybluestreaks').setScale(.8).setScrollFactor(.3);
+            },
+            beforeNet: () => this.enemyTimers(),
+        });
     }
 
     makeClimbingPlatforms() {
