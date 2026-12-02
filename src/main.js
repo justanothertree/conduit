@@ -1,27 +1,4 @@
 import Phaser from 'phaser';
-
-// TEMP DIAGNOSTIC (2026-12-01): kept one more cycle — the World 3
-// "100%" freeze was a missing BaseEnemy method (faceSpriteDirection),
-// fixed alongside this in _baseEnemy.js. The overlay stays until the
-// fix is verified booting live, then it comes out. REMOVE after that
-// verification — do not ship.
-if (typeof window !== 'undefined') {
-    const showDiagError = (msg) => {
-        try {
-            document.title = 'ERR: ' + String(msg).slice(0, 120);
-            let el = document.getElementById('yodo-diag-error');
-            if (!el) {
-                el = document.createElement('div');
-                el.id = 'yodo-diag-error';
-                el.style.cssText = 'position:fixed;left:8px;top:8px;right:8px;z-index:99999;background:#fff;color:#c00;font:14px monospace;padding:10px;white-space:pre-wrap;word-break:break-word;';
-                document.body.appendChild(el);
-            }
-            el.textContent = 'GAME ERROR: ' + msg;
-        } catch (e) { /* the diagnostic must never throw */ }
-    };
-    window.addEventListener('error', (e) => showDiagError((e.message || 'unknown error') + ' @ ' + (e.filename || '?') + ':' + (e.lineno || '?') + ':' + (e.colno || '?')));
-    window.addEventListener('unhandledrejection', (e) => showDiagError('unhandled rejection: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason))));
-}
 import Boot from './scenes/Boot.js';
 import Preloader from './scenes/Preloader.js';
 import EscMenu from './scenes/EscMenu.js';
