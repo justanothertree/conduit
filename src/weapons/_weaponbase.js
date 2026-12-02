@@ -1,5 +1,6 @@
 import GameManager from "../things/GameManager.js";
 import { playHitSound, playSound } from "../things/soundUtils.js";
+import { world3PickCooldownMult, world3PickDamageMult } from "../things/world3Picks.js";
 
 export default class WeaponBase {
     constructor(scene, player, baseDamage = 1) {
@@ -40,18 +41,21 @@ export default class WeaponBase {
     }
 
     // Shard-shop Damage line: +10% weapon damage per purchased level.
-    // Read live from the save so it applies without re-equipping.
+    // Read live from the save so it applies without re-equipping. The
+    // World 3 Surge pick (+20%/level) multiplies in on top — both are
+    // live reads, so a pick bought mid-run applies to the next swing.
     shardDamageMult() {
         const lvl = GameManager.upgrades?.shardShop?.damage ?? 0;
-        return 1 + 0.10 * lvl;
+        return (1 + 0.10 * lvl) * world3PickDamageMult();
     }
 
     // Shard-shop Cooldown line: -10% weapon cooldown per purchased level
     // (up to -30%). Read live from the save so it applies without
-    // re-equipping.
+    // re-equipping. The World 3 Focus pick (-15%/level) multiplies in
+    // on top.
     shardCooldownMult() {
         const lvl = GameManager.upgrades?.shardShop?.cooldown ?? 0;
-        return 1 - 0.10 * lvl;
+        return (1 - 0.10 * lvl) * world3PickCooldownMult();
     }
 
     // Shard-shop Multishot line: +1 shurikan per throw per purchased

@@ -56,11 +56,28 @@ export function playerGetInput(player) {
     // pause-menu Heal hold, and stick-up is flap-only.
     const upHeld = player.controls.up.isDown || document.healButton.isClicked
         || document.upButton?.isClicked;
-    const healHeld = player.controls.up.isDown || document.healButton.isClicked;
-    // DOM panels (inventory, shard shop) pause all game input while open —
-    // keyboard and touch alike. The touch overlay is also hidden via
-    // updateOverlayBlock; this covers the keyboard side.
-    if (document.getElementById('inventory-panel') || document.getElementById('shard-shop')) {
+    let healHeld = player.controls.up.isDown || document.healButton.isClicked;
+    // Flap heal block (review fix for 53227cdf): with W held, the
+    // flap's rise fell through to the heal state once jump power maxed
+    // out — heal caps velocity at 135, so the rise was only ~57px, and
+    // it drained money. After a flap, heal is ignored until the rise
+    // ends (velocity.y >= 0, the apex) or Up is released. Nothing else
+    // about heal changes: W still heals on the ground, and the
+    // pause-menu Heal hold works normally once the block clears.
+    // resetJump clears the flag too, so it can never linger past a
+    // landing.
+    if (player._flapHealBlock) {
+        if (!upHeld || (player.body?.velocity && player.body.velocity.y >= 0)) {
+            player._flapHealBlock = false;
+        } else {
+            healHeld = false;
+        }
+    }
+    // DOM panels (inventory, shard shop, World 3 pick panel) pause all
+    // game input while open — keyboard and touch alike. The touch
+    // overlay is also hidden via updateOverlayBlock; this covers the
+    // keyboard side.
+    if (document.getElementById('inventory-panel') || document.getElementById('shard-shop') || document.getElementById('world3-pick')) {
         return { left: false, right: false, jump: false, jumpPressed: false, up: false, dash: false, crouch: false, heal: false, slam: false };
     }
     return {
@@ -110,6 +127,10 @@ export function playerDecideState(player, input, delta) {
 // rising, release to cut it. Landing resets canFlap via resetJump.
 export function playerFlap(player, input) {
     player.canFlap = false;
+    // Review fix for 53227cdf: block heal until the flap's rise ends
+    // (see playerGetInput) — with W held, the rise fell through to
+    // the heal state, which caps velocity at 135 and drained money.
+    player._flapHealBlock = true;
     player.setState('jump', input, true);
     // Review fix for 77a17a23: the flap re-enters 'jump' with
     // canJump false (the first jump already maxed jumpPower, and

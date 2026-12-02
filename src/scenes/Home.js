@@ -158,6 +158,21 @@ export default class Home extends BaseGame {
                 tint: 0x00BFFF,
                 targetScene: 'World2',
             },
+            // World 3 — the tower climb. Rose-pink, at the west end of
+            // the same plaza top (y=3200): 1100px west of the World 2
+            // portal, so the two 140px boxes can never overlap the
+            // player at once (see the freeze note below). The spot was
+            // checked against tilemapHome.json: no objects within 400px,
+            // no solid tiles in rows 94-98 above it, floor solid at
+            // rows 99-100 — the east side of the plaza was rejected
+            // instead (a solid structure sits at x~130, rows 95-97).
+            portalWorld3: {
+                x: 600,
+                y: 3090,
+                tex: 'portal3',
+                tint: 0xFF2D78,
+                targetScene: 'World3',
+            },
         }
 
         Object.entries(this.portalData).forEach(([key, data]) => {
@@ -185,6 +200,11 @@ export default class Home extends BaseGame {
         this.add.text(1700, 3010, 'WORLD 2', {
             fontSize: '18px',
             color: '#00BFFF',
+            fontStyle: 'bold',
+        }).setOrigin(.5);
+        this.add.text(600, 3010, 'WORLD 3', {
+            fontSize: '18px',
+            color: '#FF2D78',
             fontStyle: 'bold',
         }).setOrigin(.5);
 
@@ -246,6 +266,10 @@ export default class Home extends BaseGame {
                 case 'World2':
                     x = this.portalData['portalWorld2'].x;
                     y = this.portalData['portalWorld2'].y;
+                    break;
+                case 'World3':
+                    x = this.portalData['portalWorld3'].x;
+                    y = this.portalData['portalWorld3'].y;
                     break;
                 case 'Level2':
                     x = this.portalData['portal2'].x;

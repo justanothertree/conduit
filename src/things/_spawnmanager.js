@@ -2,6 +2,7 @@ import Duck from "./enemyDuck.js"
 import Bat from "./enemyBat.js"
 import Boss from "./enemyBoss.js"
 import Boss2 from "./enemyBoss2.js"
+import Boss3 from "./enemyBoss3.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
 import Charger from "./enemyCharger.js"
@@ -10,7 +11,10 @@ import Miniboss from "./enemyMiniboss.js"
 import Swarmer from "./enemySwarmer.js";
 import Spitter from "./enemySpitter.js";
 import Splitter from "./enemySplitter.js";
-import Harrier from "./enemyHarrier.js";
+import Harrier from "./enemyHarrier.js"
+import Aegis from "./enemyAegis.js"
+import Wisp from "./enemyWisp.js"
+import Needler from "./enemyNeedler.js";
 import SunMan from "./enemySunman.js";
 import Coin from "./coin.js";
 import Booster from "./booster.js";
@@ -23,7 +27,7 @@ import CardPickup from "./cardPickup.js";
 import Shard from "./shard.js";
 import GameManager from "./GameManager.js";
 
-// The 19 physics groups, one table row each: [property, classType,
+// The 23 physics groups, one table row each: [property, classType,
 // group options, collision handler, zap, walls]. Shared by
 // setupGroups (creation) and getGroups (collision wiring) — see the
 // comment there.
@@ -33,6 +37,7 @@ const GROUP_DEFS = [
     ['duckGroup', Duck, {}, 'enemyHit', true, true],
     ['bossGroup', Boss, {}, 'enemyHit', true, true],
     ['boss2Group', Boss2, {}, 'enemyHit', true, true],
+    ['boss3Group', Boss3, {}, 'enemyHit', true, true],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
     ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
@@ -41,6 +46,9 @@ const GROUP_DEFS = [
     ['spitterGroup', Spitter, {}, 'enemyHit', true, true],
     ['splitterGroup', Splitter, {}, 'enemyHit', true, true],
     ['harrierGroup', Harrier, { allowGravity: false }, 'enemyHit', true, true],
+    ['aegisGroup', Aegis, {}, 'enemyHit', true, true],
+    ['wispGroup', Wisp, { allowGravity: false }, 'enemyHit', true, true],
+    ['needlerGroup', Needler, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['bulletGroup', null, { allowGravity: false }, 'bulletHit', false, false],
     ['softBulletGroup', null, { allowGravity: false }, 'bulletHit', false, false],
     ['itemGroup', null, {}, 'itemHit', false, true],
@@ -62,8 +70,12 @@ const REMOTE_SPAWNS = [
     ['spitter', 'spawnSpitter', true],
     ['splitter', 'spawnSplitter', true],
     ['harrier', 'spawnHarrier', true],
+    ['aegis', 'spawnAegis', true],
+    ['wisp', 'spawnWisp', true],
+    ['needler', 'spawnNeedler', true],
     ['boss', 'spawnBoss', false],
     ['boss2', 'spawnBoss2', false],
+    ['boss3', 'spawnBoss3', false],
     ['miniboss', 'spawnMiniboss', false],
 ];
 
@@ -155,11 +167,11 @@ export default class SpawnManager {
         return this._spawnPooledEnemy(this.swarmerGroup, Swarmer, 'swarmer', x, y, hp, true, netId);
     }
 
-    // The 19 physics groups, one table row each: [property, classType,
+    // The 23 physics groups, one table row each: [property, classType,
     // group options, collision handler, zap, walls]. setupGroups and
     // getGroups both read this table — one list, so the two can never
     // drift apart. Same groups, same options, same creation order as
-    // the old setupGroups table; getGroups returns the same 19 rows
+    // the old setupGroups table; getGroups returns the same 23 rows
     // (miniboss now sits after bomber, matching setupGroups — the
     // registration order of independent colliders/overlaps has no
     // gameplay effect). Groups without a class (bullets, items,
@@ -274,6 +286,14 @@ export default class SpawnManager {
     // respawn.
     spawnBoss2(x, y, obj, isRemote = false, id = null) {
         return this._spawnBoss(this.boss2Group, 'boss2', x, y, obj, Boss2.MAX_HEALTH, 'boss2RewardPaid', isRemote, id);
+    }
+
+    // World 3 boss: the Sentinel (Boss3 class, 2 phases — skyfall rain
+    // / slam leap). A per-run set piece guarding the tall vertical
+    // arena at the top of the tower — unlike regular ducks it does not
+    // respawn.
+    spawnBoss3(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss3Group, 'boss3', x, y, obj, Boss3.MAX_HEALTH, 'boss3RewardPaid', isRemote, id);
     }
 
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —
@@ -414,6 +434,24 @@ export default class SpawnManager {
     // and dives at the player (Harrier class). Pooled like the bomber.
     spawnHarrier(x, y, obj, health = 14, isRemote = false, id = null) {
         return this._spawnPooledFromProps(this.harrierGroup, Harrier, 'harrier', x, y, obj, health, isRemote, id);
+    }
+
+    // World 3 shield-bearer: purple bat with a frontal shield that never
+    // drops, turning slowly (Aegis class). Pooled like the splitter.
+    spawnAegis(x, y, obj, health = 20, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.aegisGroup, Aegis, 'aegis', x, y, obj, health, isRemote, id);
+    }
+
+    // World 3 ghost: cyan bat that drifts intangible, then goes solid and
+    // takes double damage (Wisp class). Pooled like the harrier.
+    spawnWisp(x, y, obj, health = 10, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.wispGroup, Wisp, 'wisp', x, y, obj, health, isRemote, id);
+    }
+
+    // World 3 sniper: orange bat on a ledge the player can never stand
+    // on, firing fast aimed needles (Needler class). Pooled like the turret.
+    spawnNeedler(x, y, obj, health = 8, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.needlerGroup, Needler, 'needler', x, y, obj, health, isRemote, id);
     }
 
     // One swarmer, for the splitter's death split (see Splitter.die):

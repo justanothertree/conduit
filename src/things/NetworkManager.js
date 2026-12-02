@@ -10,11 +10,13 @@ import Bullet from './bullet.js';
 // else in a state packet is dropped, never spawned.
 const ENEMY_TYPES = new Set([
   'duck', 'bat', 'sunman', 'turret', 'charger', 'bomber',
-  'miniboss', 'boss', 'boss2', 'swarmer', 'spitter',
+  'miniboss', 'boss', 'boss2', 'boss3', 'swarmer', 'spitter',
   // Review fix for 77a17a23: World 2's splitter + harrier were missing
   // here, so non-hosts dropped their state packets and World 2
   // multiplayer desynced (host saw them, everyone else saw nothing).
-  'splitter', 'harrier',
+  // Same for World 3's aegis + wisp + needler — keep this set in sync
+  // with the enemy classes or non-hosts see nothing.
+  'splitter', 'harrier', 'aegis', 'wisp', 'needler',
 ]);
 const ENEMY_BROADCAST_HZ_MS = 83; // ~12Hz host broadcast
 const ENEMY_MAX_ENTRIES = 48; // per-tick cap (levels hold 17–24)
@@ -1093,6 +1095,9 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       } else if (enemy.netType === 'boss2') {
         flag = !!GameManager.flags.boss2RewardPaid;
         spawnFn = () => sm.spawnBoss2(enemy.homeX, enemy.homeY);
+      } else if (enemy.netType === 'boss3') {
+        flag = !!GameManager.flags.boss3RewardPaid;
+        spawnFn = () => sm.spawnBoss3(enemy.homeX, enemy.homeY);
       } else if (enemy.netType === 'miniboss') {
         flag = !!GameManager.flags.minibossRewardPaid;
         spawnFn = () => sm.spawnMiniboss(enemy.homeX, enemy.homeY);

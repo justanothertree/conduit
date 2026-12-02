@@ -30,33 +30,53 @@ let highScores = Object.create(null);
 // <= 0) is a forged or broken submission, not a run.
 const MIN_SCORE_TIME_SECONDS = 5;
 const MIN_TIME_BY_LEVEL = { LevelFlow: 30, World1: 30, World2: 30 };
-// Score allowlist (review fix for 77a17a23): the only levels that can
-// legitimately submit scores are the ones with a finish line AND a
-// race timer — LevelFlow, World1, World2 (finishLine.js only fires
-// when scene.raceTimer exists), plus LevelYaya1 (its map has a finish
-// line and _basegame starts the timer on spawn). Anything else is
+// Score allowlist (review fix for 77a17a23, extended in the 53227cdf
+// review): the only levels that can legitimately submit scores are
+// the ones with a finish line AND a race timer — LevelFlow, World1,
+// World2 (finishLine.js only fires when scene.raceTimer exists), plus
+// LevelYaya1 (its map has a finish line and _basegame starts the timer
+// on spawn), plus Home and Level2–Level8 (all have finish lines, start
+// the race timer, and have Home scoreboards — Home.js:226+ — and the
+// client sends scene.key), plus World3 (same shape as World 1/2: race
+// timer + finish, built 2026-12-01, not yet pushed). Anything else is
 // forged or stale, not a level that ran out of room — so the old
 // "first 64 level names win" cap is gone: unknown levels are dropped
-// outright, and a real level can never be crowded out by junk keys.
-// (LevelYaya1 has no per-level floor, so it keeps the 5s default.)
-const SCORE_LEVELS = new Set(['LevelFlow', 'World1', 'World2', 'LevelYaya1']);
-// Stored-score cap: one client must not be able to grow a level's
+// outright on submit, and a real level can never be crowded out by junk
+// keys. (LevelYaya1, Home, and Level2–Level8 have no per-level floor,
+// so they keep the 5s default.)
+const SCORE_LEVELS = new Set(['LevelFlow', 'World1', 'World2', 'LevelYaya1',
+  'Home', 'Level2', 'Level3', 'Level4', 'Level5', 'Level6', 'Level7', 'Level8',
+  'World3']);
+// Stored-score caps: one client must not be able to grow a level's
 // map unboundedly. Real players per level number far fewer than
 // this; the cap only bites on abuse — and a full level now drops its
 // worst time for a faster newcomer instead of rejecting them (see
-// highScoreRequest).
+// highScoreRequest). The level cap bounds a hostile stored payload
+// (see toScoreStore) — it does not gate submissions, which use
+// SCORE_LEVELS above.
 const MAX_SCORE_PLAYERS_PER_LEVEL = 256;
+const MAX_SCORE_LEVELS = 64;
 
 // Rebuild a score record into null-prototype maps, keeping only
 // well-formed entries (string level/player <= 64 chars, finite time).
 // Used for the JSONBin payload, so a hostile key in stored data can
 // never pollute Object.prototype. Enforces the stored-score caps
 // too, so a hostile payload can't smuggle in an unbounded map.
+// NOTE (53227cdf review fix): the allowlist gates *submissions*, not
+// stored data — levels the server doesn't know yet are PRESERVED here,
+// not dropped. The old code skipped any level outside SCORE_LEVELS,
+// so the first debounced PUT after a restart wiped the boards for
+// every level added since the last deploy (Home, Level2–Level8 all
+// lost their stored scores that way). Unknown levels are still fully
+// sanitized (string key, validated players, finite times, capped
+// counts), so a hostile payload can't smuggle junk through either.
 function toScoreStore(record) {
   const store = Object.create(null);
   if (!record || typeof record !== 'object') return store;
+  let levelCount = 0;
   for (const [level, players] of Object.entries(record)) {
-    if (typeof level !== 'string' || !SCORE_LEVELS.has(level)) continue;
+    if (typeof level !== 'string' || !level || level.length > 64) continue;
+    if (levelCount >= MAX_SCORE_LEVELS) continue;
     if (!players || typeof players !== 'object') continue;
     const levelStore = Object.create(null);
     let playerCount = 0;
@@ -69,6 +89,7 @@ function toScoreStore(record) {
       playerCount += 1;
     }
     store[level] = levelStore;
+    levelCount += 1;
   }
   return store;
 }

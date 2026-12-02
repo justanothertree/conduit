@@ -1,0 +1,122 @@
+/* World 3 checkpoint pick panel. DOM overlay (not canvas) so taps land
+   reliably on phones: z-index 20 sits above the touch overlay (z-index
+   10), same construction as the shard shop — the accent is rose-pink
+   (#FF2D78), World 3's portal tint, instead of the shop's cyan. The
+   panel is near-full-width on a 360px phone with 48px+ tap targets,
+   and the padding respects the safe-area insets so the options never
+   sit under a notch or a home indicator. */
+
+#world3-pick {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+#world3-pick .wp-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    pointer-events: auto;
+}
+
+#world3-pick .wp-panel {
+    position: relative;
+    pointer-events: auto;
+    width: min(420px, 92vw);
+    max-height: 88vh;
+    overflow-y: auto;
+    background: #101826;
+    border: 2px solid #FF2D78;
+    border-radius: 12px;
+    padding: 16px;
+    padding-top: max(16px, env(safe-area-inset-top));
+    padding-right: max(16px, env(safe-area-inset-right));
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+    padding-left: max(16px, env(safe-area-inset-left));
+    color: #e8f6ff;
+    font-family: sans-serif;
+    box-shadow: 0 0 24px rgba(255, 45, 120, 0.25);
+}
+
+#world3-pick .wp-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 20px;
+    font-weight: bold;
+    color: #FF2D78;
+    margin-bottom: 4px;
+}
+
+#world3-pick .wp-close {
+    background: none;
+    border: 2px solid #FF2D78;
+    border-radius: 8px;
+    color: #FF2D78;
+    font-size: 22px;
+    line-height: 1;
+    width: 44px;
+    height: 44px;
+    cursor: pointer;
+}
+
+#world3-pick .wp-sub {
+    font-size: 15px;
+    color: #9db8cc;
+    margin-bottom: 12px;
+}
+
+#world3-pick .wp-option {
+    display: block;
+    width: 100%;
+    min-height: 56px;
+    text-align: left;
+    background: #1a2a3d;
+    border: 2px solid #24405a;
+    border-radius: 8px;
+    color: #e8f6ff;
+    font-family: sans-serif;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    cursor: pointer;
+}
+
+#world3-pick .wp-option:active {
+    border-color: #FF2D78;
+}
+
+#world3-pick .wp-option:disabled {
+    background: #2a3442;
+    color: #8a9bb0;
+    cursor: default;
+}
+
+#world3-pick .wp-name {
+    display: block;
+    font-size: 17px;
+    font-weight: bold;
+}
+
+#world3-pick .wp-pips {
+    color: #FF2D78;
+    letter-spacing: 2px;
+    font-size: 15px;
+}
+
+#world3-pick .wp-desc {
+    display: block;
+    font-size: 14px;
+    color: #9db8cc;
+    margin-top: 2px;
+}
+
+#world3-pick .wp-note {
+    margin-top: 12px;
+    font-size: 13px;
+    color: #6b839a;
+    text-align: center;
+}

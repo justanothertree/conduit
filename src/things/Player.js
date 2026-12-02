@@ -433,6 +433,9 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
         // Landed (resetJump only runs from grounded states + the
         // constructor): the next airtime gets its flap back.
         this.canFlap = true;
+        // Review fix for 53227cdf: a flap's heal block can never
+        // linger past a landing.
+        this._flapHealBlock = false;
         this.wallRunLeft = 540;
         this.wallRunRight = 540;
         this.wallJumpLeftMin = 540;

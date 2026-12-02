@@ -5,6 +5,7 @@
 
 import GameManager from "../GameManager.js";
 import { playSound } from "../soundUtils.js";
+import { world3PickDamageTakenMult } from "../world3Picks.js";
 
 export function playerAdjustHealth(player, amount) {
 
@@ -27,6 +28,13 @@ export function playerTakeDamage(player, x, y, damage, stunDuration, actor) {
     if (player.scene?.time?.now < (player._secondWindIFramesUntil ?? 0)) return false;
     if (player.hitCD) return false;
     if (!player.alive) return false;
+
+    // World 3 Guard pick: -10% damage taken per level (min 1 damage —
+    // a hit always hurts at least 1, so Guard can never make the
+    // player invulnerable). Read live from the save so it applies
+    // without re-equipping; applied here, before adjustHealth, so the
+    // Second Wind fatal-hit check below sees the reduced damage.
+    damage = Math.max(1, Math.round(damage * world3PickDamageTakenMult()));
 
     player.hitCD = true;
     player.setTint('0xFF0000');

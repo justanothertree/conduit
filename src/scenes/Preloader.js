@@ -1,6 +1,6 @@
 import { addButton, setupKeybindWindow } from "../domStuff/KeyBinds.js";
 import { isTouchDevice, setupTouchControls } from "../domStuff/TouchControls.js";
-import { BOMBARDIER_DATA_URI, IRON_WARDEN_DATA_URI } from "../assets/bossSprites.js";
+import { BOMBARDIER_DATA_URI, IRON_WARDEN_DATA_URI, SENTINEL_DATA_URI } from "../assets/bossSprites.js";
 import GameManager from "../things/GameManager.js";
 
 export default class Preloader extends Phaser.Scene {
@@ -35,6 +35,7 @@ export default class Preloader extends Phaser.Scene {
         // snapshot pushes carry text only, so the PNG files can't ride along.
         this.load.image('warden', IRON_WARDEN_DATA_URI);
         this.load.image('bombardier', BOMBARDIER_DATA_URI);
+        this.load.image('sentinel', SENTINEL_DATA_URI);
         this.load.image('purplesky0', 'assets/PurpleSky0.webp');
         this.load.image('tilesheet', 'assets/tilesheet.png');
         this.load.image('bullet', 'assets/bullet.png');
@@ -104,6 +105,7 @@ export default class Preloader extends Phaser.Scene {
         this.load.tilemapTiledJSON('tilemapFlow', 'assets/tilemapFlow.json');
         this.load.tilemapTiledJSON('tilemapWorld1', 'assets/tilemapWorld1.json');
         this.load.tilemapTiledJSON('tilemapWorld2', 'assets/tilemapWorld2.json');
+        this.load.tilemapTiledJSON('tilemapWorld3', 'assets/tilemapWorld3.json');
 
 
         this.load.spritesheet('devilMan', 'assets/DevilMan.png', {

@@ -3,7 +3,8 @@
 // A shard-keeper crystal the player walks up to and interacts with (F key,
 // or the touch menu's Interact entry — same interactGroup convention as the
 // devil shop). Interacting opens a DOM shop panel (src/domStuff/shardShop.css)
-// where Flowline and World 1 shards can be spent on nine upgrade lines:
+// where Flowline, World 1, World 2, and World 3 shards can be spent on nine
+// upgrade lines:
 // Aura, Max Health, Damage, Cooldown, Lifesteal, Multishot, Pierce,
 // Second Wind, Chain. DOM, not canvas, so taps land on phones: the panel sits at
 // z-index 20, above the touch overlay (z-index 10), and needs no changes
@@ -20,7 +21,7 @@
 //   upgrades.shardShop  = { aura, maxHealth, damage, ... } (purchased levels)
 //   upgrades.shardsSpent = ['flow-03', ...]            (ids already spent)
 // Spendable shards = collectedItems minus shardsSpent. Shards are finite
-// (~42 in the world), so spending is a real tradeoff. No GameManager code
+// (~56 in the world), so spending is a real tradeoff. No GameManager code
 // changes were needed — the upgrades object is already serialized by
 // GameManager.save()/load().
 //
@@ -32,6 +33,7 @@
 
 import GameManager from "./GameManager.js";
 import "../domStuff/shardShop.css";
+import { WORLD3_PICKS, buyWorld3Pick, getWorld3PickLevel } from "./world3Picks.js";
 
 const MAX_LEVEL = 3;
 
@@ -57,7 +59,7 @@ export const SHARD_UPGRADES = {
         cost: (level) => level + 1,
     },
     // Premium combat lines (2/3/4 shards): they feed fights directly,
-    // and with ~42 shards in the world the shop has to stay a choice,
+    // and with ~56 shards in the world the shop has to stay a choice,
     // not a checklist — maxing all nine lines costs 69 shards.
     lifesteal: {
         name: 'Lifesteal',
@@ -101,8 +103,8 @@ export const SHARD_UPGRADES = {
     // 9-shard total for the line is the cost of that stacking. Read
     // live in WeaponShurikan.fire() via WeaponBase.shardChain(), so
     // old saves are fine (shardShopLevels() lazily adds the key at 0).
-    // Maxing all nine lines now costs 69 shards vs ~42 in the world
-    // (12 Flowline + 12 World 1 + 12 World 2 + boss loot) — still a
+    // Maxing all nine lines now costs 69 shards vs ~56 in the world
+    // (12 Flowline + 12 World 1 + 12 World 2 + 12 World 3 + boss loot) — still a
     // real build choice, not a checklist.
     chain: {
         name: 'Chain',
@@ -199,20 +201,25 @@ function render(player) {
         && !id.startsWith('w1boss-')).length;
     const w2Found = found.filter((id) => typeof id === 'string' && id.startsWith('w2-')
         && !id.startsWith('w2boss-')).length;
+    const w3Found = found.filter((id) => typeof id === 'string' && id.startsWith('w3-')
+        && !id.startsWith('w3boss-')).length;
     const bossFound = found.filter((id) => typeof id === 'string'
         && (id.startsWith('bossloot-') || id.startsWith('w1boss-')
-            || id.startsWith('miniboss-'))).length;
-    // Two lines, not one: the single-line version (~55 chars at 14px)
-    // wrapped mid-label on a 360px phone — the panel is 92vw (~331px)
-    // minus 32px padding, ~299px of content width, and the line needed
-    // ~385px. Line 1 (~34 chars) fits with room to spare.
+            || id.startsWith('miniboss-') || id.startsWith('w3boss-'))).length;
+    // Three lines, not two: the two-line version fit until World 3
+    // arrived — "World 2 ◆ x/12 · World 3 ◆ x/12 · Boss loot ◆ n"
+    // needed ~385px against the panel's ~299px content width at 360px
+    // (the same wrap that forced the two-line split in the first
+    // place). Line 2 (~34 chars) fits with room to spare.
     const totalsEl = root.querySelector('.ss-totals');
     totalsEl.innerHTML = '';
     const totalsLine1 = document.createElement('div');
     totalsLine1.textContent = `Flowline ◆ ${flowFound}/12 · World 1 ◆ ${w1Found}/12`;
     const totalsLine2 = document.createElement('div');
-    totalsLine2.textContent = `World 2 ◆ ${w2Found}/12 · Boss loot ◆ ${bossFound}`;
-    totalsEl.append(totalsLine1, totalsLine2);
+    totalsLine2.textContent = `World 2 ◆ ${w2Found}/12 · World 3 ◆ ${w3Found}/12`;
+    const totalsLine3 = document.createElement('div');
+    totalsLine3.textContent = `Boss loot ◆ ${bossFound}`;
+    totalsEl.append(totalsLine1, totalsLine2, totalsLine3);
     const rows = root.querySelector('.ss-rows');
     rows.innerHTML = '';
 
@@ -254,6 +261,55 @@ function render(player) {
         row.append(info, btn);
         rows.append(row);
     });
+
+    // World 3 Boons: the same three picks the checkpoints grant for
+    // free, buyable here for 2 shards per level (cap 3). Rendered as
+    // its own section after the nine shard lines so the lines stay
+    // untouched — the buy path is buyWorld3Pick (world3Picks.js),
+    // which spends from the same pool (collectedItems minus
+    // shardsSpent). A purchase re-renders the whole shop, so the
+    // balance and the pips update together.
+    const boonsHead = document.createElement('div');
+    boonsHead.className = 'ss-boons-head';
+    boonsHead.textContent = 'WORLD 3 BOONS — 2 ◆ per level';
+    rows.append(boonsHead);
+    for (const def of WORLD3_PICKS) {
+        const level = getWorld3PickLevel(def.key);
+        const maxed = level >= def.max;
+        const afford = spendable >= 2;
+
+        const row = document.createElement('div');
+        row.className = 'ss-row';
+
+        const info = document.createElement('div');
+        info.className = 'ss-info';
+        const name = document.createElement('div');
+        name.className = 'ss-name';
+        name.innerHTML = `${def.name} <span class="ss-pips">${pips(level)}</span>`;
+        const desc = document.createElement('div');
+        desc.className = 'ss-desc';
+        desc.textContent = def.desc;
+        info.append(name, desc);
+
+        const btn = document.createElement('button');
+        btn.className = 'ss-buy';
+        if (maxed) {
+            btn.textContent = 'MAX';
+            btn.disabled = true;
+        } else {
+            btn.textContent = '2 ◆';
+            btn.disabled = !afford;
+            btn.onclick = () => {
+                if (buyWorld3Pick(def.key, player)) {
+                    showToast(`${def.name} ${getWorld3PickLevel(def.key)} — ${def.desc}`);
+                    render(player);
+                }
+            };
+        }
+
+        row.append(info, btn);
+        rows.append(row);
+    }
 }
 
 export function openShardShop(player) {
@@ -273,7 +329,7 @@ export function openShardShop(player) {
             <div class="ss-totals"></div>
             <div class="ss-rows"></div>
             <div class="ss-toast" aria-live="polite"></div>
-            <div class="ss-note">Shards are finite — 12 in Flowline, 12 in World 1, 12 in World 2, plus boss loot. Spend wisely.</div>
+            <div class="ss-note">Shards are finite — 12 in Flowline, 12 in World 1, 12 in World 2, 12 in World 3, plus boss loot. Spend wisely.</div>
         </div>`;
     document.body.appendChild(root);
     root.querySelector('.ss-close').onclick = closeShardShop;

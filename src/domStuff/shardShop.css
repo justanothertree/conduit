@@ -121,6 +121,18 @@
     text-align: center;
 }
 
+/* World 3 Boons section header: separates the three pick rows from
+   the nine shard lines above it. Rose-pink, World 3's tint. */
+#shard-shop .ss-boons-head {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid #24405a;
+    font-size: 15px;
+    font-weight: bold;
+    color: #FF2D78;
+    letter-spacing: 1px;
+}
+
 /* Purchase toast: appears under the rows after a buy, names what was
    bought, then fades. Empty by default (opacity 0, no layout shift —
    the min-height reserves the line so rows don't jump when it shows). */

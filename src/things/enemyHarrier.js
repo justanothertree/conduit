@@ -105,6 +105,18 @@ export default class Harrier extends BaseEnemy {
             // a live track: the dodge is sidestepping during the dive,
             // not outrunning a homing missile.
             const target = this.nearestPlayer() ?? this.player;
+            // Review fix for 53227cdf (optional): only dive when the
+            // target is below the harrier (dy > 0). A dive can't climb,
+            // so diving at a player above just flies 780px upward into
+            // empty air — cancel back to hover instead, telegraph
+            // tint restored.
+            if (target && target.y - this.y <= 0) {
+                this.state = 'hover';
+                this.nextDive = now + 2200;
+                this.diveTarget = null;
+                this.restoreTint();
+                return;
+            }
             this.diveTarget = target ? { x: target.x, y: target.y } : null;
             this.state = 'dive';
             this.stateEnd = now + this.diveTime;

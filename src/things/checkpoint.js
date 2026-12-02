@@ -1,4 +1,5 @@
 import GameManager from "./GameManager.js";
+import { hasUnclaimedWorld3Pick, openWorld3PickPanel } from "./world3Picks.js";
 
 // WORLD 1 checkpoint: a per-run respawn marker.
 //
@@ -64,6 +65,21 @@ export default class Checkpoint {
             this.activated = true;
             this.orb.setAlpha(1).setTint(0x00ff88);
             this.label.setColor('#00ff88').setText('✓ CHECKPOINT');
+        }
+        // World 3 progression picks: each checkpoint grants one free
+        // pick (once per save). The panel pauses game input while open
+        // (see playerInput.js). Once per checkpoint instance: activate()
+        // fires every frame while the player overlaps the zone, so
+        // without the guard a closed panel would re-open instantly
+        // while the player is still standing in it. Closing without
+        // picking leaves the claim unclaimed — a scene restart
+        // (death/respawn, re-entry) offers it again, and the shard
+        // shop sells the same levels anyway.
+        if (key === 'World3' && !this.pickOffered) {
+            this.pickOffered = true;
+            if (hasUnclaimedWorld3Pick(this.index)) {
+                openWorld3PickPanel({ checkpointIndex: this.index });
+            }
         }
     }
 

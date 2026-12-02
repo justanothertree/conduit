@@ -98,15 +98,18 @@ const DEFAULT_FLAGS = {
     flowComplete: false,
     world1Complete: false,
     world2Complete: false,
+    world3Complete: false,
     // One-time boss bounties / first-kill loot (enemyBoss.js,
-    // enemyBoss2.js, enemyMiniboss.js) and the daily bonus card
-    // claim stamp (Home.js) — all persisted through the save.
+    // enemyBoss2.js, enemyMiniboss.js, enemyBoss3.js) and the daily
+    // bonus card claim stamp (Home.js) — all persisted through the save.
     bossRewardPaid: false,
     bossLootDropped: false,
     boss2RewardPaid: false,
     boss2LootDropped: false,
     minibossRewardPaid: false,
     minibossLootDropped: false,
+    boss3RewardPaid: false,
+    boss3LootDropped: false,
     bonusCard: 0,
 };
 
@@ -183,10 +186,11 @@ function sanitizeVolume(v) {
 }
 
 // The only shard ids the game ever spawns — 12 per level (Flowline,
-// World 1, World 2: the generators number them flow-/w1-/w2-01..12
-// and the loaded maps carry them as explicit id props) plus the 6
-// boss-loot shards (enemyBoss.js 'bossloot-1/2', enemyBoss2.js
-// 'w1boss-1/2', enemyMiniboss.js 'miniboss-1/2'). collectedItems is
+// World 1, World 2, World 3: the generators number them flow-/w1-/
+// w2-/w3-01..12 and the loaded maps carry them as explicit id props)
+// plus the 8 boss-loot shards (enemyBoss.js 'bossloot-1/2',
+// enemyBoss2.js 'w1boss-1/2', enemyMiniboss.js 'miniboss-1/2',
+// enemyBoss3.js 'w3boss-1/2'). collectedItems is
 // the shard-shop currency (spendable = collected minus shardsSpent,
 // see shardShop.js) and feeds the ◆ n/12 HUD counters by prefix — a
 // hand-edited save with fake ids ('flow-99', a hundred copies of one
@@ -197,11 +201,12 @@ function sanitizeVolume(v) {
 // the shard.js fallback id (flow-<x>-<y>) never fires for real
 // shards, every map/boss shard carries an explicit id prop.
 const LEGIT_SHARD_IDS = new Set([
-    ...['flow', 'w1', 'w2'].flatMap((p) =>
+    ...['flow', 'w1', 'w2', 'w3'].flatMap((p) =>
         Array.from({ length: 12 }, (_, i) => `${p}-${String(i + 1).padStart(2, '0')}`)),
     'bossloot-1', 'bossloot-2',
     'w1boss-1', 'w1boss-2',
     'miniboss-1', 'miniboss-2',
+    'w3boss-1', 'w3boss-2',
 ]);
 
 function sanitizeShardIds(v) {
@@ -255,6 +260,35 @@ function sanitizeUpgrades(v) {
                 if (Number.isFinite(sv)) shop[sk] = Math.max(0, Math.min(3, Math.floor(sv)));
             }
             out.shardShop = shop;
+        } else if (k === 'world3Picks') {
+            // { surge, guard, focus } — World 3 pick levels (see
+            // world3Picks.js). Finite numbers, clamped to 0..3: the
+            // panel and the shop never sell above MAX (3), so a level
+            // outside that range is a hand edit — an uncapped `surge:
+            // 50` loaded as +1000% damage and `focus: 11` as a
+            // negative cooldown. Floored too: only whole levels exist.
+            if (!isObj(val)) continue;
+            const picks = {};
+            for (const pk of ['surge', 'guard', 'focus']) {
+                if (Number.isFinite(val[pk])) picks[pk] = Math.max(0, Math.min(3, Math.floor(val[pk])));
+            }
+            out.world3Picks = picks;
+        } else if (k === 'world3PickClaims') {
+            // { 0: true, 1: true, ... } — which World 3 checkpoint free
+            // picks (by checkpoint index, 0..3) have been claimed.
+            // Strict booleans on the 4 known indices: a claim outside
+            // them is a hand edit, and a non-boolean value is not a
+            // claim. Without the index restriction a hand-edited
+            // `{ 99: true }` would be dead weight; without the boolean
+            // check a truthy string would claim a pick that was never
+            // offered.
+            if (!isObj(val)) continue;
+            const claims = {};
+            for (const [ck, cv] of Object.entries(val)) {
+                const idx = Number(ck);
+                if (Number.isInteger(idx) && idx >= 0 && idx <= 3 && cv === true) claims[idx] = true;
+            }
+            out.world3PickClaims = claims;
         } else if (k === 'shardsSpent') {
             // Same universe as collectedItems (see LEGIT_SHARD_IDS):
             // buy() only ever spends ids from the collected pool, so
@@ -277,12 +311,13 @@ function sanitizeFlags(v) {
         devmode: v.devmode === true,
         // Shard-completion bonuses: each level pays its one-time
         // 500-money bonus when its flag flips (LevelFlow / World1 /
-        // World2 onShardCollected). Dropping these here used to reset
+        // World2 / World3 onShardCollected). Dropping these here used to reset
         // them on every load, so a reload re-paid the bonus — a
         // 500-money farm for free. Strict booleans, like the rest.
         flowComplete: v.flowComplete === true,
         world1Complete: v.world1Complete === true,
         world2Complete: v.world2Complete === true,
+        world3Complete: v.world3Complete === true,
         // One-time boss bounties and first-kill loot: same class of
         // bug — dropping them on load re-paid the 500 bounty and
         // re-armed the first-kill loot after every reload (die() pays
@@ -295,6 +330,8 @@ function sanitizeFlags(v) {
         boss2LootDropped: v.boss2LootDropped === true,
         minibossRewardPaid: v.minibossRewardPaid === true,
         minibossLootDropped: v.minibossLootDropped === true,
+        boss3RewardPaid: v.boss3RewardPaid === true,
+        boss3LootDropped: v.boss3LootDropped === true,
         // Daily bonus card claim stamp (a midnight timestamp, Home.js
         // spawnBonusCard): without it the daily CardDaily respawned on
         // every reload and could be claimed once per boot. A finite

@@ -148,7 +148,7 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
 
     // Shard-shop Lifesteal line: landing a direct hit on a boss feeds
     // a little health back (+1 HP per hit per level). Bosses only
-    // (name 'boss'/'boss2'/'miniboss') — regular enemies don't
+    // (name 'boss'/'boss2'/'boss3'/'miniboss') — regular enemies don't
     // trigger it. Capped at one heal per 250ms: without the cap,
     // Multishot + chain + aura ticks healed ~12 HP per throw and
     // bosses became unlosable, and every heal also fired an
@@ -160,7 +160,7 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         if (!allowLifesteal) return;
         const lvl = GameManager.upgrades?.shardShop?.lifesteal ?? 0;
         if (lvl <= 0) return;
-        if (this.name !== 'boss' && this.name !== 'boss2' && this.name !== 'miniboss') return;
+        if (this.name !== 'boss' && this.name !== 'boss2' && this.name !== 'boss3' && this.name !== 'miniboss') return;
         const player = this.player;
         const now = this.scene?.time?.now ?? 0;
         if (!player) return;
