@@ -1,4 +1,27 @@
 import Phaser from 'phaser';
+
+// TEMP DIAGNOSTIC (2026-12-01): World 3 boots to a black "100%" screen —
+// the loader finishes but the scene never starts, and the cloud browser
+// can't open DevTools, so the error is invisible. This overlay prints the
+// first uncaught error on screen so it can be read off the live page.
+// REMOVE with the real World 3 fix — do not ship.
+if (typeof window !== 'undefined') {
+    const showDiagError = (msg) => {
+        try {
+            document.title = 'ERR: ' + String(msg).slice(0, 120);
+            let el = document.getElementById('yodo-diag-error');
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'yodo-diag-error';
+                el.style.cssText = 'position:fixed;left:8px;top:8px;right:8px;z-index:99999;background:#fff;color:#c00;font:14px monospace;padding:10px;white-space:pre-wrap;word-break:break-word;';
+                document.body.appendChild(el);
+            }
+            el.textContent = 'GAME ERROR: ' + msg;
+        } catch (e) { /* the diagnostic must never throw */ }
+    };
+    window.addEventListener('error', (e) => showDiagError((e.message || 'unknown error') + ' @ ' + (e.filename || '?') + ':' + (e.lineno || '?') + ':' + (e.colno || '?')));
+    window.addEventListener('unhandledrejection', (e) => showDiagError('unhandled rejection: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason))));
+}
 import Boot from './scenes/Boot.js';
 import Preloader from './scenes/Preloader.js';
 import EscMenu from './scenes/EscMenu.js';
