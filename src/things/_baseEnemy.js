@@ -559,6 +559,17 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         this.flipX = this.direction > 0;
     }
 
+    // Face the current facing direction (World 3 fix, 2026-12-01): the
+    // Aegis and the Wisp both called this from preUpdate, but it was
+    // never defined on BaseEnemy — the first frame threw
+    // "this.faceSpriteDirection is not a function", killed the game
+    // loop, and left World 3 stuck at the loader's "100%". Same flip
+    // as patrolAndFace's second line; the fliers (Wisp) and the slow
+    // turner (Aegis) call it directly instead of patrolling.
+    faceSpriteDirection() {
+        this.flipX = this.direction > 0;
+    }
+
     currentSpeed(time, delta) {
         // Reuse the scratch vectors (see constructor): same math as before,
         // no per-frame allocation.

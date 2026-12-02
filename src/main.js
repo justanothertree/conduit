@@ -1,10 +1,10 @@
 import Phaser from 'phaser';
 
-// TEMP DIAGNOSTIC (2026-12-01): World 3 boots to a black "100%" screen —
-// the loader finishes but the scene never starts, and the cloud browser
-// can't open DevTools, so the error is invisible. This overlay prints the
-// first uncaught error on screen so it can be read off the live page.
-// REMOVE with the real World 3 fix — do not ship.
+// TEMP DIAGNOSTIC (2026-12-01): kept one more cycle — the World 3
+// "100%" freeze was a missing BaseEnemy method (faceSpriteDirection),
+// fixed alongside this in _baseEnemy.js. The overlay stays until the
+// fix is verified booting live, then it comes out. REMOVE after that
+// verification — do not ship.
 if (typeof window !== 'undefined') {
     const showDiagError = (msg) => {
         try {
