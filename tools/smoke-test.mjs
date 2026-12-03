@@ -1,0 +1,204 @@
+// Headless smoke test — run before every push (addendum item 6,
+// 2026-12-03). Boots every level scene in a real headless Chromium
+// and fails on any console error / page error, then walks Tower
+// Leg 1 in World 3 and asserts the Sentinel's arena lock stays off
+// (the soft-lock regression: Leg 1 is inside the arena's X span far
+// below it), with a positive control inside the arena.
+//
+// Why: the World 3 boot crash (faceSpriteDirection) shipped because
+// harnesses tested rule methods, never a real scene boot. This is
+// the net for that class of bug.
+//
+// Setup (one-time, outside the repo so the game stays dependency-
+// clean): the driver + browser live in ~/workspace/tools/conduit-
+// smoke (override with CONDUIT_SMOKE_HOME):
+//   mkdir -p ~/workspace/tools/conduit-smoke
+//   cd ~/workspace/tools/conduit-smoke && npm init -y
+//   npm i playwright-core
+//   npx playwright-core install --only-shell chromium
+//
+// Usage: npm run smoke [-- --no-build]
+// Exit code 0 = clean, 1 = failures (listed), 2 = setup missing.
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { extname, join, normalize } from 'node:path';
+import { homedir } from 'node:os';
+
+const REPO = new URL('..', import.meta.url).pathname;
+const SMOKE_HOME = process.env.CONDUIT_SMOKE_HOME
+  || join(homedir(), 'workspace/tools/conduit-smoke');
+const UI_SCENES = new Set(['Boot', 'Preloader', 'PlayerUI', 'Inventory', 'EscMenu']);
+// Console noise that is not a code failure: the game connects to the
+// multiplayer server on boot; from a sandbox/offline that socket
+// fails and Chrome logs it. Anything else fails the test.
+const ALLOWED_ERRORS = [
+  /WebSocket connection to .* failed/,
+  // Multiplayer server unreachable from the sandbox: socket.io
+  // polling fails at the tunnel and Chrome logs it as a resource
+  // error with the server URL as the location.
+  /onrender\.com/,
+  /favicon\.ico/,
+];
+
+let chromium;
+try {
+  const require = createRequire(join(SMOKE_HOME, 'package.json'));
+  ({ chromium } = require('playwright-core'));
+} catch {
+  console.error(`smoke: playwright-core not found in ${SMOKE_HOME}`);
+  console.error('one-time setup: see the header of tools/smoke-test.mjs');
+  process.exit(2);
+}
+
+if (!process.argv.includes('--no-build')) {
+  console.log('smoke: building…');
+  execFileSync('npm', ['run', 'build'], { cwd: REPO, stdio: 'inherit' });
+}
+
+// Static server for dist/ on an ephemeral port.
+const MIME = {
+  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
+  '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp',
+  '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg',
+  '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
+};
+const server = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, 'http://localhost');
+    let path = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, '');
+    if (path === '/' || path === '.') path = 'index.html';
+    const body = await readFile(join(REPO, 'dist', path));
+    res.writeHead(200, { 'content-type': MIME[extname(path)] || 'application/octet-stream' });
+    res.end(body);
+  } catch {
+    res.writeHead(404); res.end('not found');
+  }
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const base = `http://127.0.0.1:${server.address().port}`;
+
+const failures = [];
+const browser = await chromium.launch({
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--autoplay-policy=no-user-gesture-required'],
+});
+
+async function bootScene(page, sceneKey) {
+  const errors = [];
+  const onConsole = (msg) => {
+    if (msg.type() !== 'error') return;
+    const text = msg.text();
+    const url = msg.location()?.url || '';
+    if (ALLOWED_ERRORS.some((re) => re.test(text) || re.test(url))) return;
+    errors.push(`console: ${text}${url ? ` @ ${url}` : ''}`);
+  };
+  const onPageError = (err) => errors.push(`pageerror: ${err.message}`);
+  page.on('console', onConsole);
+  page.on('pageerror', onPageError);
+  try {
+    await page.goto(`${base}/?scene=${sceneKey}`, { waitUntil: 'load', timeout: 30000 });
+    // Scene active + player spawned = booted through the real entry.
+    await page.waitForFunction((key) => {
+      const g = window.__conduitGame;
+      if (!g || !g.scene.isActive(key)) return false;
+      const scene = g.scene.getScene(key);
+      return !!scene.player;
+    }, sceneKey, { timeout: 30000 });
+    // Let a few seconds of frames run — first-frame and per-frame
+    // crashes (the faceSpriteDirection class) surface here.
+    await page.waitForTimeout(2500);
+  } catch (e) {
+    errors.push(`boot: ${e.message.split('\n')[0]}`);
+  } finally {
+    page.off('console', onConsole);
+    page.off('pageerror', onPageError);
+  }
+  return errors;
+}
+
+try {
+  const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+
+  // The game loads socket.io from a CDN (index.html + NetworkManager
+  // import). Serve the repo's own socket.io-client copy instead so
+  // the test is hermetic — no network, same library.
+  await page.route('**cdn.socket.io/**', async (route) => {
+    const file = route.request().url().includes('.esm.')
+      ? 'socket.io.esm.min.js' : 'socket.io.min.js';
+    const body = await readFile(
+      join(REPO, 'node_modules/socket.io-client/dist', file));
+    await route.fulfill({ contentType: 'text/javascript', body });
+  });
+
+  // Discover level scenes from the game itself (same derivation as
+  // Preloader's ?scene= allowlist) so new levels can't be forgotten.
+  await page.goto(`${base}/?scene=Home`, { waitUntil: 'load', timeout: 30000 });
+  await page.waitForFunction(() => !!window.__conduitGame, null, { timeout: 30000 });
+  const levelScenes = await page.evaluate((ui) =>
+    Object.keys(window.__conduitGame.scene.keys).filter((k) => !ui.includes(k)),
+  [...UI_SCENES]);
+  console.log(`smoke: ${levelScenes.length} level scenes: ${levelScenes.join(', ')}`);
+
+  for (const key of levelScenes) {
+    const errors = await bootScene(page, key);
+    if (errors.length) {
+      failures.push(`${key}: ${errors.join(' | ')}`);
+      console.log(`  FAIL ${key}: ${errors.join(' | ')}`);
+    } else {
+      console.log(`  ok ${key}`);
+    }
+  }
+
+  // --- Tower Leg 1: arena lock must stay off; arena: must seal ---
+  const errors = await bootScene(page, 'World3');
+  if (errors.length) failures.push(`World3 (leg test boot): ${errors.join(' | ')}`);
+  const leg = await page.evaluate(async () => {
+    const scene = window.__conduitGame.scene.getScene('World3');
+    const boss = [...scene.spawnManager.netEnemies.values()]
+      .find((e) => e.netType === 'boss3');
+    if (!boss) return { error: 'boss3 not found' };
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // Walk Leg 1 east across the arena's X span (platforms x40-56
+    // tiles, rows 96-106): settle on each step, watch the lock.
+    let lockedOnLeg = false;
+    for (const x of [1400, 1500, 1600, 1700, 1780]) {
+      scene.player.setPosition(x, 3000);
+      scene.player.setVelocity(0, 0);
+      await sleep(700);
+      if (boss.introShown || boss._arenaLockZones) lockedOnLeg = true;
+    }
+    // Positive control: inside the arena the intro + lock must fire.
+    scene.player.setPosition(1500, 850);
+    scene.player.setVelocity(0, 0);
+    await sleep(1200);
+    return {
+      lockedOnLeg,
+      introInArena: boss.introShown === true,
+      lockInArena: Array.isArray(boss._arenaLockZones) && boss._arenaLockZones.length > 0,
+    };
+  });
+  if (leg.error) {
+    failures.push(`World3 leg test: ${leg.error}`);
+    console.log(`  FAIL World3 leg test: ${leg.error}`);
+  } else {
+    const checks = [
+      ['Leg 1 walk: arena lock stays off', leg.lockedOnLeg === false],
+      ['arena entry: intro fires', leg.introInArena],
+      ['arena entry: lock seals', leg.lockInArena],
+    ];
+    for (const [name, ok] of checks) {
+      console.log(`  ${ok ? 'ok' : 'FAIL'} ${name}`);
+      if (!ok) failures.push(`World3: ${name}`);
+    }
+  }
+} finally {
+  await browser.close();
+  server.close();
+}
+
+if (failures.length) {
+  console.log(`\nsmoke: ${failures.length} failure(s)`);
+  process.exit(1);
+}
+console.log('\nsmoke: all clean');

@@ -3,8 +3,8 @@ import NetworkManager from "./NetworkManager.js";
 import { createWeapon } from "../weapons/WeaponManager.js"
 import { chooseDudeAnim } from "../myFunctions.js";
 import ChatBubble from "./chatBubble.js";
-import SoundUtil, { playSound } from "./soundUtils.js";
 import { getChatting } from "../domStuff/Chat.js";
+import { isDomPanelOpen } from "../domStuff/domPanels.js";
 import { getTouchAimPointer } from "../domStuff/touchAim.js";
 import { setupPlayerStates } from "./playerStuff/playerStates.js";
 import { playerTakeDamage, playerAdjustHealth, playerUpdateHealth } from "./playerStuff/playerHealth.js";
@@ -123,6 +123,9 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
             // range (same class as the ESC/C/G fixes). The touch menu's
             // Interact entry emits with no event object, so guard e itself.
             if (e?.repeat) return;
+            // A DOM panel (inventory / shard shop / pick) pauses game
+            // input — F must not open another interactable behind it.
+            if (isDomPanelOpen()) return;
             if (this.chatting || !this.scene || !this.alive || getChatting()) return;
             if (!this.scene.interactGroup) return;
             this.scene.interactGroup.forEach((interact) => {
@@ -167,6 +170,11 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
         // fixes). Undefined-safe: the touch menu emits with no event object.
         this.scene.input.keyboard.on('keydown-T', (e) => {
             if (e?.repeat) return;
+            // Close the DOM panel first: transitioning with it open
+            // strands it over Home (the pick panel stayed claimable
+            // there). The panels also close on scene shutdown as a
+            // backstop for death/portal transitions.
+            if (isDomPanelOpen()) return;
             if (this.scene.scene.key !== 'Home' && this.body.blocked.down && !this.chatting || !this.alive) {
                 GameManager.useLastLocation = false;
                 GameManager.save();
@@ -179,6 +187,9 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
         // Undefined-safe: the touch menu emits with no event object.
         this.scene.input.keyboard.on('keydown-R', (e) => {
             if (e?.repeat) return;
+            // Same as T: respawning with a DOM panel open strands it
+            // over the restarted scene with stale closures.
+            if (isDomPanelOpen()) return;
             if (this.body.blocked.down && !this.chatting || !this.alive) {
                 this.respawnPlayer();
             }

@@ -29,7 +29,7 @@ let highScores = Object.create(null);
 // any other level defaults to 5s. A time at or below the floor (or
 // <= 0) is a forged or broken submission, not a run.
 const MIN_SCORE_TIME_SECONDS = 5;
-const MIN_TIME_BY_LEVEL = { LevelFlow: 30, World1: 30, World2: 30 };
+const MIN_TIME_BY_LEVEL = { LevelFlow: 30, World1: 30, World2: 30, World3: 30 };
 // Score allowlist (review fix for 77a17a23, extended in the 53227cdf
 // review): the only levels that can legitimately submit scores are
 // the ones with a finish line AND a race timer — LevelFlow, World1,
@@ -73,15 +73,22 @@ const MAX_SCORE_LEVELS = 64;
 function toScoreStore(record) {
   const store = Object.create(null);
   if (!record || typeof record !== 'object') return store;
+  // Prototype-pollution keys are never legitimate board/player
+  // names: preserving them (the 53227cdf fix keeps unknown boards)
+  // shipped a __proto__ board to clients, where Home's plain-object
+  // scoreBoard map threw on every score update.
+  const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
   let levelCount = 0;
   for (const [level, players] of Object.entries(record)) {
     if (typeof level !== 'string' || !level || level.length > 64) continue;
+    if (FORBIDDEN_KEYS.has(level)) continue;
     if (levelCount >= MAX_SCORE_LEVELS) continue;
     if (!players || typeof players !== 'object') continue;
     const levelStore = Object.create(null);
     let playerCount = 0;
     for (const [player, data] of Object.entries(players)) {
       if (typeof player !== 'string' || !player || player.length > 64) continue;
+      if (FORBIDDEN_KEYS.has(player)) continue;
       if (playerCount >= MAX_SCORE_PLAYERS_PER_LEVEL) break;
       const t = data && typeof data === 'object' ? Number(data.time) : NaN;
       if (!Number.isFinite(t)) continue;
@@ -361,11 +368,16 @@ function getNextHostId(sceneKey, excludeId) {
 // (enemy state / hits / shots) only reach players in the same level.
 const levelRoom = (sceneKey) => `level:${sceneKey}`;
 
-// Item 5 — per-socket rate caps for the Part 2 events. A burst
-// budget per 1s window; over the cap the packet is dropped silently
-// (never an error, never a disconnect — a laggy host just loses a
-// tick). Budgets sit above the honest rates with headroom: the host
-// broadcasts ~12/s, hits and shots are discrete per attack.
+// Item 5 — per-socket rate caps. A burst budget per 1s window; over
+// the cap the packet is dropped silently (never an error, never a
+// disconnect — a laggy host just loses a tick). Budgets sit above
+// the honest rates with headroom: the host broadcasts enemy state
+// ~12/s, hits and shots are discrete per attack, player state is
+// throttled client-side to one packet per 15ms (~66/s), the sync
+// heartbeat is ~2/s, chat/name/voice are human-paced. The legacy
+// handlers joined the table in the 2fa2d04 addendum (2026-12-03):
+// every broadcast relay is now bounded, so no single socket can
+// flood the room through an uncapped event.
 const RATE_LIMITS = {
   enemyStateRequest: 30,
   enemyHitRequest: 40,
@@ -374,6 +386,19 @@ const RATE_LIMITS = {
   // headroom for a fast double-finish while a spammer's flood is
   // dropped after the first five.
   highScoreRequest: 5,
+  playerSyncRequest: 10,
+  playerStateRequest: 100,
+  playerName: 5,
+  playerLevel: 10,
+  updateHealth: 30,
+  playerchatRequest: 5,
+  shurikanthrow: 30,
+  signal: 100,
+  'join-voice': 5,
+  pvpDamageRequest: 40,
+  pvpKillRequest: 10,
+  spawnCardRequest: 10,
+  globalChatMessageRequest: 5,
 };
 const RATE_WINDOW_MS = 1000;
 function checkRate(socket, event) {
@@ -401,13 +426,17 @@ io.on('connection', (socket) => {
   });
 
   socket.on('playerSyncRequest', (payload) => {
+    if (!checkRate(socket, 'playerSyncRequest')) return;
     const data = payload?.data;
     // Item 1 — drop the packet unless data is an object with a
     // string scene. A null/missing data used to store
     // `data: undefined`, and the next playerStateRequest /
     // playerName / playerLevel then threw reading `.location` /
     // `.name` / `.power` off undefined and killed the process.
-    if (!data || typeof data !== 'object' || typeof data.scene !== 'string') return;
+    // The scene string is capped too: it becomes a room name and is
+    // stored + re-broadcast opaquely.
+    if (!data || typeof data !== 'object' || typeof data.scene !== 'string'
+      || data.scene.length > 64) return;
     // Default the location so the handlers below can always write
     // data.location.x/y (a sync without one used to crash them).
     if (!data.location || typeof data.location !== 'object') {
@@ -485,7 +514,11 @@ io.on('connection', (socket) => {
   });
 
   socket.on('playerStateRequest', (state) => {
+    if (!checkRate(socket, 'playerStateRequest')) return;
     if (!state || typeof state !== 'object') return;
+    // Finite position or drop: a NaN/Infinity here would be stored
+    // into the record and re-broadcast to every ghost.
+    if (!Number.isFinite(state.x) || !Number.isFinite(state.y)) return;
     const rec = players[socket.id];
     // Item 1 — the record's data can be missing (a sync with no
     // data is dropped now, but never trust it blindly): without the
@@ -498,8 +531,13 @@ io.on('connection', (socket) => {
   });
 
   socket.on('playerName', (payload) => {
+    if (!checkRate(socket, 'playerName')) return;
     if (!payload || typeof payload !== 'object') return;
     const { text, color } = payload;
+    // Caps match the client inputs (name maxlength 64); the pair is
+    // stored and re-broadcast, so unbounded strings amplify.
+    if (typeof text !== 'string' || text.length > 64) return;
+    if (typeof color !== 'string' || color.length > 32) return;
     const rec = players[socket.id];
     if (rec?.data) {
       rec.data.name = { text, color };
@@ -508,8 +546,10 @@ io.on('connection', (socket) => {
   });
 
   socket.on('playerLevel', (payload) => {
+    if (!checkRate(socket, 'playerLevel')) return;
     if (!payload || typeof payload !== 'object') return;
     const { money, auraLevel } = payload;
+    if (!Number.isFinite(money) || !Number.isFinite(auraLevel)) return;
     const rec = players[socket.id];
     if (rec?.data) {
       rec.data.power = { money, auraLevel };
@@ -518,6 +558,8 @@ io.on('connection', (socket) => {
   });
 
   socket.on('updateHealth', (health, max) => {
+    if (!checkRate(socket, 'updateHealth')) return;
+    if (!Number.isFinite(health) || !Number.isFinite(max)) return;
     if (players[socket.id]) {
       players[socket.id].health = health;
       socket.broadcast.emit('updateHealthUpdate', { id: socket.id, health, max });
@@ -525,12 +567,24 @@ io.on('connection', (socket) => {
   });
 
   socket.on('playerchatRequest', (message) => {
+    if (!checkRate(socket, 'playerchatRequest')) return;
+    // Cap matches the chat input's maxlength (200).
+    if (typeof message !== 'string' || message.length > 200) return;
     if (players[socket.id]) {
       socket.broadcast.emit('playerchatUpdate', { id: socket.id, message });
     }
   });
 
   socket.on('shurikanthrow', (shotInfo) => {
+    if (!checkRate(socket, 'shurikanthrow')) return;
+    if (!shotInfo || typeof shotInfo !== 'object') return;
+    // Array caps only — deep validation lives on the receiving
+    // client, same as attackRequest; the server just refuses to
+    // relay an unbounded payload.
+    if (shotInfo.extras !== undefined
+      && (!Array.isArray(shotInfo.extras) || shotInfo.extras.length > 16)) return;
+    if (shotInfo.targets !== undefined
+      && (!Array.isArray(shotInfo.targets) || shotInfo.targets.length > 16)) return;
     if (players[socket.id]) {
       socket.broadcast.emit('shurikanthrown', { id: socket.id, shotInfo });
     }
@@ -576,7 +630,8 @@ io.on('connection', (socket) => {
   // throw or corrupt state.
   //
   // enemyStateRequest { sceneKey, full, enemies: [{ netId, type, x,
-  // y, vx, vy, hp, alive }] } — batched host broadcast, ~12Hz,
+  // y, vx, vy, hp, alive, dir, flip, solid?, shieldDown? }] } —
+  // batched host broadcast, ~12Hz,
   // delta-compressed by the host, full snapshot ~1s. Item 5: the
   // sender must be in the level it claims AND be that level's host
   // (longest-present rule, same as the clients elect), the packet is
@@ -584,7 +639,8 @@ io.on('connection', (socket) => {
   // goes to the level room only — never global, never from a
   // non-host. Deep validation (allowlisted types, capped arrays)
   // still lives on the receiving client.
-  const ENEMY_STATE_FIELDS = ['netId', 'type', 'x', 'y', 'vx', 'vy', 'hp', 'alive'];
+  const ENEMY_STATE_FIELDS = ['netId', 'type', 'x', 'y', 'vx', 'vy', 'hp', 'alive',
+    'dir', 'flip', 'solid', 'shieldDown'];
   socket.on('enemyStateRequest', (payload) => {
     if (!players[socket.id]) return;
     if (!checkRate(socket, 'enemyStateRequest')) return;
@@ -633,6 +689,15 @@ io.on('connection', (socket) => {
       for (const field of ENEMY_STATE_FIELDS) {
         if (field in entry) validated[field] = entry[field];
       }
+      // Optional facing/combat-state fields: strip malformed values
+      // instead of dropping the whole entry — the core state is
+      // still good, and receiving clients ignore absent fields.
+      if (validated.dir !== -1 && validated.dir !== 1) delete validated.dir;
+      for (const field of ['flip', 'solid', 'shieldDown']) {
+        if (field in validated && typeof validated[field] !== 'boolean') {
+          delete validated[field];
+        }
+      }
       enemies.push(validated);
     }
     socket.to(levelRoom(payload.sceneKey)).emit('enemyStateUpdate', {
@@ -670,6 +735,8 @@ io.on('connection', (socket) => {
       kx: payload.kx,
       ky: payload.ky,
       stun: payload.stun,
+      // Ranged-hit marker for the Needler's projectile-only gate.
+      proj: payload.proj === true,
     });
   });
 
@@ -775,19 +842,28 @@ io.on('connection', (socket) => {
   });
 
   socket.on('signal', (payload) => {
+    if (!checkRate(socket, 'signal')) return;
     if (!payload || typeof payload !== 'object') return;
     const { to, data } = payload;
-    if (typeof to !== 'string' || !to) return;
+    // `to` is a socket id; data is opaque WebRTC signaling (SDP can
+    // be large), bounded only by socket.io's buffer cap.
+    if (typeof to !== 'string' || !to || to.length > 64) return;
     io.to(to).emit('signal', { from: socket.id, data });
   });
 
   socket.on('join-voice', () => {
+    if (!checkRate(socket, 'join-voice')) return;
     socket.broadcast.emit('user-joined', socket.id);
     console.log('voice join');
   });
 
   socket.on('pvpDamageRequest', (data) => {
+    if (!checkRate(socket, 'pvpDamageRequest')) return;
     if (!data || typeof data !== 'object') return;
+    if (typeof data.id !== 'string' || data.id.length > 64) return;
+    if (!Number.isFinite(data.x) || !Number.isFinite(data.y)
+      || !Number.isFinite(data.damage)
+      || !Number.isFinite(data.stunDuration)) return;
     if (players[socket.id]) {
       //socket.broadcast.emit('pvpDamageUpdate', { id: socket.id, data });
       // send damage to id
@@ -799,7 +875,10 @@ io.on('connection', (socket) => {
   });
 
   socket.on('pvpKillRequest', (data) => {
+    if (!checkRate(socket, 'pvpKillRequest')) return;
     if (!data || typeof data !== 'object') return;
+    if (typeof data.killer !== 'string' || data.killer.length > 64) return;
+    if (!Number.isFinite(data.money)) return;
     if (players[socket.id]) {
       const targetSocket = io.sockets.sockets.get(data.killer);
       if (targetSocket) {
@@ -809,12 +888,19 @@ io.on('connection', (socket) => {
   });
 
   socket.on('spawnCardRequest', (cardData) => {
+    if (!checkRate(socket, 'spawnCardRequest')) return;
+    if (!cardData || typeof cardData !== 'object') return;
     if (players[socket.id]) {
       socket.broadcast.emit('spawnCardUpdate', { id: socket.id, cardData });
     }
   });
 
   socket.on('globalChatMessageRequest', (data) => {
+    if (!checkRate(socket, 'globalChatMessageRequest')) return;
+    if (!data || typeof data !== 'object') return;
+    // Caps match the client inputs (name 64, chat 200).
+    if (typeof data.player !== 'string' || data.player.length > 64) return;
+    if (typeof data.message !== 'string' || data.message.length > 200) return;
     if (players[socket.id]) {
       socket.broadcast.emit('globalChatMessageUpdate', { id: socket.id, data });
     }

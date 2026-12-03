@@ -89,6 +89,21 @@ export default class Boss3 extends BaseEnemy {
         return frac > 0.5 ? 1 : 2;
     }
 
+    // Pure arena Y-band rule, factored out for the harness: a player
+    // counts as "in the arena" only within this band around the arena
+    // floor. The tower climb passes through the arena's X span far
+    // below it (Leg 1 sits inside [arenaLeft, arenaRight] ~2200px
+    // under the floor), so the X-only intro/attack gates sealed the
+    // arena door from outside and soft-locked the run, and the boss
+    // could shoot into the Wisp Gallery (Gemini audit, 2026-12-03).
+    // The band top (groundTop - 680) sits just under the arena
+    // ceiling; the bottom (groundTop + 16) is the floor itself, so
+    // standing on the antechamber floor (2 tiles below the arena
+    // floor) does not count — only actually entering the room does.
+    static inArenaYBand(py, groundTop) {
+        return !!groundTop && py >= groundTop - 680 && py <= groundTop + 16;
+    }
+
     preUpdate(time, delta) {
         super.preUpdate(time, delta);
         if (this.dead) return;
@@ -108,7 +123,8 @@ export default class Boss3 extends BaseEnemy {
             this.tryBossIntro('THE SENTINEL', 'WARDEN OF WORLD 3',
                 this.player && this.arenaLeft && this.arenaRight
                     && this.player.x > this.arenaLeft + 96
-                    && this.player.x < this.arenaRight,
+                    && this.player.x < this.arenaRight
+                    && Boss3.inArenaYBand(this.player.y, this.groundTop),
                 this.introLockRects());
             return;
         }
@@ -127,19 +143,35 @@ export default class Boss3 extends BaseEnemy {
         }
         this.facePlayer();
         this.clampToArena();    // bounce/turn at the arena walls
-        this.patrol(time);      // inherited ground patrol (uses phase speed)
-        this.tickAttacks();
+        // Dormant until the intro fires: no patrol, no attacks while
+        // the player is still climbing the tower below (the X-only
+        // gates used to start the fight from Leg 1 — see inArenaYBand).
+        if (this.introShown) {
+            this.patrol(time);  // inherited ground patrol (uses phase speed)
+            this.tickAttacks();
+        } else {
+            this.setVelocityX(0);
+        }
         this.updateBossBarVisibility();
         // Intro: once the player steps into the arena (a step past the
         // doorway, so the lock barriers appear behind them, never on top
         // of them). The lock seals the ground doorway AND the dais
         // approach — the fight is a commitment until the Sentinel dies,
         // not a room the player can stroll out of (or run past).
+        const wasIntro = this.introShown;
         this.tryBossIntro('THE SENTINEL', 'WARDEN OF WORLD 3',
             this.player && this.arenaLeft && this.arenaRight
                 && this.player.x > this.arenaLeft + 96
-                && this.player.x < this.arenaRight,
+                && this.player.x < this.arenaRight
+                && Boss3.inArenaYBand(this.player.y, this.groundTop),
             this.introLockRects());
+        if (!wasIntro && this.introShown) {
+            // A beat after the name card before the first volley:
+            // nextFireball was armed at activate(), which may be
+            // minutes before the player finishes the climb.
+            this.nextFireball = Math.max(this.nextFireball,
+                this.scene.time.now + 1800);
+        }
     }
 
     // The arena lock, derived from the computed arena bounds: the entry
@@ -299,7 +331,10 @@ export default class Boss3 extends BaseEnemy {
         // The fight starts when ANY player steps into the arena — the
         // gate only decides whether the room is occupied (see Boss2's
         // tickAttacks for why the intro gate must not decide this).
-        if (!this.anyPlayerIn(this.arenaLeft, this.arenaRight)) return;
+        // The Y band keeps the tower climb below (inside the arena's
+        // X span) from counting as occupancy.
+        if (!this.anyPlayerIn(this.arenaLeft, this.arenaRight,
+            this.groundTop - 680, this.groundTop + 16)) return;
         // Use scene.time.now (not the preUpdate `time` param, which is
         // game.loop.time) so the clock matches activate() and doesn't cause
         // instant frame-1 fireballs or unpause bursts.

@@ -244,11 +244,17 @@ export default class Home extends BaseGame {
     }
 
     updateScoreBoard(data) {
-        if (!this.scoreBoard) this.scoreBoard = {};
+        // Prototype-free map + unknown levels ignored: a stored
+        // __proto__ board used to make this throw on every score
+        // update (scoreBoard['__proto__'] resolved to the prototype,
+        // which has no destroy()). The server drops such keys now;
+        // this is the client-side belt to those braces.
+        if (!this.scoreBoard) this.scoreBoard = Object.create(null);
 
         data.forEach(obj => {
             let x = 0;
             let y = 0;
+            let known = true;
 
             switch (obj.level) {
                 case 'Home':
@@ -303,7 +309,10 @@ export default class Home extends BaseGame {
                     x = this.portalData['portalYaya1'].x;
                     y = this.portalData['portalYaya1'].y;
                     break;
+                default:
+                    known = false;
             }
+            if (!known) return;
 
             // recreate scoreboard
             if (this.scoreBoard[obj.level]) {

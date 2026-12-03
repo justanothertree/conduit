@@ -25,6 +25,7 @@
 
 #world3-pick .wp-panel {
     position: relative;
+    box-sizing: border-box;
     pointer-events: auto;
     width: min(420px, 92vw);
     max-height: 88vh;

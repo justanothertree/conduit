@@ -117,17 +117,20 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
 
     // allowLifesteal=false for hits that must never heal: chain-shurikan
     // jumps and aura ticks (WeaponAuraZap / aura-spawned dark orbs). Only
-    // direct weapon hits feed Lifesteal.
-    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true) {
+    // direct weapon hits feed Lifesteal. projectile=true marks ranged
+    // hits (thrown/projectile weapons + aura zap) — the Needler only
+    // takes damage from those (see enemyNeedler).
+    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false) {
         if (this.dead || !this.canDamage) return false;
         // Remote puppet (Part 2): never apply damage locally — route
         // the hit to the host and flash for responsiveness. The HP
         // change rides the host's next state broadcast. Returns true
         // so the weapon still plays its hit sound and chains like a
-        // real hit. (Charger checks its frontal shield before reaching
-        // here, so a blocked hit never even routes.)
+        // real hit. (Shield/intangible gates — Charger, Aegis, Wisp —
+        // are judged by the host's copy, not the puppet's stale local
+        // state, so those overrides route here instead of gating.)
         if (this.isRemote) {
-            this.routeHitToHost(x, y, damage, stunDuration);
+            this.routeHitToHost(x, y, damage, stunDuration, projectile);
             // Lifesteal is local to the hitter: the routed hit heals
             // the host's enemy, but the HP comes back here, on the
             // client that landed it — otherwise a non-host with
@@ -237,7 +240,7 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     // per hit (melee rays guard with hitTargets, projectiles with
     // canHit, aura zaps fire on a timer), so a routed hit is one
     // small volatile packet.
-    routeHitToHost(x, y, damage, stunDuration) {
+    routeHitToHost(x, y, damage, stunDuration, projectile = false) {
         if (!this.createdHealthBar) this.createHealthBar();
         this.setTint(0xff0000);
         this.scene?.time?.delayedCall(100, () => {
@@ -250,6 +253,9 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
             kx: Number.isFinite(x) ? x : 0,
             ky: Number.isFinite(y) ? y : 0,
             stun: Number.isFinite(stunDuration) ? stunDuration : 300,
+            // Ranged-hit marker: the host's Needler only takes
+            // projectile damage, so the flag rides the routed hit.
+            proj: projectile === true,
         });
     }
 
@@ -751,12 +757,18 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     }
 
     // True when any live player in this scene (local or same-scene
-    // ghost) is horizontally inside [x0, x1]. Host-side AI uses it
-    // for arena gates so a fight starts for whoever walks in, not
-    // just the host's player (see Boss2.tickAttacks).
-    anyPlayerIn(x0, x1) {
+    // ghost) is horizontally inside [x0, x1] and vertically inside
+    // [y0, y1] (unbounded by default). Host-side AI uses it for arena
+    // gates so a fight starts for whoever walks in, not just the
+    // host's player (see Boss2.tickAttacks). Boss3 passes a Y band:
+    // its arena tops a tower whose climb passes through the arena's
+    // X span far below it, so X alone would start the fight (and seal
+    // the door) from outside the room.
+    anyPlayerIn(x0, x1, y0 = -Infinity, y1 = Infinity) {
         let found = false;
-        this.forEachLivePlayer((p) => { if (p.x > x0 && p.x < x1) found = true; });
+        this.forEachLivePlayer((p) => {
+            if (p.x > x0 && p.x < x1 && p.y >= y0 && p.y <= y1) found = true;
+        });
         return found;
     }
 
@@ -947,9 +959,16 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         const sm = this.scene.spawnManager;
         if (!sm) return;
         const mkShardObj = (id) => ({ properties: [{ name: 'id', type: 'string', value: id }] });
-        const p1 = this.nudgeDropPoint(this.x - 90, this.y - 60);
-        const p2 = this.nudgeDropPoint(this.x + 90, this.y - 60);
-        const p3 = this.nudgeDropPoint(this.x, this.y - 100);
+        // Clamp drops inside the arena: a boss dying against its west
+        // wall dropped w3boss-1 at x-90, outside the wall in open air
+        // where nudgeDropPoint (which only escapes solid tiles) left
+        // it unreachable.
+        const clampX = (x) => (this.arenaLeft && this.arenaRight)
+            ? Math.max(this.arenaLeft + 48, Math.min(this.arenaRight - 48, x))
+            : x;
+        const p1 = this.nudgeDropPoint(clampX(this.x - 90), this.y - 60);
+        const p2 = this.nudgeDropPoint(clampX(this.x + 90), this.y - 60);
+        const p3 = this.nudgeDropPoint(clampX(this.x), this.y - 100);
         sm.spawnShard(p1.x, p1.y, mkShardObj(shardId1));
         sm.spawnShard(p2.x, p2.y, mkShardObj(shardId2));
         sm.spawnCard(p3.x, p3.y, {

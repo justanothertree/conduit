@@ -1,7 +1,6 @@
 import io from 'https://cdn.socket.io/4.7.2/socket.io.esm.min.js';
 import GhostPlayer from './GhostPlayer.js';
 import GameManager from './GameManager.js';
-import PlayerUI from '../scenes/playerUI.js';
 import VoiceChatManager from './VoiceChatManager.js';
 import Bullet from './bullet.js';
 
@@ -625,7 +624,7 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     const next = new Map(last);
     const entries = [];
     const isBoss = (e) => e.netType === 'boss' || e.netType === 'boss2'
-      || e.netType === 'miniboss';
+      || e.netType === 'boss3' || e.netType === 'miniboss';
     // Three passes, in priority order: deaths first (a death must
     // never be dropped by the cap), then bosses (their HP drives
     // phases and the boss bar), then everything else.
@@ -758,7 +757,7 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
             enemy.maxHealth ?? 20, sm.spawnDuck.bind(sm));
         }
       } else if (enemy.netType === 'boss' || enemy.netType === 'boss2'
-        || enemy.netType === 'miniboss') {
+        || enemy.netType === 'boss3' || enemy.netType === 'miniboss') {
         rearmBosses = true;
       }
     }
@@ -788,20 +787,39 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       };
     }
     const v = enemy.body?.velocity;
-    return {
+    const entry = {
       netId: enemy.netId, type: enemy.netType,
       x: Math.round(enemy.x), y: Math.round(enemy.y),
       vx: Math.round(v?.x ?? 0), vy: Math.round(v?.y ?? 0),
       hp: enemy.health, alive: true,
+      // Facing: dir drives the shield gates (Aegis/Charger frontal
+      // checks read direction), flip is the sprite facing itself —
+      // the two differ for the turret family (flipX = target left,
+      // direction never moves), so both ride the wire. Without them
+      // every puppet faced its spawn direction forever.
+      dir: enemy.direction === -1 ? -1 : 1,
+      flip: enemy.flipX === true,
     };
+    // Combat-state booleans, only on the enemies that have them:
+    // the Wisp's solid window (alpha + hittability) and the
+    // Charger's shieldDown. A puppet that never learns these reads
+    // as permanently intangible / permanently shielded.
+    if (typeof enemy.solid === 'boolean') entry.solid = enemy.solid;
+    if (typeof enemy.shieldDown === 'boolean') entry.shieldDown = enemy.shieldDown;
+    return entry;
   }
 
   // Delta test: 1px of drift and 5px/s of velocity are noise at
-  // 12Hz; HP, liveness and type changes always send.
+  // 12Hz; HP, liveness, type, facing and combat-state changes
+  // always send — a stationary Wisp flipping solid moves nothing,
+  // so without the state fields its 1.2s window would wait for the
+  // ~1s full snapshot and mostly expire unseen.
   _enemyChanged(entry, prev) {
     if (!prev) return true;
     return entry.alive !== prev.alive || entry.hp !== prev.hp
       || entry.type !== prev.type
+      || entry.dir !== prev.dir || entry.flip !== prev.flip
+      || entry.solid !== prev.solid || entry.shieldDown !== prev.shieldDown
       || Math.abs(entry.x - prev.x) > 1 || Math.abs(entry.y - prev.y) > 1
       || Math.abs(entry.vx - prev.vx) > 5 || Math.abs(entry.vy - prev.vy) > 5;
   }
@@ -927,6 +945,23 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       enemy._netLastSeen = now;
       if (!enemy.isRemote) enemy.setRemote(true);
       enemy.setLerpPosition(e.x, e.y);
+      // Facing + combat state (see _enemyEntry). All optional on
+      // the wire: an older server strips them, and the puppet then
+      // keeps its local values — hits still route and the host
+      // decides (the Wisp/Aegis/Charger TakeDamage overrides), so
+      // only the readability is lost until the server redeploys.
+      // Malformed values are ignored, never trusted.
+      if (e.dir === -1 || e.dir === 1) enemy.direction = e.dir;
+      if (typeof e.flip === 'boolean') enemy.flipX = e.flip;
+      if (typeof e.solid === 'boolean' && typeof enemy.solid === 'boolean') {
+        enemy.solid = e.solid;
+        enemy.canDamage = e.solid;
+        enemy.setAlpha(e.solid ? 1 : 0.5);
+      }
+      if (typeof e.shieldDown === 'boolean'
+        && typeof enemy.shieldDown === 'boolean') {
+        enemy.shieldDown = e.shieldDown;
+      }
       if (!enemy.createdHealthBar) enemy.createHealthBar();
       if (e.hp <= 0 || !e.alive) {
         if (!enemy.dead) {
@@ -975,7 +1010,9 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     // allowLifesteal=false: the heal belongs to the hitter only — the
     // non-host heals locally on the routed-hit branch of TakeDamage,
     // so the host must not heal from applying someone else's hit.
-    enemy.TakeDamage(data.kx, data.ky, data.damage, data.stun ?? 300, false);
+    // proj rides along for the Needler's projectile-only gate.
+    enemy.TakeDamage(data.kx, data.ky, data.damage, data.stun ?? 300, false,
+      data.proj === true);
   }
 
   // Host-fired enemy shot (Part 2). Non-hosts spawn a REAL Bullet in

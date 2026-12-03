@@ -5,6 +5,7 @@
 // original interface so nothing else changes.
 
 import { getChatting } from "../../domStuff/Chat.js";
+import { isDomPanelOpen } from "../../domStuff/domPanels.js";
 
 export function playerWalkLerp(player, delta, a, modify) {
     if (!modify) modify = player.body.blocked.down ? .5 : .1;
@@ -77,7 +78,7 @@ export function playerGetInput(player) {
     // game input while open — keyboard and touch alike. The touch
     // overlay is also hidden via updateOverlayBlock; this covers the
     // keyboard side.
-    if (document.getElementById('inventory-panel') || document.getElementById('shard-shop') || document.getElementById('world3-pick')) {
+    if (isDomPanelOpen()) {
         return { left: false, right: false, jump: false, jumpPressed: false, up: false, dash: false, crouch: false, heal: false, slam: false };
     }
     return {

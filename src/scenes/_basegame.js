@@ -7,8 +7,9 @@ import WeaponGroup from '../weapons/WeaponGroup.js';
 import SoundUtil from '../things/soundUtils.js';
 import ScoreBoard from '../things/scoreBoard.js';
 import { setupIconGrid, setupReleaseButton, setupSortButton } from '../domStuff/IconGrid.js';
-import setupChat, { chatNetwork, setScene } from '../domStuff/Chat.js';
+import { chatNetwork, setScene } from '../domStuff/Chat.js';
 import { addSettingsButton } from '../domStuff/KeyBinds.js';
+import { isDomPanelOpen } from '../domStuff/domPanels.js';
 import { changeCollision } from '../myFunctions.js';
 
 export default class BaseGame extends Phaser.Scene {
@@ -253,6 +254,10 @@ export default class BaseGame extends Phaser.Scene {
       // one re-opens/re-renders the DOM panel, making it unusable.
       // Undefined-safe: some menu paths emit without an event object.
       if (e?.repeat) return;
+      // Don't stack the inventory on top of the shard shop / pick
+      // panel (the inventory itself is excepted — C re-open is a
+      // re-render).
+      if (isDomPanelOpen('inventory-panel')) return;
       openInv?.();
     });
     this.input.keyboard.on('keyup-C', () => {
@@ -632,7 +637,8 @@ export default class BaseGame extends Phaser.Scene {
     const found = this.levelShardsFound?.() ?? 0;
     if (found >= this.shardTotal && !GameManager.flags[this.shardCompleteFlag]) {
         GameManager.flags[this.shardCompleteFlag] = true;
-        GameManager.power.money += 500;
+        // Through updateMoney (not a raw +=) so the gold UI updates.
+        this.player.updateMoney(500);
         GameManager.save();
         this.playerUI?.showShardBanner?.();
         const cam = this.cameras.main;

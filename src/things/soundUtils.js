@@ -1,5 +1,3 @@
-import GameManager from "./GameManager.js";
-
 const lastPlayTimes = {};
 const MIN_INTERVAL = 33; // ms per sound ID
 let sfxPool = {};

@@ -101,7 +101,9 @@ export default class AuraZap extends WeaponBase {
     // never trigger Lifesteal (see BaseEnemy.TakeDamage). The zap still
     // damages through the shared enemyHit path, just without the heal.
     enemyHit(target, stunDuration = 300, hit) {
-        super.enemyHit(target, stunDuration, hit, false);
+        // Ranged hit (projectile=true): the zap is one of the
+        // Needler's counters.
+        super.enemyHit(target, stunDuration, hit, false, true);
     }
 
     fire() {

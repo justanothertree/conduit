@@ -60,6 +60,10 @@ const config = {
 
 let game = new Phaser.Game(config);
 
+// Smoke-test hook (tools/smoke-test.mjs): lets the headless test see
+// which scene is active and drive the player/boss. Inert otherwise.
+window.__conduitGame = game;
+
 const resizeGame = () => {
   const width = window.innerWidth;
   const height = window.innerHeight;

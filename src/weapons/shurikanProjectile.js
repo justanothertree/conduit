@@ -53,7 +53,7 @@ export default class ShurikanProjectile extends WeaponProjectile {
 
         // Chain jumps never trigger Lifesteal (see BaseEnemy.TakeDamage):
         // only the direct throw heals, and the 250ms throttle caps it.
-        if (enemy.TakeDamage(vx, vy, this.damage(), stunDuration, !this.isChain)) {
+        if (enemy.TakeDamage(vx, vy, this.damage(), stunDuration, !this.isChain, true)) {
             playHitSound(this.scene, this.hitSoundId);
         }
 

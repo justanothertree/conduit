@@ -101,9 +101,28 @@ export default class Wisp extends BaseEnemy {
     // Double damage while solid; nothing while intangible (canDamage is
     // false there too, so the base TakeDamage would reject it anyway —
     // this check is the belt to those braces).
-    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true) {
+    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false) {
+        // Puppet: the local solid/canDamage may be stale (the state
+        // sync needs the updated server) — route the hit undoubled
+        // and let the host's Wisp decide solid + double damage.
+        // Gating here on the puppet's solid made Wisps unhittable
+        // for every non-host: activate() starts intangible and the
+        // puppet branch of preUpdate never cycles it.
+        if (this.isRemote) {
+            if (this.dead) return false;
+            this.routeHitToHost(x, y, damage, stunDuration, projectile);
+            return true;
+        }
         if (!this.solid) return false;
-        return super.TakeDamage(x, y, damage * 2, stunDuration, allowLifesteal);
+        return super.TakeDamage(x, y, damage * 2, stunDuration, allowLifesteal, projectile);
+    }
+
+    // Contact damage only while solid: intangible it drifts through
+    // the player as a ghost — standing inside it used to tick 10 HP
+    // hits from an enemy that couldn't be hit back. Puppet solid
+    // syncs from the host, so contact matches the host's state.
+    playerCollide(player) {
+        if (this.solid) super.playerCollide(player);
     }
 
     restoreTint() {

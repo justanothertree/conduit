@@ -125,14 +125,19 @@ export default class Charger extends BaseEnemy {
     // (Math.sign(x) === -this.direction). Shield up + frontal = absorbed;
     // from behind, or shield down (mid-charge / recovering), = full damage.
     // allowLifesteal passes straight through to BaseEnemy.TakeDamage.
-    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true) {
+    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false) {
+        // Puppet: route and let the host's Charger judge the shield
+        // — the puppet's direction/shieldDown can lag the host's
+        // charge, and gating here ate frontal hits the host would
+        // have taken with its shield down.
+        if (this.isRemote) return super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile);
         if (this.dead || !this.canDamage) return false;
         const frontal = x !== 0 && Math.sign(x) === -this.direction;
         if (frontal && !this.shieldDown) {
             this.flashShield();
             return true; // registered as a hit, deals nothing
         }
-        return super.TakeDamage(x, y, damage, stunDuration, allowLifesteal);
+        return super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile);
     }
 
     flashShield() {

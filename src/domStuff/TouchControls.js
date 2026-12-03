@@ -11,6 +11,7 @@
 import './touchControls.css';
 import { computeJoystickInput } from './touchAim.js';
 import { getChatting } from './Chat.js';
+import { isDomPanelOpen } from './domPanels.js';
 
 const SETTINGS_KEY = 'conduitTouchSettings';
 const DEFAULTS = { size: 1, opacity: 0.75, leftHanded: false };
@@ -102,6 +103,14 @@ export function setupTouchControls() {
     root.id = 'touch-controls';
     document.body.appendChild(root);
 
+    // Every hold button's held-touch set, so releaseAllInputs() can
+    // forget touches whose touchend will never arrive (blur / tab
+    // hide / overlay block mid-hold). Without this the stale touch
+    // id stays in the set, and the NEXT press of that button never
+    // releases: lifting the new finger leaves the set non-empty, so
+    // the flag (Jump/Dash/ATK/Heal) sticks on.
+    const heldTouchSets = [];
+
     const applySettings = () => {
         root.style.setProperty('--tc-scale', settings.size);
         root.style.setProperty('--tc-opacity', settings.opacity);
@@ -184,6 +193,7 @@ export function setupTouchControls() {
         btn.setAttribute('aria-label', label);
         btn.innerHTML = `<span>${label}</span>`;
         const touches = new Set();
+        heldTouchSets.push(touches);
         btn.addEventListener('touchstart', (e) => {
             e.stopPropagation();
             e.preventDefault();
@@ -265,6 +275,7 @@ export function setupTouchControls() {
         btn.textContent = label;
         if (hold) {
             const touches = new Set();
+            heldTouchSets.push(touches);
             btn.addEventListener('touchstart', (e) => {
                 e.stopPropagation(); e.preventDefault();
                 for (const t of e.changedTouches) touches.add(t.identifier);
@@ -394,8 +405,6 @@ export function setupTouchControls() {
         const em = gameScene()?.scene.get('EscMenu');
         return !!(em && (em.visible || em.scene.isVisible()));
     };
-    // Inventory is a DOM panel now — check the DOM, not the Phaser scene.
-    const inventoryOpen = () => !!document.getElementById('inventory-panel');
     const chatOpen = () => {
         try { return getChatting(); } catch { return false; }
     };
@@ -410,13 +419,19 @@ export function setupTouchControls() {
         }
         releaseAttack();
         releaseAttack2();
-        root.querySelectorAll('.tc-btn.pressed').forEach((b) => b.classList.remove('pressed'));
+        // Forget held touches too (see heldTouchSets above): their
+        // touchend may never fire, and a stale id would keep the
+        // next press of that button stuck on after lift-off.
+        for (const touches of heldTouchSets) touches.clear();
+        root.querySelectorAll('.tc-btn.pressed, .tc-menu-btn.pressed')
+            .forEach((b) => b.classList.remove('pressed'));
     };
 
     let overlayBlocked = false;
     const updateOverlayBlock = () => {
-        const blocked = escMenuOpen() || inventoryOpen() || chatOpen() ||
-            !!document.getElementById('shard-shop');
+        // DOM panels (inventory / shard shop / World 3 pick) block the
+        // overlay — check the DOM, not the Phaser scenes (domPanels.js).
+        const blocked = escMenuOpen() || chatOpen() || isDomPanelOpen();
         if (blocked === overlayBlocked) return;
         overlayBlocked = blocked;
         root.classList.toggle('menu-open', blocked);

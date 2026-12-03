@@ -241,13 +241,15 @@ export default class WeaponBase {
 
     // allowLifesteal=false for hits that must never heal (aura ticks —
     // see WeaponAuraZap's override). Direct weapon hits pass the default.
-    enemyHit(target, stunDuration = 300, hit, allowLifesteal = true) {
+    // projectile=true marks ranged hits (aura zap) for the Needler's
+    // projectile-only gate; melee weapons leave it false.
+    enemyHit(target, stunDuration = 300, hit, allowLifesteal = true, projectile = false) {
         if (!this.canHit(target)) return;
 
         // Compute the knockback once: the old code called getKnockBack twice
         // for the same hit.
         const knockback = this.getKnockBack(target);
-        if (target.TakeDamage(knockback.x, knockback.y, this.damage(), stunDuration, allowLifesteal)) {
+        if (target.TakeDamage(knockback.x, knockback.y, this.damage(), stunDuration, allowLifesteal, projectile)) {
             playHitSound(this.scene, this.hitSoundId);
         }
     }

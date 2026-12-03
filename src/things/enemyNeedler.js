@@ -2,14 +2,14 @@ import BaseEnemy from "./_baseEnemy.js";
 
 // WORLD 3 — the Needler: a stationary sniper that forces RANGED builds.
 //
-// It never moves — it sits on high ledges the player can never stand on
-// (the map's needle spawns are placed on ledges with no floor below
-// them, so melee can never reach) and fires fast aimed needles at
-// 900px range, with the shared 400ms telegraph flash. The counter is
-// ranged damage: shuriken, aura, or a thrown weapon. Unlike the
-// Harrier — which dives into melee range and can be punished on the
-// ground — the Needler never comes down, so there is no melee answer
-// at all.
+// It never moves — it sits on high ledges and fires fast aimed
+// needles at 900px range, with the shared 400ms telegraph flash.
+// The counter is ranged damage: shuriken, aura, or a thrown weapon.
+// The ledges turned out reachable (wall-run, plain jump), so the
+// ranged counter is enforced in TakeDamage instead: melee hits
+// whiff wherever the player stands. Unlike the Harrier — which
+// dives into melee range and can be punished on the ground — the
+// Needler never comes down, so there is no melee answer at all.
 //
 // The shot is the shared tryRangedShot/telegraphShot pair (same field
 // names as the turret: nextShot/fireRange/fireRate/windUp) and the
@@ -70,6 +70,16 @@ export default class Needler extends BaseEnemy {
     // turret-family shot (see BaseEnemy.fireAimedShot).
     shoot() {
         this.fireAimedShot(700);
+    }
+
+    // Projectile-only damage: the perches turned out reachable
+    // (wall-run to needler 1, plain jump to needler 3), so placement
+    // alone can't enforce the ranged counter — melee hits whiff
+    // wherever the player stands. Puppets route to the host with
+    // the projectile flag; the host's copy judges.
+    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false) {
+        if (!this.isRemote && !projectile) return false;
+        return super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile);
     }
 
     restoreTint() {

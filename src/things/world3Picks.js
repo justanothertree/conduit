@@ -77,6 +77,15 @@ export function world3PickDamageTakenMult(level = getWorld3PickLevel('guard')) {
     return Math.max(0.1, 1 - 0.1 * level);
 }
 
+// Is any pick still below its cap? When all three are maxed (shop
+// purchases can max them before every checkpoint claim is taken), a
+// checkpoint claim can never succeed — claimWorld3Pick rejects capped
+// picks — so offering the panel would show three disabled options the
+// player has to dismiss at every unclaimed checkpoint, every run.
+export function hasAvailableWorld3Pick() {
+    return PICK_KEYS.some((key) => getWorld3PickLevel(key) < 3);
+}
+
 // Checkpoint claims: has this checkpoint's free pick been taken?
 export function hasUnclaimedWorld3Pick(index) {
     const claims = GameManager.upgrades?.world3PickClaims ?? {};
@@ -126,7 +135,19 @@ export function buyWorld3Pick(key, player) {
 // pickOffered guard (checkpoint.js) won't re-offer it in the same
 // scene instance, but a scene restart (death/respawn, re-entry)
 // offers it again, and the shard shop sells the same levels anyway.
-export function openWorld3PickPanel({ checkpointIndex, title = '◆ CHECKPOINT BOON', subtitle = 'Choose one — it carries over between runs.' } = {}) {
+// The player currently protected by the open pick panel (see
+// openWorld3PickPanel). Module-level so every close path clears the
+// same flag it set.
+let pickPanelPlayer = null;
+
+export function openWorld3PickPanel({ checkpointIndex, scene, title = '◆ CHECKPOINT BOON', subtitle = 'Choose one — it carries over between runs.' } = {}) {
+    // Invulnerable while choosing: the world doesn't pause for the
+    // DOM panel, so a checkpoint pick next to live enemies was a
+    // free hit. The flag is read at the damage gate
+    // (playerHealth.playerTakeDamage); closeWorld3PickPanel clears
+    // it on every exit path (pick, ×, backdrop, Esc, scene shutdown).
+    pickPanelPlayer = scene?.player ?? pickPanelPlayer;
+    if (pickPanelPlayer) pickPanelPlayer._pickPanelInvuln = true;
     let root = document.getElementById('world3-pick');
     if (root) {
         renderPickPanel(root, checkpointIndex);
@@ -148,6 +169,12 @@ export function openWorld3PickPanel({ checkpointIndex, title = '◆ CHECKPOINT B
     root.querySelector('.wp-backdrop').onclick = closeWorld3PickPanel;
     // Esc closes the panel, like the inventory panel and the shard shop.
     document.addEventListener('keydown', escClosePickPanel);
+    // The panel is DOM, so it outlives the scene unless closed here:
+    // dying with it open (the world doesn't pause) then respawning
+    // would strand it over the restarted scene / Home, still
+    // claimable there. The claim stays unclaimed and re-offers on
+    // re-entry, same as closing without picking.
+    scene?.events?.once('shutdown', closeWorld3PickPanel);
     renderPickPanel(root, checkpointIndex);
 }
 
@@ -178,10 +205,21 @@ function renderPickPanel(root, checkpointIndex) {
 }
 
 function escClosePickPanel(e) {
-    if (e.key === 'Escape') closeWorld3PickPanel();
+    if (e.key === 'Escape') {
+        // Stop the key here so it doesn't bubble up to Phaser's
+        // keydown-ESC listener in EscMenu and toggle Settings too
+        // (same as the shard shop's Esc handler).
+        e.stopPropagation();
+        e.preventDefault();
+        closeWorld3PickPanel();
+    }
 }
 
 export function closeWorld3PickPanel() {
     document.getElementById('world3-pick')?.remove();
     document.removeEventListener('keydown', escClosePickPanel);
+    if (pickPanelPlayer) {
+        pickPanelPlayer._pickPanelInvuln = false;
+        pickPanelPlayer = null;
+    }
 }

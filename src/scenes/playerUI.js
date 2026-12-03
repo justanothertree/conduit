@@ -179,6 +179,13 @@ export default class PlayerUI extends Phaser.Scene {
         return Math.min(600, w < 520 ? w - 84 : w - 40);
     }
 
+    // Portrait: the FPS/Loc debug text owns the top-left two lines
+    // (y 0-56), so the bar drops below it instead of rendering over
+    // it. Desktop keeps the original y.
+    bossBarY() {
+        return this.scale.width < 520 ? 88 : 28;
+    }
+
     showBossBar(boss, label = 'BOSS') {
         // Two bosses can be live at once (the Bombardier sits ~544px
         // from the Iron Warden, both inside the 900px bar range): only
@@ -197,12 +204,13 @@ export default class PlayerUI extends Phaser.Scene {
         this._boss = boss;
         const w = this.bossBarW();
         const cx = this.bossBarCx();
-        this.bossBarBg = this.add.rectangle(cx, 28, w, 22, 0x000000, 0.7)
+        const barY = this.bossBarY();
+        this.bossBarBg = this.add.rectangle(cx, barY, w, 22, 0x000000, 0.7)
             .setScrollFactor(0).setDepth(1000);
-        this.bossBar = this.add.rectangle(cx - (w - 4) / 2, 28, w - 4, 16, 0xcc22cc, 1)
+        this.bossBar = this.add.rectangle(cx - (w - 4) / 2, barY, w - 4, 16, 0xcc22cc, 1)
             .setOrigin(0, 0.5).setScrollFactor(0).setDepth(1001);
         this.bossBarWidth = w - 4;
-        this.bossText = this.add.text(cx, 6, label, {
+        this.bossText = this.add.text(cx, barY - 22, label, {
             fontSize: '18px',
             color: '#ff66ff',
             fontStyle: 'bold',

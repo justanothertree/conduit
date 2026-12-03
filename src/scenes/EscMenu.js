@@ -1,4 +1,5 @@
 import { getChatting } from "../domStuff/Chat.js";
+import { isDomPanelOpen } from "../domStuff/domPanels.js";
 import { addSettingsButton } from "../domStuff/KeyBinds.js";
 import { isTouchDevice } from "../domStuff/TouchControls.js";
 import { mapRangeClamped } from "../myFunctions.js";
@@ -184,12 +185,10 @@ export default class EscMenu extends Phaser.Scene {
             // guard must tolerate an undefined e.
             if (e?.repeat) return;
             if(getChatting()) return;
-            // If the inventory DOM panel is open, ESC closes it (handled
-            // by Inventory's own keydown-ESC) — don't toggle settings too.
-            if (document.getElementById('inventory-panel')) return;
-            // Same for the shard shop DOM panel: its own Esc listener
-            // closes it — the menu must not toggle behind it.
-            if (document.getElementById('shard-shop')) return;
+            // If a DOM panel (inventory / shard shop / World 3 pick) is
+            // open, ESC closes it via its own listener — don't toggle
+            // settings behind it too.
+            if (isDomPanelOpen()) return;
             toggleSettings();
         })
         // Close-only variant of toggleSettings: after a level restart

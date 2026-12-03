@@ -1,6 +1,3 @@
-import { changeCollision } from "../myFunctions";
-import { playSound } from "./soundUtils";
-
 export default class Shop extends Phaser.GameObjects.Container {
     constructor(scene, x, y) {
         super(scene, x, y);

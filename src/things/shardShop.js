@@ -336,6 +336,12 @@ export function openShardShop(player) {
     root.querySelector('.ss-backdrop').onclick = closeShardShop;
     // Esc closes the shop, like the inventory panel.
     document.addEventListener('keydown', escCloseShop);
+    // The panel is DOM, so it outlives the scene unless closed here:
+    // a death/portal transition with the shop open would strand it
+    // over the next scene, its buy closures capturing the destroyed
+    // player. (T/R are gated while a panel is open; this is the
+    // backstop for transitions the player doesn't key.)
+    player?.scene?.events?.once('shutdown', closeShardShop);
     render(player);
 }
 

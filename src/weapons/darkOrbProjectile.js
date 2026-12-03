@@ -79,7 +79,7 @@ export default class DarkOrbProjectile extends WeaponProjectile {
         const vx = this.body.velocity.x * .2;
         const vy = this.body.velocity.y * .2;
 
-        if (enemy.TakeDamage(vx, vy, this.damage(), stunDuration, !!this.weapon)) {
+        if (enemy.TakeDamage(vx, vy, this.damage(), stunDuration, !!this.weapon, true)) {
             playHitSound(this.scene, this.hitSoundId);
         }
     }

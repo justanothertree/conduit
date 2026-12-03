@@ -20,6 +20,11 @@ export function playerAdjustHealth(player, amount) {
 export function playerTakeDamage(player, x, y, damage, stunDuration, actor) {
     if (player.scene.physics.isPaused) return false;
     if (player.iFrame) return false;
+    // World 3 pick panel open: the world doesn't pause for the DOM
+    // panel, so choosing a boon next to live enemies was a free hit.
+    // The flag is set/cleared by world3Picks open/close (every exit
+    // path, scene shutdown included).
+    if (player._pickPanelInvuln) return false;
     // Second Wind i-frames run their full 1.5s even when a dash ends
     // mid-window: the dash state's exit clears player.iFrame (see
     // playerStates dash.exit), so the window is enforced here at the
