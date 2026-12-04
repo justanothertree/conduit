@@ -389,7 +389,8 @@ const RATE_LIMITS = {
   playerSyncRequest: 10,
   playerStateRequest: 100,
   playerName: 5,
-  playerLevel: 10,
+  // Gold-pickup bursts emit per coin; 10/s dropped honest updates.
+  playerLevel: 30,
   updateHealth: 30,
   playerchatRequest: 5,
   shurikanthrow: 30,
@@ -583,8 +584,11 @@ io.on('connection', (socket) => {
     // relay an unbounded payload.
     if (shotInfo.extras !== undefined
       && (!Array.isArray(shotInfo.extras) || shotInfo.extras.length > 16)) return;
+    // targets is a COUNT (initialTargets, 1-3), not an array — the
+    // array check here dropped every honest throw.
     if (shotInfo.targets !== undefined
-      && (!Array.isArray(shotInfo.targets) || shotInfo.targets.length > 16)) return;
+      && (!Number.isInteger(shotInfo.targets)
+        || shotInfo.targets < 1 || shotInfo.targets > 3)) return;
     if (players[socket.id]) {
       socket.broadcast.emit('shurikanthrown', { id: socket.id, shotInfo });
     }

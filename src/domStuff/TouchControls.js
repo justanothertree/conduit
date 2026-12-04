@@ -384,6 +384,24 @@ export function setupTouchControls() {
     });
     settingRow('Left-handed', handInput);
 
+    const minimapInput = document.createElement('input');
+    minimapInput.type = 'checkbox';
+    minimapInput.checked = settings.minimap !== false;
+    minimapInput.addEventListener('change', () => {
+        settings.minimap = minimapInput.checked; applySettings();
+    });
+    settingRow('Minimap', minimapInput);
+
+    const minimapSizeInput = document.createElement('input');
+    minimapSizeInput.type = 'range'; minimapSizeInput.min = '0.7';
+    minimapSizeInput.max = '1.6'; minimapSizeInput.step = '0.1';
+    minimapSizeInput.value = settings.minimapSize || 1;
+    minimapSizeInput.addEventListener('input', () => {
+        settings.minimapSize = parseFloat(minimapSizeInput.value);
+        applySettings();
+    });
+    settingRow('Minimap size', minimapSizeInput);
+
     // Tapping outside the menu closes it.
     root.addEventListener('touchstart', (e) => {
         if (menuOpen && !menu.contains(e.target) && e.target !== pauseBtn && !pauseBtn.contains(e.target)) {

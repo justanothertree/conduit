@@ -19,7 +19,21 @@ import World2 from './scenes/World2.js';
 import World3 from './scenes/World3.js';
 import Level7 from './scenes/Level7.js';
 import Level8 from './scenes/Level8.js';
+import EditorLevel, { installBackToEditorButton } from './scenes/EditorLevel.js';
 import setupChat from './domStuff/Chat.js';
+import { initMinimap } from './domStuff/minimap.js';
+
+// Level editor routing: #editor opens the DOM editor instead of
+// booting the game; #editor-play boots the game with the editor's
+// play-test scene registered (the editor's Play button navigates to
+// ?scene=EditorLevel#editor-play). Normal URLs are unchanged —
+// EditorLevel is only in the scene list on the play-test route, so
+// ?scene= validation and the smoke test never see it.
+const isEditor = window.location.hash === '#editor';
+const isEditorPlay = window.location.hash === '#editor-play';
+if (isEditor) {
+  import('./domStuff/editor.js').then((m) => m.initEditor());
+}
 
 const config = {
   type: Phaser.AUTO,
@@ -55,16 +69,18 @@ const config = {
   scene: [Boot, Preloader, Home,
     Level1, Level2, Level3, Level4, Level5, Level6, Level7, Level8,
     LevelYaya1, LevelFlow, World1, World2, World3,
+    ...(isEditorPlay ? [EditorLevel] : []),
     PlayerUI, Inventory, EscMenu],
 };
 
-let game = new Phaser.Game(config);
+let game = isEditor ? null : new Phaser.Game(config);
 
 // Smoke-test hook (tools/smoke-test.mjs): lets the headless test see
 // which scene is active and drive the player/boss. Inert otherwise.
 window.__conduitGame = game;
 
 const resizeGame = () => {
+  if (!game) return;
   const width = window.innerWidth;
   const height = window.innerHeight;
   game.scale.resize(width, height);
@@ -104,4 +120,8 @@ document.addEventListener('wheel', (e) => {
   if (e.ctrlKey && e.target.closest?.('#conduit-game')) e.preventDefault();
 }, { passive: false });
 
-setupChat();
+if (!isEditor) {
+  setupChat();
+  initMinimap();
+  if (isEditorPlay) installBackToEditorButton();
+}

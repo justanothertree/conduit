@@ -1,0 +1,170 @@
+/* Level editor (#editor) — DOM/canvas UI, phone-first.
+   The editor root is a fixed full-viewport overlay: the game page
+   underneath (canvas section, chat, card grid) never shows through,
+   and body scroll is locked while editing (see editor.js). */
+
+#conduit-editor {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: flex;
+  flex-direction: column;
+  background: #101018;
+  color: #eee;
+  font-family: system-ui, sans-serif;
+  /* Safe areas: viewport-fit=cover renders under notch/home bar. */
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  box-sizing: border-box;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+#conduit-editor .ed-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: #1a1a28;
+  flex-wrap: wrap;
+}
+
+#conduit-editor .ed-title {
+  font-weight: 700;
+  font-size: 15px;
+  margin-right: 2px;
+  white-space: nowrap;
+}
+
+#conduit-editor button,
+#conduit-editor select {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 10px;
+  font-size: 14px;
+  color: #eee;
+  background: #2a2a3d;
+  border: 1px solid #44445e;
+  border-radius: 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-sizing: border-box;
+}
+
+#conduit-editor button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+#conduit-editor button.ed-active {
+  background: #14532d;
+  border-color: #66ffee;
+  color: #fff;
+}
+
+#conduit-editor button.ed-play {
+  background: #166534;
+  border-color: #4ade80;
+  font-weight: 700;
+}
+
+#conduit-editor .ed-spacer { flex: 1; }
+
+#conduit-editor .ed-status {
+  font-size: 12px;
+  color: #aaa;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#conduit-editor .ed-canvas-wrap {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  min-height: 0;
+}
+
+#conduit-editor canvas.ed-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  /* The editor owns all gestures on the canvas (paint, pan, pinch) —
+     no browser scroll/zoom fighting it. Page pinch-zoom stays banned;
+     editor zoom is a designed in-editor control. */
+  touch-action: none;
+  background: #23233a;
+}
+
+/* Bottom palette: horizontally scrollable rows so 360px portrait keeps
+   44px targets without wrapping into half the screen. */
+#conduit-editor .ed-palette {
+  background: #1a1a28;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#conduit-editor .ed-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+#conduit-editor .ed-row::-webkit-scrollbar { display: none; }
+
+#conduit-editor .ed-row button { flex: 0 0 auto; }
+
+#conduit-editor .ed-row-label {
+  flex: 0 0 auto;
+  align-self: center;
+  font-size: 12px;
+  color: #999;
+  min-width: 52px;
+}
+
+/* Tile picker: full-overlay sheet with the tilesheet at 1x (960px),
+   scrollable both ways; tap a tile to pick its gid. */
+#conduit-editor .ed-picker {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: rgba(8, 8, 16, 0.94);
+  display: flex;
+  flex-direction: column;
+}
+
+#conduit-editor .ed-picker[hidden] { display: none; }
+
+#conduit-editor .ed-picker-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  font-size: 14px;
+}
+
+#conduit-editor .ed-picker-scroll {
+  flex: 1;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 0 8px 8px;
+}
+
+#conduit-editor .ed-picker canvas {
+  display: block;
+  image-rendering: pixelated;
+  background:
+    repeating-conic-gradient(#2a2a3d 0% 25%, #23233a 0% 50%) 0 0 / 32px 32px;
+  cursor: pointer;
+  touch-action: manipulation;
+}

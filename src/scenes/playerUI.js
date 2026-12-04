@@ -179,11 +179,28 @@ export default class PlayerUI extends Phaser.Scene {
         return Math.min(600, w < 520 ? w - 84 : w - 40);
     }
 
-    // Portrait: the FPS/Loc debug text owns the top-left two lines
-    // (y 0-56), so the bar drops below it instead of rendering over
-    // it. Desktop keeps the original y.
-    bossBarY() {
-        return this.scale.width < 520 ? 88 : 28;
+    // Place the bar relative to the actual HUD text bounds, not a
+    // width breakpoint: wherever the bar's horizontal span overlaps
+    // the FPS/Loc debug text or the Source/title line, it drops
+    // below the lowest overlapping text (label included). Wide
+    // desktop spans clear both and keep the original y. The race
+    // timer (game scene, top-right, 44px) is accounted by its
+    // known box: right-aligned, ~52px tall.
+    bossBarY(cx, w) {
+        let y = 28;
+        const left = cx - w / 2;
+        const right = cx + w / 2;
+        const boxes = [];
+        for (const t of [this.fpsText, this.scoreText]) {
+            if (t?.getBounds) boxes.push(t.getBounds());
+        }
+        boxes.push({ left: this.scale.width - 220, right: this.scale.width, bottom: 52 });
+        for (const b of boxes) {
+            if (b.right > left && b.left < right) {
+                y = Math.max(y, b.bottom + 34);
+            }
+        }
+        return y;
     }
 
     showBossBar(boss, label = 'BOSS') {
@@ -204,7 +221,7 @@ export default class PlayerUI extends Phaser.Scene {
         this._boss = boss;
         const w = this.bossBarW();
         const cx = this.bossBarCx();
-        const barY = this.bossBarY();
+        const barY = this.bossBarY(cx, w);
         this.bossBarBg = this.add.rectangle(cx, barY, w, 22, 0x000000, 0.7)
             .setScrollFactor(0).setDepth(1000);
         this.bossBar = this.add.rectangle(cx - (w - 4) / 2, barY, w - 4, 16, 0xcc22cc, 1)

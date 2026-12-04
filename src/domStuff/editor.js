@@ -1,0 +1,1022 @@
+// Level editor (#editor) — DOM/canvas, phone-first.
+//
+// Edits the same Tiled JSON the game consumes (public/assets/
+// tilemap*.json): tile layers layer1/layer2 (decor), walls (collides),
+// walls2 (lava), and an objects layer of spawn* markers. Paint/erase
+// tiles, place objects from a palette, autosave to localStorage,
+// export/import .json, load a shipped level as a starting point, and
+// play-test via ?scene=EditorLevel#editor-play (see
+// src/scenes/EditorLevel.js). Share/upload is deliberately not in v1.
+//
+// A DOM/canvas editor (not a Phaser scene) because the game doesn't
+// boot at all on #editor — main.js checks the hash first — and canvas
+// 2D with pointer events gives paint/pan/pinch directly with 44px
+// touch targets around it. Editor zoom is a designed in-editor
+// control; page pinch-zoom stays banned as everywhere else.
+//
+// Clearance overlay: the player's physics body is 40.25x87.5px
+// (115x250 at scale 0.35) and the ground jump rises 144.5px. The
+// standing rules: headroom >= body height + 1 tile above every
+// floor/step, corridors >= body width + 1 tile, stair rise <= 2
+// tiles, no route needing flap/wall-run unless optional. The overlay
+// flags per-tile violations of the checkable parts (headroom, step
+// rise, 1-tile shafts) live while editing.
+
+import './editor.css';
+
+const TILE = 32;
+const SHEET_COLS = 30;
+const STONE_GID = 157; // walls brush used by the shipped World maps
+const LAVA_GID = 329;  // walls2 brush used by tilemapFlow
+const AUTOSAVE_KEY = 'conduit-editor-map';
+// Must match PLAYMAP_KEY in src/scenes/EditorLevel.js (duplicated so
+// the editor doesn't import the Phaser scene graph).
+const PLAYMAP_KEY = 'conduit-editor-playmap';
+const TILE_LAYERS = ['layer1', 'walls', 'layer2', 'walls2']; // draw order
+const SHIPPED_MAPS = [
+    'tilemapHome', 'tilemap1', 'tilemap2', 'tilemap3', 'tilemap4',
+    'tilemap5', 'tilemap6', 'tilemap7', 'tilemap8', 'tilemapYaya1',
+    'tilemapFlow', 'tilemapWorld1', 'tilemapWorld2', 'tilemapWorld3',
+];
+
+// Placeable objects: [spawn name, palette label, marker colour, tag].
+// Names are the SpawnManager dispatch names from the tilemaps.
+const OBJECT_TYPES = [
+    ['spawnPlayer', 'Spawn', '#4ade80', 'SP'],
+    ['spawnCheckpoint', 'Checkpoint', '#22c55e', 'CP'],
+    ['spawnShard', 'Shard', '#67e8f9', 'SH'],
+    ['spawnCoin', 'Coin', '#facc15', 'CO'],
+    ['spawnDuck', 'Duck', '#fbbf24', 'DU'],
+    ['spawnAegis', 'Aegis', '#f472b6', 'AE'],
+    ['spawnWisp', 'Wisp', '#a78bfa', 'WI'],
+    ['spawnNeedler', 'Needler', '#fb7185', 'NE'],
+    ['spawnTurret', 'Turret', '#94a3b8', 'TU'],
+    ['spawnSpitter', 'Spitter', '#84cc16', 'ST'],
+    ['spawnSwarmer', 'Swarmer', '#f97316', 'SW'],
+    ['spawnSplitter', 'Splitter', '#e879f9', 'SL'],
+    ['spawnHarrier', 'Harrier', '#38bdf8', 'HA'],
+    ['spawnBoss3', 'Sentinel', '#ef4444', 'B3'],
+    ['spawnPortal', 'Portal', '#818cf8', 'PO'],
+    ['spawnFinishLine', 'Finish', '#ffffff', 'FI'],
+    ['spawnCard', 'Card', '#fda4af', 'CA'],
+    ['spawnDashBuff', 'Dash buff', '#fde68a', 'DA'],
+    ['spawnText', 'Text', '#e2e8f0', 'TX'],
+];
+const OBJECT_STYLE = Object.fromEntries(
+    OBJECT_TYPES.map(([name, , color, tag]) => [name, { color, tag }]));
+
+// ---------- map shape helpers ----------
+
+function blankLayer(id, name, width, height) {
+    return {
+        data: new Array(width * height).fill(0),
+        height, id, name, opacity: 1, type: 'tilelayer',
+        visible: true, width, x: 0, y: 0,
+    };
+}
+
+function blankMap(width = 100, height = 60) {
+    const map = {
+        compressionlevel: -1, height, infinite: false, nextlayerid: 6,
+        nextobjectid: 2, orientation: 'orthogonal',
+        renderorder: 'right-down', tiledversion: '1.10.2',
+        tileheight: TILE, tilewidth: TILE, type: 'map',
+        version: '1.10', width,
+        layers: [
+            blankLayer(1, 'layer1', width, height),
+            blankLayer(2, 'layer2', width, height),
+            {
+                draworder: 'topdown', id: 3, name: 'objects', opacity: 1,
+                type: 'objectgroup', visible: true, x: 0, y: 0,
+                objects: [],
+            },
+            blankLayer(4, 'walls', width, height),
+            blankLayer(5, 'walls2', width, height),
+        ],
+        tilesets: [{
+            columns: SHEET_COLS, firstgid: 1, image: 'tilesheet.png',
+            imageheight: 960, imagewidth: 960, margin: 0,
+            name: 'tilesheet', spacing: 0, tilecount: 900,
+            tileheight: TILE, tilewidth: TILE,
+        }],
+    };
+    // A floor and a spawn, so a new map is playable immediately.
+    const walls = map.layers.find((l) => l.name === 'walls').data;
+    for (let x = 0; x < width; x++) walls[(height - 2) * width + x] = STONE_GID;
+    map.layers.find((l) => l.name === 'objects').objects.push({
+        height: TILE, id: 1, name: 'spawnPlayer', rotation: 0, type: '',
+        visible: true, width: TILE, x: 3 * TILE, y: (height - 3) * TILE,
+    });
+    return map;
+}
+
+// Make any Tiled JSON safe to edit: the five layers the game reads
+// must exist with correctly-sized data; anything else (extra layers,
+// properties) is preserved untouched for export.
+function normalizeMap(map) {
+    if (!map || !Array.isArray(map.layers)
+        || !Number.isFinite(map.width) || !Number.isFinite(map.height)) {
+        throw new Error('not a Tiled map (missing layers/width/height)');
+    }
+    const { width, height } = map;
+    let nextLayerId = Math.max(0, ...map.layers.map((l) => l.id || 0)) + 1;
+    for (const name of TILE_LAYERS) {
+        let layer = map.layers.find((l) => l.name === name && l.type === 'tilelayer');
+        if (!layer) {
+            layer = blankLayer(nextLayerId++, name, width, height);
+            map.layers.push(layer);
+        }
+        const data = Array.isArray(layer.data) ? layer.data : [];
+        layer.data = Array.from({ length: width * height },
+            (_, i) => data[i] | 0);
+        layer.width = width;
+        layer.height = height;
+    }
+    let objects = map.layers.find((l) => l.name === 'objects' && l.type === 'objectgroup');
+    if (!objects) {
+        objects = {
+            draworder: 'topdown', id: nextLayerId++, name: 'objects',
+            opacity: 1, type: 'objectgroup', visible: true, x: 0, y: 0,
+            objects: [],
+        };
+        map.layers.push(objects);
+    }
+    if (!Array.isArray(objects.objects)) objects.objects = [];
+    map.nextlayerid = nextLayerId;
+    map.nextobjectid = Math.max(map.nextobjectid || 1,
+        ...objects.objects.map((o) => (o.id || 0) + 1));
+    if (!Array.isArray(map.tilesets) || !map.tilesets.length) {
+        map.tilesets = blankMap(1, 1).tilesets;
+    }
+    map.tilewidth = TILE;
+    map.tileheight = TILE;
+    return map;
+}
+
+// ---------- clearance overlay ----------
+
+// Returns a Map of "x,y" -> 'headroom' | 'step' | 'shaft'.
+// Body 40.25x87.5px: headroom rule needs 87.5 + 32 = 119.5px clear
+// above a surface = 4 empty tiles. Stair rise rule: <= 2 tiles, so a
+// neighbouring surface 3-5 tiles higher is a broken step (higher than
+// that is a cliff/wall, not a step). A 1-tile-wide slot is narrower
+// than the 40.25px body — the player physically doesn't fit.
+export function computeClearance(map) {
+    const { width: w, height: h } = map;
+    const data = (name) => map.layers.find((l) => l.name === name)?.data ?? [];
+    const walls = data('walls');
+    const walls2 = data('walls2');
+    const solid = (x, y) => {
+        if (y >= h) return true;           // world floor
+        if (x < 0 || x >= w) return true;  // world walls
+        if (y < 0) return false;           // open sky
+        const i = y * w + x;
+        return !!(walls[i] || walls2[i]);
+    };
+    const isSurface = (x, y) =>
+        x >= 0 && x < w && y >= 0 && y < h
+        && !!walls[y * w + x] && !solid(x, y - 1);
+
+    const flags = new Map();
+    for (let x = 0; x < w; x++) {
+        for (let y = 0; y < h; y++) {
+            if (!isSurface(x, y)) continue;
+            // Headroom: 4 clear tiles above the surface tile.
+            let clear = 0;
+            while (clear < 4 && !solid(x, y - 1 - clear)) clear++;
+            if (clear < 4) flags.set(`${x},${y}`, 'headroom');
+            // 1-tile shaft at body height.
+            if (solid(x - 1, y - 1) && solid(x + 1, y - 1)
+                && solid(x - 1, y - 2) && solid(x + 1, y - 2)) {
+                flags.set(`${x},${y}`, 'shaft');
+            }
+            // Step rise to a neighbouring surface. The column above
+            // this surface must be open up to the step's level —
+            // otherwise it's a ceiling, not a step (the jump arc is
+            // blocked either way, and headroom already flags it).
+            for (const nx of [x - 1, x + 1]) {
+                for (let rise = 3; rise <= 5; rise++) {
+                    let open = true;
+                    for (let dy = 1; dy <= rise; dy++) {
+                        if (solid(x, y - dy)) { open = false; break; }
+                    }
+                    if (open && isSurface(nx, y - rise)) {
+                        const key = `${nx},${y - rise}`;
+                        if (!flags.has(key)) flags.set(key, 'step');
+                    }
+                }
+            }
+        }
+    }
+    return flags;
+}
+
+// ---------- editor ----------
+
+export function initEditor() {
+    document.body.style.overflow = 'hidden';
+
+    const root = document.createElement('div');
+    root.id = 'conduit-editor';
+    root.innerHTML = `
+      <div class="ed-bar">
+        <span class="ed-title">Level editor</span>
+        <button class="ed-play" data-act="play">▶ Play</button>
+        <button data-act="undo" title="Undo (Ctrl+Z)">↩</button>
+        <button data-act="redo" title="Redo (Ctrl+Shift+Z)">↪</button>
+        <span class="ed-spacer"></span>
+        <button data-act="new">New</button>
+        <select data-act="load" aria-label="Load shipped level">
+          <option value="">Load level…</option>
+          ${SHIPPED_MAPS.map((n) => `<option value="${n}">${n.replace('tilemap', '') || n}</option>`).join('')}
+        </select>
+        <button data-act="import">Import</button>
+        <button data-act="export">Export</button>
+        <input type="file" accept=".json,application/json" hidden>
+      </div>
+      <div class="ed-canvas-wrap"><canvas class="ed-map"></canvas></div>
+      <div class="ed-palette">
+        <div class="ed-row" data-row="tools"></div>
+        <div class="ed-row" data-row="objects"></div>
+        <div class="ed-row">
+          <span class="ed-status"></span>
+        </div>
+      </div>
+      <div class="ed-picker" hidden>
+        <div class="ed-picker-head">
+          <strong>Tiles</strong><span class="ed-picker-gid"></span>
+          <span class="ed-spacer"></span>
+          <button data-act="picker-close">Done</button>
+        </div>
+        <div class="ed-picker-scroll"><canvas width="960" height="960"></canvas></div>
+      </div>`;
+    document.body.appendChild(root);
+
+    const canvas = root.querySelector('canvas.ed-map');
+    const ctx = canvas.getContext('2d');
+    const statusEl = root.querySelector('.ed-status');
+    const fileInput = root.querySelector('input[type=file]');
+    const picker = root.querySelector('.ed-picker');
+    const pickerCanvas = picker.querySelector('canvas');
+    const pickerGid = picker.querySelector('.ed-picker-gid');
+
+    const sheet = new Image();
+    sheet.src = 'assets/tilesheet.png';
+    sheet.onload = () => { drawPicker(); requestRender(); };
+
+    // ----- state -----
+    let map;
+    try {
+        const saved = localStorage.getItem(AUTOSAVE_KEY);
+        map = saved ? normalizeMap(JSON.parse(saved)) : blankMap();
+    } catch {
+        map = blankMap();
+    }
+    let tool = 'paint';           // paint | erase | select | pan | object
+    let paintLayer = 'walls';     // walls | walls2 | layer2
+    let brushGid = STONE_GID;
+    let objectType = 'spawnDuck';
+    let showGrid = true;
+    let showClearance = true;
+    let selected = null;          // selected object (select tool)
+    let hoverTile = null;
+    const cam = { x: 0, y: 0, zoom: 1 }; // x,y = world px at canvas centre
+    let clearance = computeClearance(map);
+    const undoStack = [];
+    const redoStack = [];
+
+    const layerData = (name) => map.layers.find((l) => l.name === name).data;
+    const objects = () => map.layers.find((l) => l.name === 'objects').objects;
+    const inBounds = (tx, ty) => tx >= 0 && ty >= 0 && tx < map.width && ty < map.height;
+
+    // ----- persistence / history -----
+    let saveTimer = null;
+    function autosave() {
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+            try {
+                localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(map));
+                setStatus('autosaved');
+            } catch {
+                setStatus('autosave failed (storage full?)');
+            }
+        }, 300);
+    }
+
+    // Snapshot BEFORE a mutation. Strokes call this lazily on their
+    // first actual change so no-op taps don't pollute the stack.
+    function pushUndo() {
+        pushUndoSnapshot(JSON.stringify(map));
+    }
+    function pushUndoSnapshot(json) {
+        undoStack.push(json);
+        if (undoStack.length > 40) undoStack.shift();
+        redoStack.length = 0;
+        refreshButtons();
+    }
+    function restore(json) {
+        map = normalizeMap(JSON.parse(json));
+        selected = null;
+        afterEdit();
+    }
+    function undo() {
+        if (!undoStack.length) return;
+        redoStack.push(JSON.stringify(map));
+        restore(undoStack.pop());
+        refreshButtons();
+    }
+    function redo() {
+        if (!redoStack.length) return;
+        undoStack.push(JSON.stringify(map));
+        restore(redoStack.pop());
+        refreshButtons();
+    }
+
+    let clearanceTimer = null;
+    function afterEdit() {
+        autosave();
+        clearTimeout(clearanceTimer);
+        clearanceTimer = setTimeout(() => {
+            clearance = computeClearance(map);
+            setStatus();
+            requestRender();
+        }, 150);
+        setStatus();
+        requestRender();
+    }
+
+    function setStatus(extra = '') {
+        const issues = clearance.size;
+        statusEl.textContent =
+            `${map.width}×${map.height} · ${objects().length} objects · `
+            + (showClearance
+                ? `${issues} clearance issue${issues === 1 ? '' : 's'}`
+                : 'clearance overlay off')
+            + (hoverTile ? ` · tile ${hoverTile.x},${hoverTile.y}` : '')
+            + (extra ? ` · ${extra}` : '');
+    }
+
+    // ----- camera / rendering -----
+    let renderQueued = false;
+    function requestRender() {
+        if (renderQueued) return;
+        renderQueued = true;
+        requestAnimationFrame(() => { renderQueued = false; render(); });
+    }
+
+    function resizeCanvas() {
+        const wrap = canvas.parentElement;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.max(1, wrap.clientWidth * dpr);
+        canvas.height = Math.max(1, wrap.clientHeight * dpr);
+        canvas.dataset.dpr = dpr;
+        requestRender();
+    }
+    new ResizeObserver(resizeCanvas).observe(canvas.parentElement);
+
+    // Screen (CSS px, canvas-relative) <-> world px.
+    function screenToWorld(sx, sy) {
+        const r = canvas.getBoundingClientRect();
+        return {
+            x: cam.x + (sx - r.width / 2) / cam.zoom,
+            y: cam.y + (sy - r.height / 2) / cam.zoom,
+        };
+    }
+
+    function fitCamera() {
+        const r = canvas.getBoundingClientRect();
+        cam.zoom = Math.max(0.05, Math.min(
+            r.width / (map.width * TILE), r.height / (map.height * TILE), 1.5));
+        cam.x = map.width * TILE / 2;
+        cam.y = map.height * TILE / 2;
+        requestRender();
+    }
+
+    // Opening view: centred on the spawn at a working zoom (~24 tiles
+    // across on a phone). Fitting a 100+ tile map whole makes tiles
+    // untappable; that's what the Fit button is for.
+    function initialCamera() {
+        const r = canvas.getBoundingClientRect();
+        cam.zoom = Math.min(1.25, Math.max(0.35, r.width / (24 * TILE)));
+        const spawn = objects().find((o) => o.name === 'spawnPlayer');
+        cam.x = spawn ? spawn.x : map.width * TILE / 2;
+        cam.y = spawn ? spawn.y : map.height * TILE / 2;
+        requestRender();
+    }
+
+    function render() {
+        const dpr = Number(canvas.dataset.dpr || 1);
+        const r = canvas.getBoundingClientRect();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = '#23233a';
+        ctx.fillRect(0, 0, r.width, r.height);
+        ctx.translate(r.width / 2, r.height / 2);
+        ctx.scale(cam.zoom, cam.zoom);
+        ctx.translate(-cam.x, -cam.y);
+        ctx.imageSmoothingEnabled = false;
+
+        const x0 = Math.max(0, Math.floor((cam.x - r.width / 2 / cam.zoom) / TILE));
+        const x1 = Math.min(map.width - 1, Math.ceil((cam.x + r.width / 2 / cam.zoom) / TILE));
+        const y0 = Math.max(0, Math.floor((cam.y - r.height / 2 / cam.zoom) / TILE));
+        const y1 = Math.min(map.height - 1, Math.ceil((cam.y + r.height / 2 / cam.zoom) / TILE));
+
+        // Map bounds backdrop.
+        ctx.fillStyle = '#2e2e4a';
+        ctx.fillRect(0, 0, map.width * TILE, map.height * TILE);
+
+        if (sheet.complete && sheet.naturalWidth) {
+            for (const name of TILE_LAYERS) {
+                const data = layerData(name);
+                for (let ty = y0; ty <= y1; ty++) {
+                    for (let tx = x0; tx <= x1; tx++) {
+                        const raw = data[ty * map.width + tx];
+                        if (!raw) continue;
+                        // Tiled flip flags live in the top bits (shipped
+                        // Home walls use them); mask to the real gid and
+                        // apply H/V flips so the editor matches the game.
+                        const gid = raw & 0x1fffffff;
+                        if (gid < 1 || gid > 900) continue;
+                        const sx = ((gid - 1) % SHEET_COLS) * TILE;
+                        const sy = Math.floor((gid - 1) / SHEET_COLS) * TILE;
+                        const flipH = raw & 0x80000000;
+                        const flipV = raw & 0x40000000;
+                        if (flipH || flipV) {
+                            ctx.save();
+                            ctx.translate(tx * TILE + TILE / 2, ty * TILE + TILE / 2);
+                            ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+                            ctx.drawImage(sheet, sx, sy, TILE, TILE,
+                                -TILE / 2, -TILE / 2, TILE, TILE);
+                            ctx.restore();
+                        } else {
+                            ctx.drawImage(sheet, sx, sy, TILE, TILE,
+                                tx * TILE, ty * TILE, TILE, TILE);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showGrid && TILE * cam.zoom >= 9) {
+            ctx.strokeStyle = 'rgba(255,255,255,0.13)';
+            ctx.lineWidth = 1 / cam.zoom;
+            ctx.beginPath();
+            for (let tx = x0; tx <= x1 + 1; tx++) {
+                ctx.moveTo(tx * TILE, y0 * TILE);
+                ctx.lineTo(tx * TILE, (y1 + 1) * TILE);
+            }
+            for (let ty = y0; ty <= y1 + 1; ty++) {
+                ctx.moveTo(x0 * TILE, ty * TILE);
+                ctx.lineTo((x1 + 1) * TILE, ty * TILE);
+            }
+            ctx.stroke();
+        }
+
+        if (showClearance) {
+            for (const [key, kind] of clearance) {
+                const [tx, ty] = key.split(',').map(Number);
+                if (tx < x0 || tx > x1 || ty < y0 || ty > y1) continue;
+                ctx.fillStyle = kind === 'headroom'
+                    ? 'rgba(239,68,68,0.45)' : 'rgba(249,115,22,0.5)';
+                ctx.fillRect(tx * TILE, ty * TILE, TILE, TILE);
+                ctx.strokeStyle = kind === 'headroom' ? '#ef4444' : '#f97316';
+                ctx.lineWidth = 2 / cam.zoom;
+                ctx.strokeRect(tx * TILE + 1, ty * TILE + 1, TILE - 2, TILE - 2);
+            }
+        }
+
+        // Object markers.
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const obj of objects()) {
+            const style = OBJECT_STYLE[obj.name] || { color: '#cbd5e1', tag: '??' };
+            const s = 26;
+            ctx.fillStyle = 'rgba(10,10,20,0.75)';
+            ctx.strokeStyle = style.color;
+            ctx.lineWidth = (obj === selected ? 3.5 : 2) / cam.zoom;
+            ctx.beginPath();
+            ctx.roundRect(obj.x - s / 2, obj.y - s / 2, s, s, 6);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = style.color;
+            ctx.font = `bold ${Math.max(11, 12 / Math.min(cam.zoom, 1))}px system-ui`;
+            ctx.fillText(style.tag, obj.x, obj.y + 1);
+        }
+
+        if (hoverTile && inBounds(hoverTile.x, hoverTile.y)) {
+            ctx.strokeStyle = '#66ffee';
+            ctx.lineWidth = 2 / cam.zoom;
+            ctx.strokeRect(hoverTile.x * TILE + 1, hoverTile.y * TILE + 1,
+                TILE - 2, TILE - 2);
+        }
+    }
+
+    // ----- editing operations -----
+    function setTile(tx, ty, layer, gid) {
+        if (!inBounds(tx, ty)) return false;
+        const data = layerData(layer);
+        const i = ty * map.width + tx;
+        if (data[i] === gid) return false;
+        data[i] = gid;
+        return true;
+    }
+
+    function eraseTile(tx, ty) {
+        let changed = false;
+        for (const name of TILE_LAYERS) {
+            changed = setTile(tx, ty, name, 0) || changed;
+        }
+        return changed;
+    }
+
+    function objectAt(wx, wy) {
+        // Nearest marker within a finger-friendly radius (world px,
+        // widened when zoomed out so taps still land).
+        const radius = Math.max(22, 26 / cam.zoom);
+        let best = null;
+        let bestDist = radius;
+        for (const obj of objects()) {
+            const d = Math.hypot(obj.x - wx, obj.y - wy);
+            if (d < bestDist) { best = obj; bestDist = d; }
+        }
+        return best;
+    }
+
+    function makeObject(name, tx, ty) {
+        const obj = {
+            height: TILE, id: map.nextobjectid++, name, rotation: 0,
+            type: '', visible: true, width: TILE,
+            x: tx * TILE + TILE / 2, y: ty * TILE + TILE / 2,
+        };
+        const objs = objects();
+        if (name === 'spawnCheckpoint') {
+            const index = objs.filter((o) => o.name === name).length;
+            obj.properties = [{ name: 'index', type: 'int', value: index }];
+        } else if (name === 'spawnShard') {
+            // Shard ids persist in the save's collectedItems; custom-
+            // prefix keeps editor shards out of the shipped levels'
+            // counters and unique within the map.
+            let n = objs.filter((o) => o.name === name).length + 1;
+            const used = new Set(objs.flatMap((o) =>
+                (o.properties || []).filter((p) => p.name === 'id').map((p) => p.value)));
+            while (used.has(`custom-${n}`)) n++;
+            obj.properties = [{ name: 'id', type: 'string', value: `custom-${n}` }];
+        } else if (name === 'spawnPortal') {
+            // Portals pair up: consecutive placements link to each
+            // other (index 1<->2, 3<->4, ...), colours cycle per pair.
+            const count = objs.filter((o) => o.name === name).length;
+            const index = count + 1;
+            const other = index % 2 === 1 ? index + 1 : index - 1;
+            const colors = ['0x0000FF', '0xFF00FF', '0x00FFFF', '0x00FF00'];
+            obj.width = 64;
+            obj.height = 46;
+            obj.properties = [
+                { name: 'color', type: 'string', value: colors[Math.floor(count / 2) % colors.length] },
+                { name: 'index', type: 'int', value: index },
+                { name: 'otherPortal', type: 'int', value: other },
+            ];
+        } else if (name === 'spawnText') {
+            const text = prompt('Sign text:', 'HELLO');
+            if (text === null) return null;
+            obj.text = { text, wrap: true };
+        }
+        return obj;
+    }
+
+    function placeObject(name, tx, ty) {
+        const objs = objects();
+        // One spawn and one finish line: re-placing moves the old one.
+        if (name === 'spawnPlayer' || name === 'spawnFinishLine') {
+            const existing = objs.find((o) => o.name === name);
+            if (existing) {
+                pushUndo();
+                existing.x = tx * TILE + TILE / 2;
+                existing.y = ty * TILE + TILE / 2;
+                afterEdit();
+                return;
+            }
+        }
+        const obj = makeObject(name, tx, ty);
+        if (!obj) return;
+        pushUndo();
+        objs.push(obj);
+        afterEdit();
+    }
+
+    function deleteObject(obj) {
+        const objs = objects();
+        const i = objs.indexOf(obj);
+        if (i === -1) return;
+        pushUndo();
+        objs.splice(i, 1);
+        if (selected === obj) selected = null;
+        afterEdit();
+    }
+
+    // ----- pointer input (paint / pan / pinch) -----
+    const pointers = new Map();
+    let stroke = null;   // {kind:'paint'|'erase', lastTx,lastTy, snapped}
+    let panDrag = null;  // {sx, sy, camX, camY}
+    let moveDrag = null; // {obj, snapped}
+    let pinch = null;    // {dist, midX, midY}
+    let spaceDown = false;
+
+    function eventTile(e) {
+        const r = canvas.getBoundingClientRect();
+        const w = screenToWorld(e.clientX - r.left, e.clientY - r.top);
+        return { wx: w.x, wy: w.y, tx: Math.floor(w.x / TILE), ty: Math.floor(w.y / TILE) };
+    }
+
+    function strokeTo(tx, ty) {
+        // Interpolate between the last tile and this one so fast drags
+        // don't leave gaps.
+        const steps = Math.max(Math.abs(tx - stroke.lastTx),
+            Math.abs(ty - stroke.lastTy), 1);
+        let changed = false;
+        for (let i = 0; i <= steps; i++) {
+            const x = Math.round(stroke.lastTx + (tx - stroke.lastTx) * i / steps);
+            const y = Math.round(stroke.lastTy + (ty - stroke.lastTy) * i / steps);
+            if (stroke.kind === 'paint') {
+                // Painting lava/walls clears the other collision layer
+                // at that tile so a tile is never both stone and lava.
+                if (paintLayer === 'walls') changed = setTile(x, y, 'walls2', 0) || changed;
+                if (paintLayer === 'walls2') changed = setTile(x, y, 'walls', 0) || changed;
+                changed = setTile(x, y, paintLayer, brushGid) || changed;
+            } else {
+                changed = eraseTile(x, y) || changed;
+            }
+        }
+        stroke.lastTx = tx;
+        stroke.lastTy = ty;
+        if (changed) {
+            // Lazy snapshot: only strokes that actually change a tile
+            // earn an undo entry (the pre-stroke state was captured
+            // on pointerdown).
+            if (!stroke.snapped) {
+                pushUndoSnapshot(stroke.before);
+                stroke.snapped = true;
+            }
+            afterEdit();
+        }
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+        canvas.setPointerCapture(e.pointerId);
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pointers.size === 2) {
+            // Second finger: pinch takes over, current stroke ends
+            // (tiles already painted stay painted).
+            stroke = null;
+            panDrag = null;
+            moveDrag = null;
+            const [a, b] = [...pointers.values()];
+            pinch = {
+                dist: Math.hypot(a.x - b.x, a.y - b.y),
+                midX: (a.x + b.x) / 2, midY: (a.y + b.y) / 2,
+            };
+            return;
+        }
+        const { wx, wy, tx, ty } = eventTile(e);
+        const wantPan = tool === 'pan' || spaceDown || e.button === 1;
+        if (wantPan) {
+            panDrag = { sx: e.clientX, sy: e.clientY, camX: cam.x, camY: cam.y };
+            return;
+        }
+        if (e.button === 2 || tool === 'erase') {
+            const obj = objectAt(wx, wy);
+            if (obj && e.button !== 2) { deleteObject(obj); return; }
+            stroke = {
+                kind: 'erase', lastTx: tx, lastTy: ty, snapped: false,
+                before: JSON.stringify(map),
+            };
+            strokeTo(tx, ty);
+            return;
+        }
+        if (tool === 'paint') {
+            stroke = {
+                kind: 'paint', lastTx: tx, lastTy: ty, snapped: false,
+                before: JSON.stringify(map),
+            };
+            strokeTo(tx, ty);
+        } else if (tool === 'object') {
+            if (inBounds(tx, ty)) placeObject(objectType, tx, ty);
+        } else if (tool === 'select') {
+            selected = objectAt(wx, wy);
+            if (selected) moveDrag = { obj: selected, snapped: false };
+            requestRender();
+        }
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+        const prev = pointers.get(e.pointerId);
+        if (prev) { prev.x = e.clientX; prev.y = e.clientY; }
+        const { wx, wy, tx, ty } = eventTile(e);
+        hoverTile = { x: tx, y: ty };
+        if (pinch && pointers.size === 2) {
+            const [a, b] = [...pointers.values()];
+            const dist = Math.hypot(a.x - b.x, a.y - b.y);
+            const midX = (a.x + b.x) / 2;
+            const midY = (a.y + b.y) / 2;
+            zoomAt(midX, midY, dist / pinch.dist);
+            cam.x -= (midX - pinch.midX) / cam.zoom;
+            cam.y -= (midY - pinch.midY) / cam.zoom;
+            pinch = { dist, midX, midY };
+            requestRender();
+            return;
+        }
+        if (panDrag) {
+            cam.x = panDrag.camX - (e.clientX - panDrag.sx) / cam.zoom;
+            cam.y = panDrag.camY - (e.clientY - panDrag.sy) / cam.zoom;
+            requestRender();
+        } else if (stroke) {
+            strokeTo(tx, ty);
+        } else if (moveDrag) {
+            if (!moveDrag.snapped) { pushUndo(); moveDrag.snapped = true; }
+            moveDrag.obj.x = Math.round(wx / TILE) * TILE;
+            moveDrag.obj.y = Math.round(wy / TILE) * TILE;
+            afterEdit();
+        } else {
+            setStatus();
+            requestRender();
+        }
+    });
+
+    const endPointer = (e) => {
+        pointers.delete(e.pointerId);
+        if (pointers.size < 2) pinch = null;
+        if (pointers.size === 0) {
+            stroke = null;
+            panDrag = null;
+            moveDrag = null;
+        }
+    };
+    canvas.addEventListener('pointerup', endPointer);
+    canvas.addEventListener('pointercancel', endPointer);
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    function zoomAt(clientX, clientY, factor) {
+        const r = canvas.getBoundingClientRect();
+        const before = screenToWorld(clientX - r.left, clientY - r.top);
+        cam.zoom = Math.max(0.05, Math.min(4, cam.zoom * factor));
+        const after = screenToWorld(clientX - r.left, clientY - r.top);
+        cam.x += before.x - after.x;
+        cam.y += before.y - after.y;
+        requestRender();
+    }
+
+    canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015));
+    }, { passive: false });
+
+    // ----- toolbar / palette -----
+    const toolsRow = root.querySelector('[data-row="tools"]');
+    const objectsRow = root.querySelector('[data-row="objects"]');
+
+    function addButton(row, label, title, onClick) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = label;
+        if (title) btn.title = title;
+        btn.addEventListener('click', onClick);
+        row.appendChild(btn);
+        return btn;
+    }
+    function rowLabel(row, text) {
+        const span = document.createElement('span');
+        span.className = 'ed-row-label';
+        span.textContent = text;
+        row.appendChild(span);
+    }
+
+    const toolButtons = {};
+    rowLabel(toolsRow, 'Tool');
+    for (const [name, label, title] of [
+        ['paint', '🖌 Paint', 'Paint tiles (B)'],
+        ['erase', '⌫ Erase', 'Erase tiles / tap object to remove (E)'],
+        ['select', '✥ Move', 'Select + drag objects (V)'],
+        ['pan', '✋ Pan', 'Drag to pan (H, or two fingers)'],
+    ]) {
+        toolButtons[name] = addButton(toolsRow, label, title,
+            () => setTool(name));
+    }
+    rowLabel(toolsRow, 'Brush');
+    const stoneBtn = addButton(toolsRow, 'Stone', 'Stone wall (gid 157)', () => {
+        paintLayer = 'walls'; brushGid = STONE_GID; setTool('paint');
+    });
+    const lavaBtn = addButton(toolsRow, 'Lava', 'Lava (gid 329)', () => {
+        paintLayer = 'walls2'; brushGid = LAVA_GID; setTool('paint');
+    });
+    const tilesBtn = addButton(toolsRow, 'Tiles…', 'Pick any tile from the tilesheet',
+        () => { picker.hidden = false; drawPicker(); });
+    rowLabel(toolsRow, 'Layer');
+    const layerButtons = {};
+    for (const [name, label] of [['walls', 'Walls'], ['walls2', 'Lava'], ['layer2', 'Decor']]) {
+        layerButtons[name] = addButton(toolsRow, label, `Paint on ${name}`, () => {
+            paintLayer = name;
+            if (name === 'walls' && brushGid === LAVA_GID) brushGid = STONE_GID;
+            if (name === 'walls2' && brushGid === STONE_GID) brushGid = LAVA_GID;
+            setTool('paint');
+        });
+    }
+    rowLabel(toolsRow, 'View');
+    const gridBtn = addButton(toolsRow, 'Grid', 'Toggle grid (G)', () => {
+        showGrid = !showGrid; refreshButtons(); requestRender();
+    });
+    const clearanceBtn = addButton(toolsRow, 'Clearance',
+        'Toggle clearance overlay (C): red = headroom < body+1 tile, '
+        + 'orange = step rise > 2 or 1-tile shaft', () => {
+            showClearance = !showClearance;
+            refreshButtons(); setStatus(); requestRender();
+        });
+    addButton(toolsRow, '−', 'Zoom out', () => zoomStep(1 / 1.3));
+    addButton(toolsRow, '+', 'Zoom in', () => zoomStep(1.3));
+    addButton(toolsRow, 'Fit', 'Fit map / jump to spawn', fitCamera);
+    const deleteBtn = addButton(toolsRow, 'Delete object',
+        'Delete the selected object (Del)', () => {
+            if (selected) deleteObject(selected);
+        });
+
+    function zoomStep(factor) {
+        const r = canvas.getBoundingClientRect();
+        zoomAt(r.left + r.width / 2, r.top + r.height / 2, factor);
+    }
+
+    rowLabel(objectsRow, 'Place');
+    const objectButtons = {};
+    for (const [name, label] of OBJECT_TYPES) {
+        objectButtons[name] = addButton(objectsRow, label, `Place ${name}`, () => {
+            objectType = name;
+            setTool('object');
+        });
+    }
+
+    function setTool(name) {
+        tool = name;
+        refreshButtons();
+    }
+
+    function refreshButtons() {
+        for (const [name, btn] of Object.entries(toolButtons)) {
+            btn.classList.toggle('ed-active', tool === name);
+        }
+        for (const [name, btn] of Object.entries(objectButtons)) {
+            btn.classList.toggle('ed-active', tool === 'object' && objectType === name);
+        }
+        for (const [name, btn] of Object.entries(layerButtons)) {
+            btn.classList.toggle('ed-active', paintLayer === name);
+        }
+        stoneBtn.classList.toggle('ed-active',
+            paintLayer === 'walls' && brushGid === STONE_GID);
+        lavaBtn.classList.toggle('ed-active',
+            paintLayer === 'walls2' && brushGid === LAVA_GID);
+        tilesBtn.textContent = `Tiles… (${brushGid})`;
+        gridBtn.classList.toggle('ed-active', showGrid);
+        clearanceBtn.classList.toggle('ed-active', showClearance);
+        deleteBtn.disabled = !selected;
+        root.querySelector('[data-act="undo"]').disabled = !undoStack.length;
+        root.querySelector('[data-act="redo"]').disabled = !redoStack.length;
+    }
+
+    // ----- tile picker -----
+    function drawPicker() {
+        const pctx = pickerCanvas.getContext('2d');
+        pctx.clearRect(0, 0, 960, 960);
+        if (sheet.complete && sheet.naturalWidth) {
+            pctx.imageSmoothingEnabled = false;
+            pctx.drawImage(sheet, 0, 0);
+        }
+        pctx.strokeStyle = 'rgba(255,255,255,0.15)';
+        pctx.beginPath();
+        for (let i = 0; i <= SHEET_COLS; i++) {
+            pctx.moveTo(i * TILE, 0); pctx.lineTo(i * TILE, 960);
+            pctx.moveTo(0, i * TILE); pctx.lineTo(960, i * TILE);
+        }
+        pctx.stroke();
+        const col = (brushGid - 1) % SHEET_COLS;
+        const row = Math.floor((brushGid - 1) / SHEET_COLS);
+        pctx.strokeStyle = '#66ffee';
+        pctx.lineWidth = 3;
+        pctx.strokeRect(col * TILE + 1, row * TILE + 1, TILE - 2, TILE - 2);
+        pickerGid.textContent = `gid ${brushGid} on ${paintLayer}`;
+    }
+    pickerCanvas.addEventListener('click', (e) => {
+        const r = pickerCanvas.getBoundingClientRect();
+        const col = Math.floor((e.clientX - r.left) / TILE);
+        const row = Math.floor((e.clientY - r.top) / TILE);
+        if (col < 0 || col >= SHEET_COLS || row < 0 || row >= SHEET_COLS) return;
+        brushGid = row * SHEET_COLS + col + 1;
+        setTool('paint');
+        drawPicker();
+    });
+
+    // ----- top bar actions -----
+    function replaceMap(next, label) {
+        pushUndo();
+        map = normalizeMap(next);
+        selected = null;
+        clearance = computeClearance(map);
+        initialCamera();
+        afterEdit();
+        setStatus(label);
+    }
+
+    root.querySelector('.ed-bar').addEventListener('click', (e) => {
+        const act = e.target.closest('[data-act]')?.dataset.act;
+        if (act === 'undo') undo();
+        else if (act === 'redo') redo();
+        else if (act === 'play') play();
+        else if (act === 'new') {
+            const size = prompt('New map size (width×height in tiles):', '100x60');
+            if (!size) return;
+            const m = size.toLowerCase().match(/(\d+)\s*x\s*(\d+)/);
+            if (!m) { alert('Use a size like 100x60.'); return; }
+            const w = Math.max(10, Math.min(400, Number(m[1])));
+            const h = Math.max(10, Math.min(400, Number(m[2])));
+            if (!confirm(`Start a new ${w}×${h} map? Current map stays in undo history.`)) return;
+            replaceMap(blankMap(w, h), 'new map');
+        } else if (act === 'import') {
+            fileInput.click();
+        } else if (act === 'export') {
+            const blob = new Blob([JSON.stringify(map, null, 1)],
+                { type: 'application/json' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'conduit-level.json';
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        }
+    });
+    picker.querySelector('[data-act="picker-close"]')
+        .addEventListener('click', () => { picker.hidden = true; });
+
+    root.querySelector('[data-act="load"]').addEventListener('change', async (e) => {
+        const name = e.target.value;
+        e.target.value = '';
+        if (!name) return;
+        if (!confirm(`Load ${name} as a starting point? Current map stays in undo history.`)) return;
+        try {
+            const res = await fetch(`assets/${name}.json`);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            replaceMap(await res.json(), `loaded ${name}`);
+        } catch (err) {
+            alert(`Couldn't load ${name}: ${err.message}`);
+        }
+    });
+
+    fileInput.addEventListener('change', async () => {
+        const file = fileInput.files?.[0];
+        fileInput.value = '';
+        if (!file) return;
+        try {
+            replaceMap(JSON.parse(await file.text()), `imported ${file.name}`);
+        } catch (err) {
+            alert(`Couldn't import: ${err.message}`);
+        }
+    });
+
+    function play() {
+        if (!objects().some((o) => o.name === 'spawnPlayer')) {
+            if (!confirm('No spawn placed — play anyway from the top-left?')) return;
+        }
+        try {
+            localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(map));
+            localStorage.setItem(PLAYMAP_KEY, JSON.stringify(map));
+        } catch {
+            alert('Could not save the map to browser storage.');
+            return;
+        }
+        window.location.href =
+            `${window.location.pathname}?scene=EditorLevel#editor-play`;
+    }
+
+    // ----- keyboard -----
+    window.addEventListener('keydown', (e) => {
+        if (e.target.matches?.('input, select, textarea')) return;
+        if (e.code === 'Space') { spaceDown = true; e.preventDefault(); }
+        else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {
+            e.preventDefault();
+            if (e.shiftKey) redo(); else undo();
+        } else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY') {
+            e.preventDefault(); redo();
+        } else if (e.code === 'Delete' || e.code === 'Backspace') {
+            if (selected) { e.preventDefault(); deleteObject(selected); }
+        } else if (e.code === 'KeyB') setTool('paint');
+        else if (e.code === 'KeyE') setTool('erase');
+        else if (e.code === 'KeyV') setTool('select');
+        else if (e.code === 'KeyH') setTool('pan');
+        else if (e.code === 'KeyG') { showGrid = !showGrid; refreshButtons(); requestRender(); }
+        else if (e.code === 'KeyC') {
+            showClearance = !showClearance;
+            refreshButtons(); setStatus(); requestRender();
+        }
+    });
+    window.addEventListener('keyup', (e) => {
+        if (e.code === 'Space') spaceDown = false;
+    });
+
+    resizeCanvas();
+    initialCamera();
+    refreshButtons();
+    setStatus();
+    requestRender();
+}

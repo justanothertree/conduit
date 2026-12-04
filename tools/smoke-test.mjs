@@ -39,6 +39,8 @@ const ALLOWED_ERRORS = [
   // polling fails at the tunnel and Chrome logs it as a resource
   // error with the server URL as the location.
   /onrender\.com/,
+  // The smoke build's dead server URL (see build step below).
+  /127\.0\.0\.1:59999/,
   /favicon\.ico/,
 ];
 
@@ -54,7 +56,13 @@ try {
 
 if (!process.argv.includes('--no-build')) {
   console.log('smoke: building…');
-  execFileSync('npm', ['run', 'build'], { cwd: REPO, stdio: 'inherit' });
+  // Dead server URL: the smoke build must never contact Evan's
+  // server (a real connection would also make the test depend on
+  // his instance being up). Env vars beat .env.production in Vite.
+  execFileSync('npm', ['run', 'build'], {
+    cwd: REPO, stdio: 'inherit',
+    env: { ...process.env, VITE_SERVER_URL: 'wss://127.0.0.1:59999/smoke-dead' },
+  });
 }
 
 // Static server for dist/ on an ephemeral port.

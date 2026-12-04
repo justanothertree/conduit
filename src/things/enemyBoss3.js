@@ -65,6 +65,7 @@ export default class Boss3 extends BaseEnemy {
         this.windingUp = false; // telegraph in progress — no new volley yet
         this.overloading = false; // phase-transition breather — no attacks, free hits
         this.slamArmed = false; // slam leap in flight — fire waves on landing
+        this.awake = false;     // dormant until any player enters the arena
         this.wasAirborne = false;
         this.gen = 0;           // generation guard for delayed volleys
         this.bossShots = [];    // own projectile refs, for the MAX_SHOTS cap
@@ -143,10 +144,23 @@ export default class Boss3 extends BaseEnemy {
         }
         this.facePlayer();
         this.clampToArena();    // bounce/turn at the arena walls
-        // Dormant until the intro fires: no patrol, no attacks while
-        // the player is still climbing the tower below (the X-only
+        // Wake on ANY player in the arena, not just the host's own
+        // intro: with a non-host alone inside, the host's Sentinel
+        // used to stay dormant (no attacks, no phase change) while
+        // routed hits chewed it down. Same rule Boss2's tickAttacks
+        // describes. Once awake it stays awake; the first volley
+        // gets the same 1.8s beat as the intro path.
+        if (!this.awake && this.arenaLeft && this.arenaRight
+            && this.anyPlayerIn(this.arenaLeft + 96, this.arenaRight,
+                this.groundTop - 680, this.groundTop + 16)) {
+            this.awake = true;
+            this.nextFireball = Math.max(this.nextFireball,
+                this.scene.time.now + 1800);
+        }
+        // Dormant until awake: no patrol, no attacks while every
+        // player is still climbing the tower below (the X-only
         // gates used to start the fight from Leg 1 — see inArenaYBand).
-        if (this.introShown) {
+        if (this.awake) {
             this.patrol(time);  // inherited ground patrol (uses phase speed)
             this.tickAttacks();
         } else {
@@ -226,6 +240,7 @@ export default class Boss3 extends BaseEnemy {
         // rematch respawns too); any lock left over from a previous life
         // is cleared first.
         this.introShown = false;
+        this.awake = false; // wakes on any player entering the arena
         this.unlockBossArena();
         this.fireRate = 2600 * this.rateMult;
         this.speed = 140;
@@ -268,10 +283,10 @@ export default class Boss3 extends BaseEnemy {
 
     computeArenaBounds(sx, groundTop) {
         const walls = this.scene.walls;
-        // Probe 3 tiles above the floor: the arena's left wall has a ground
-        // doorway (rows 26-27 are open), so probing at walking height would
-        // scan straight out into the antechamber.
-        const probeY = groundTop - 96;
+        // Probe 5 tiles above the floor: the arena's left wall has a
+        // 4-high ground doorway (rows 24-27 are open), so probing at
+        // walking height would scan straight out into the antechamber.
+        const probeY = groundTop - 160;
         const tileSize = 32;
         let left = sx - 480;
         let right = sx + 480;

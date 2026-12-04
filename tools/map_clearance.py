@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""Map clearance validator — hard rules for every Conduit map change.
+
+Yaya's rules (2026-12-03), enforced here so a broken map fails the
+build instead of reaching a phone:
+
+  * Player body is read from src/things/Player.js (setScale x setSize),
+    never hardcoded: currently 115x250 at scale 0.35 = 40.25x87.5px.
+  * Headroom: at least body height + 1 tile above every reachable
+    standing spot on the required route.
+  * Corridors: at least body width + 1 tile of horizontal clear span
+    at every reachable standing spot.
+  * Stairs: rise <= 2 tiles (about half the 144.5px ground jump),
+    tread >= 3 tiles, full headroom above each step.
+  * No required route may need the flap or a wall-run: the simulator
+    only walks, falls, and ground-jumps (rise 144.5px, run 250px/s,
+    gravity 720 — read from the player code / main.js config).
+  * The validator simulates the actual body box (AABB vs tile grid),
+    not just reachable tiles.
+
+Optional areas (secret hops, arena dodge platforms) can be exempted
+by tile rect: states inside them skip the headroom/rise audits, and
+required targets must be reachable without them.
+
+Usage as a library from gen_*.py, or standalone:
+  python3 tools/map_clearance.py public/assets/tilemapWorld3.json
+"""
+import json
+import math
+import re
+import sys
+from collections import deque
+
+TILE = 32
+GRAVITY = 720.0
+JUMP_RISE = 144.5           # measured full held jump, px
+RUN_SPEED = 250.0           # Player.js this.speed
+MAX_STAIR_RISE = 2 * TILE   # 64px
+MIN_TREAD = 3 * TILE        # 96px
+
+
+def player_body(repo_root="."):
+    """Read the real physics body size from Player.js."""
+    src = open(f"{repo_root}/src/things/Player.js").read()
+    scale = float(re.search(r"setScale\(([\d.]+)\)", src).group(1))
+    w, h = re.search(r"setSize\((\d+),\s*(\d+)\)", src).groups()
+    return float(w) * scale, float(h) * scale
+
+
+class MapSim:
+    def __init__(self, tilemap, body_w, body_h):
+        self.W = tilemap["width"]
+        self.H = tilemap["height"]
+        self.solid = [[False] * self.W for _ in range(self.H)]
+        self.objects = []
+        for layer in tilemap["layers"]:
+            if layer["name"] in ("walls", "walls2"):
+                for i, gid in enumerate(layer["data"]):
+                    if gid:
+                        self.solid[i // self.W][i % self.W] = True
+            elif layer["type"] == "objectgroup":
+                self.objects = layer["objects"]
+        self.bw = body_w
+        self.bh = body_h
+
+    def box_hits(self, x, y):
+        """Body box with top-left (x, y) vs solid tiles."""
+        x0, x1 = int(x // TILE), int((x + self.bw - 0.01) // TILE)
+        y0, y1 = int(y // TILE), int((y + self.bh - 0.01) // TILE)
+        for ty in range(y0, y1 + 1):
+            for tx in range(x0, x1 + 1):
+                if 0 <= tx < self.W and 0 <= ty < self.H and self.solid[ty][tx]:
+                    return True
+        return False
+
+    def grounded(self, x, feet_y):
+        """Box fits with feet at feet_y and floor directly below."""
+        if self.box_hits(x, feet_y - self.bh):
+            return False
+        ty = int(feet_y // TILE)
+        if feet_y % TILE > 0.5:
+            return False
+        x0, x1 = int(x // TILE), int((x + self.bw - 0.01) // TILE)
+        return any(0 <= tx < self.W and 0 <= ty < self.H and self.solid[ty][tx]
+                   for tx in range(x0, x1 + 1))
+
+    def fall(self, x, feet_y, max_fall=1400):
+        """Drop straight down from (x, feet_y); return landing feet_y or None."""
+        y = feet_y
+        while y - feet_y < max_fall:
+            y += 4
+            if self.box_hits(x, y - self.bh):
+                # settle on the tile top we just entered
+                ty = int((y - 0.01) // TILE)
+                feet = ty * TILE
+                return feet if self.grounded(x, feet) else None
+        return None
+
+    def jump(self, x, feet_y, vx, rise=JUMP_RISE):
+        """Simulate a ground jump; return (land_x, land_feet_y) or None.
+
+        Axis-separated AABB movement, dt=1/240. No flap, no wall-run:
+        hitting a wall kills horizontal velocity, hitting a ceiling
+        kills upward velocity — exactly what the body does in game.
+        """
+        vy = -math.sqrt(2 * GRAVITY * rise)
+        px, py = x, feet_y - self.bh  # top-left
+        dt = 1 / 240
+        for _ in range(240 * 3):
+            # horizontal
+            nx = px + vx * dt
+            if self.box_hits(nx, py):
+                vx = 0
+            else:
+                px = nx
+            # vertical
+            vy += GRAVITY * dt
+            ny = py + vy * dt
+            if self.box_hits(px, ny):
+                if vy > 0:
+                    ty = int((ny + self.bh - 0.01) // TILE)
+                    feet = ty * TILE
+                    if self.grounded(px, feet):
+                        return px, feet
+                    return None
+                vy = 0
+            else:
+                py = ny
+            if py > self.H * TILE:
+                return None
+        return None
+
+    def headroom(self, x, feet_y):
+        """Clear px above the feet across the body span."""
+        x0, x1 = int(x // TILE), int((x + self.bw - 0.01) // TILE)
+        best = 10 ** 9
+        for tx in range(x0, x1 + 1):
+            ty = int(feet_y // TILE) - 1
+            clear = 0
+            while ty >= 0 and not (0 <= tx < self.W and self.solid[ty][tx]):
+                clear += TILE
+                ty -= 1
+            # partial tile at feet level
+            clear -= int(feet_y % TILE)
+            best = min(best, clear)
+        return best
+
+    def corridor_width(self, x, feet_y):
+        """Horizontal clear span at body mid-height, px."""
+        ty = int((feet_y - self.bh / 2) // TILE)
+        cx = int((x + self.bw / 2) // TILE)
+        left = cx
+        while left - 1 >= 0 and not self.solid[ty][left - 1]:
+            left -= 1
+        right = cx
+        while right + 1 < self.W and not self.solid[ty][right + 1]:
+            right += 1
+        return (right - left + 1) * TILE
+
+    def surfaces(self):
+        """Horizontal solid runs with air above: (x0, x1, top_y) px."""
+        out = []
+        for ty in range(self.H):
+            tx = 0
+            while tx < self.W:
+                if self.solid[ty][tx] and (ty == 0 or not self.solid[ty - 1][tx]):
+                    x0 = tx
+                    while tx < self.W and self.solid[ty][tx] \
+                            and (ty == 0 or not self.solid[ty - 1][tx]):
+                        tx += 1
+                    out.append((x0 * TILE, tx * TILE, ty * TILE))
+                else:
+                    tx += 1
+        return out
+
+
+def validate(tilemap, optional_rects=(), repo_root=".", label="map"):
+    """Return list of error strings (empty = pass).
+
+    optional_rects: tile rects (x0, y0, x1, y1) exempt from the
+    headroom/rise/tread audits (secret hops, dodge platforms).
+    Required targets must be reachable without entering them.
+    """
+    body_w, body_h = player_body(repo_root)
+    sim = MapSim(tilemap, body_w, body_h)
+    errors = []
+
+    def in_optional(x, feet_y):
+        tx, ty = x // TILE, feet_y // TILE  # surface row
+        return any(x0 <= tx <= x1 and y0 <= ty <= y1
+                   for (x0, y0, x1, y1) in optional_rects)
+
+    spawn = next((o for o in sim.objects if o["name"] == "spawnPlayer"), None)
+    if spawn is None:
+        return [f"{label}: no spawnPlayer"]
+    sx = spawn["x"] + TILE / 2 - body_w / 2
+    start_feet = sim.fall(sx, spawn["y"] + TILE)
+    if start_feet is None:
+        return [f"{label}: spawn has no floor below"]
+    start = (round(sx / 8) * 8, start_feet)
+
+    # BFS over grounded body positions (x sampled every 8px).
+    seen = {start}
+    q = deque([start])
+    rise_violations = set()
+    while q:
+        x, feet = q.popleft()
+        moves = []
+        for dx in (-8, 8):  # walk (with fall off edges)
+            nx = x + dx
+            if sim.grounded(nx, feet):
+                moves.append((nx, feet, 0))
+            elif not sim.box_hits(nx, feet - body_h):
+                land = sim.fall(nx, feet)
+                if land is not None:
+                    moves.append((round(nx / 8) * 8, land, 0))
+        # Full jump and short hop (variable jump height): stair hops
+        # use the short one and clear slabs a full jump would bonk.
+        for vx in (-RUN_SPEED, -200, -140, -80, 0, 80, 140, 200, RUN_SPEED):
+          for rise in (JUMP_RISE, 80):
+            r = sim.jump(x, feet, vx, rise)
+            if r:
+                lx, lfeet = r
+                moves.append((round(lx / 8) * 8, lfeet, feet - lfeet))
+        for nx, nfeet, rise in moves:
+            if (nx, nfeet) in seen:
+                continue
+            if not sim.grounded(nx, nfeet):
+                continue
+            if rise > MAX_STAIR_RISE and not in_optional(nx, nfeet) \
+                    and not in_optional(x, feet):
+                # Shortcut jumps that skip a step are fine in game;
+                # the required route just may not depend on them.
+                # Excluding them here means required targets must be
+                # reachable by rise<=2 hops alone.
+                continue
+            seen.add((nx, nfeet))
+            q.append((nx, nfeet))
+
+    # Headroom + corridor audits on required-route standing spots.
+    headroom_min = body_h + TILE
+    corridor_min = body_w + TILE
+    # Surface-level audit: every reachable floor/step surface must
+    # offer a standing area with full headroom and corridor width.
+    # (The edge column of a tread under the next landing may be low;
+    # what matters is the step itself is usable with room to pass.)
+    surfaces = {}
+    for x, feet in seen:
+        if in_optional(x, feet):
+            continue
+        key = None
+        for (sx0, sx1, top) in sim.surfaces():
+            if top == feet and sx0 - body_w < x < sx1:
+                key = (sx0, sx1, top)
+                break
+        if key is None:
+            key = (x, x, feet)
+        cur = surfaces.get(key, (0, 0))
+        surfaces[key] = (max(cur[0], sim.headroom(x, feet)),
+                         max(cur[1], sim.corridor_width(x, feet)))
+    bad_head, bad_corr = set(), set()
+    for (sx0, sx1, top), (head, corr) in surfaces.items():
+        if in_optional((sx0 + sx1) / 2, top):
+            continue
+        if head < headroom_min:
+            bad_head.add((sx0 // TILE, top // TILE))
+        if corr < corridor_min:
+            bad_corr.add((sx0 // TILE, top // TILE))
+    for tx, ty in sorted(bad_head):
+        errors.append(f"{label}: headroom < body+1tile at tile {tx},{ty} "
+                      f"(feet row {ty})")
+    for tx, ty in sorted(bad_corr):
+        errors.append(f"{label}: corridor < body+1tile wide at tile {tx},{ty}")
+
+    # Tread audit: reachable surfaces narrower than 3 tiles.
+    for x0, x1, top in sim.surfaces():
+        if x1 - x0 >= MIN_TREAD:
+            continue
+        if any(x0 - body_w < x < x1 and feet == top for x, feet in seen):
+            if not in_optional((x0 + x1) / 2, top):
+                errors.append(f"{label}: tread {(x1 - x0) // TILE} tiles "
+                              f"< 3 at x{x0 // TILE}-{x1 // TILE - 1} row {top // TILE}")
+
+    # Required targets reachable (standing spot within 4 tiles below).
+    for o in sim.objects:
+        if o["name"] in ("spawnCheckpoint", "spawnFinishLine", "spawnBoss3"):
+            ox, oy = o["x"] + TILE / 2, o["y"]
+            ok = any(abs(x + body_w / 2 - ox) < 2 * TILE
+                     and 0 <= feet - oy <= 5 * TILE
+                     for x, feet in seen)
+            if not ok:
+                errors.append(f"{label}: {o['name']} at tile "
+                              f"{o['x'] // TILE},{o['y'] // TILE} unreachable "
+                              "by walk/jump body sim")
+    return errors
+
+
+if __name__ == "__main__":
+    path = sys.argv[1]
+    tilemap = json.load(open(path))
+    errs = validate(tilemap, label=path)
+    if errs:
+        print("\n".join(errs))
+        sys.exit(1)
+    print(f"{path}: clearance OK")
