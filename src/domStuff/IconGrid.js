@@ -68,6 +68,10 @@ export function addCard(icon, onClickHandler) {
     img.alt = icon.title ?? '';
     img.title = icon.title ?? '';
     img.money = icon.money ?? 1;
+    // Cards are tap/hold targets, not drag sources — without this the
+    // browser's native image drag hijacks a press-and-move, hiding the
+    // card mid-gesture with no drop target to land on.
+    img.draggable = false;
     img.style.outline = icon.locked ? '2px solid red' : ''; // Add red border if locked
 
     const label = document.createElement('div');
@@ -126,25 +130,6 @@ export function addCard(icon, onClickHandler) {
     wrapper.appendChild(img);
     wrapper.appendChild(label);
     iconGrid.appendChild(wrapper);
-
-    let draggedCard = null;
-
-    wrapper.addEventListener('dragstart', (e) => {
-        draggedCard = wrapper;
-        e.dataTransfer.effectAllowed = 'move';
-        setTimeout(() => wrapper.style.display = 'none', 0); // hide original
-    });
-
-    wrapper.addEventListener('dragend', () => {
-        draggedCard.style.display = 'block';
-        draggedCard = null;
-    });
-
-    wrapper.addEventListener('dragover', (e) => {
-        e.preventDefault(); // necessary to allow dropping
-        e.dataTransfer.dropEffect = 'move';
-    });
-
 
     wrapper.onmousedown = (e) => {
         if (e.button !== 0) return; // Only handle left mouse button

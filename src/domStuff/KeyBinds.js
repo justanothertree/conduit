@@ -57,6 +57,7 @@ export function addButton(imgSrc, key, action = 'Interact', row = 1, col = 1, wi
     img.className = 'kb-image';
     img.src = `assets/${imgSrc}.png`;
     img.alt = ''; // decorative — the button's aria-label carries the meaning
+    img.draggable = false; // press-and-move must not start a native image drag
 
     const label = document.createElement('div');
     label.className = 'kb-label';
@@ -95,6 +96,13 @@ export function addButton(imgSrc, key, action = 'Interact', row = 1, col = 1, wi
         // per frame, so repeat adds nothing there either (same class as
         // the chat Enter fix and the Phaser keydown-repeat guards).
         if (e.repeat) return;
+        // Typing in chat / the name box / a search field must not fire the
+        // mirrored buttons — '/' would toggle the whole bar mid-message.
+        // Same guard as the minimap's M key. Keyup stays unguarded so a
+        // key pressed in-game still releases if focus moved into a field.
+        const el = document.activeElement;
+        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'
+            || el.tagName === 'SELECT' || el.isContentEditable)) return;
         if (e.code === key) {
             active?.();
         }
@@ -141,6 +149,7 @@ export function addSettingsButton(callbackActive, callbackInActive, texture = 'S
     img.className = 'kb-settingsimage';
     img.src = 'assets/' + texture + '.png';
     img.alt = ''; // decorative — the button's aria-label carries the meaning
+    img.draggable = false; // press-and-move must not start a native image drag
 
     button.appendChild(img);
     kbGrid.appendChild(button);
