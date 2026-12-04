@@ -9,6 +9,16 @@ export default class FinishLine extends Pickup {
 
     playerCollide() {
         if (!this.scene.raceTimer) return;
+        // Community map: the time goes to the per-map leaderboard
+        // (EditorLevel.onCommunityFinish), not the JSONBin boards.
+        if (this.scene.communityMap) {
+            const time = this.scene.raceTime;
+            this.scene.time.removeEvent(this.scene.raceTimer)
+            delete this.scene.raceTimer;
+            this.setTint(0x00FF00);
+            this.scene.onCommunityFinish?.(time);
+            return;
+        }
         const level = this.scene.scene.key;
         const time = this.scene.raceTime.toFixed(2);
         const player = GameManager.name.text;

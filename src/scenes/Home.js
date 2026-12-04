@@ -5,6 +5,7 @@ import ScoreBoard from '../things/scoreBoard.js';
 import Shop from '../things/shop.js';
 import ShardShop from '../things/shardShop.js';
 import Vault from '../things/vault.js';
+import { installHomeMapButtons } from '../domStuff/communityMaps.js';
 
 export default class Home extends BaseGame {
     constructor() {
@@ -23,6 +24,7 @@ export default class Home extends BaseGame {
         this.setupShardShop();
         this.spawnBonusCard();
         this.setupVault();
+        installHomeMapButtons(this);
 
         this.network.socket.emit('highScoreRequest');
     }

@@ -9,7 +9,8 @@
 // two of them, and the discrete keys were never gated at all, so
 // T/R could transition the scene and strand a panel over the next
 // one). A future panel only needs its id added here.
-export const DOM_PANEL_IDS = ['inventory-panel', 'shard-shop', 'world3-pick'];
+export const DOM_PANEL_IDS = ['inventory-panel', 'shard-shop', 'world3-pick',
+    'community-maps', 'community-finish'];
 
 // Is any DOM panel open? `exceptId` ignores one panel — the C key
 // opens the inventory, so it must not block on the inventory itself,

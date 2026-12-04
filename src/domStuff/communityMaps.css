@@ -1,0 +1,334 @@
+/* Community Maps browser + finish panel + Home entry buttons.
+   DOM panels like inventory/shop: z-index 20, above the touch
+   overlay (10) and the minimap (15), 44px+ tap targets,
+   phone-first (360px portrait clean). */
+
+#community-maps,
+#community-finish {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: system-ui, sans-serif;
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+#community-maps .cm-backdrop,
+#community-finish .cm-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(4, 4, 10, 0.72);
+}
+
+#community-maps .cm-panel,
+#community-finish .cm-panel {
+  position: relative;
+  width: min(480px, 94vw);
+  max-height: min(86vh, 720px);
+  display: flex;
+  flex-direction: column;
+  background: #161624;
+  color: #eee;
+  border: 2px solid #66ffee;
+  border-radius: 14px;
+  padding: 12px;
+  box-sizing: border-box;
+}
+
+.cm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cm-title {
+  font-weight: 800;
+  letter-spacing: 1px;
+  font-size: 17px;
+}
+
+.cm-close {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 22px;
+  color: #eee;
+  background: #2a2a3d;
+  border: 1px solid #44445e;
+  border-radius: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.cm-controls {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.cm-sort {
+  flex: 1;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #ccc;
+  background: #2a2a3d;
+  border: 1px solid #44445e;
+  border-radius: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.cm-sort-active {
+  background: #14532d;
+  border-color: #66ffee;
+  color: #fff;
+}
+
+.cm-search {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cm-search-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 16px; /* 16px stops iOS focus zoom */
+  color: #fff;
+  background: #0e0e18;
+  border: 1px solid #44445e;
+  border-radius: 10px;
+  box-sizing: border-box;
+}
+
+.cm-search-btn {
+  min-height: 44px;
+  padding: 8px 16px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+  background: #166534;
+  border: 1px solid #4ade80;
+  border-radius: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.cm-search-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.cm-body {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  min-height: 0;
+}
+
+.cm-note {
+  padding: 14px 6px;
+  color: #bbb;
+  font-size: 15px;
+  text-align: center;
+}
+
+.cm-error {
+  color: #ff8888;
+}
+
+.cm-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.cm-row-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 12px;
+  text-align: left;
+  color: #eee;
+  background: #222236;
+  border: 1px solid #44445e;
+  border-radius: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-sizing: border-box;
+}
+
+.cm-row-main:disabled {
+  opacity: 0.6;
+}
+
+.cm-row-title {
+  font-size: 16px;
+  font-weight: 700;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-row-meta {
+  font-size: 13px;
+  color: #9aa;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-row-times {
+  min-width: 64px;
+  min-height: 56px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #cde;
+  background: #2a2a3d;
+  border: 1px solid #44445e;
+  border-radius: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.cm-row-times-box {
+  flex-basis: 100%;
+  background: #10101c;
+  border: 1px solid #33334a;
+  border-radius: 10px;
+  padding: 6px 10px;
+  box-sizing: border-box;
+}
+
+.cm-times {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cm-time-row {
+  display: flex;
+  gap: 8px;
+  padding: 5px 2px;
+  font-size: 15px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.cm-time-row:last-child {
+  border-bottom: none;
+}
+
+.cm-time-rank {
+  min-width: 34px;
+  color: #9aa;
+  text-align: right;
+}
+
+.cm-time-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-time-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.cm-times-empty {
+  padding: 8px 2px;
+  color: #9aa;
+  font-size: 14px;
+}
+
+.cm-finish-map {
+  text-align: center;
+  font-size: 16px;
+  color: #cde;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-finish-time {
+  text-align: center;
+  font-size: 44px;
+  font-weight: 800;
+  color: #66ffee;
+  margin: 4px 0 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.cm-action {
+  flex: 1;
+  min-height: 48px;
+  padding: 8px 10px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+  background: #2a2a3d;
+  border: 1px solid #66ffee;
+  border-radius: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* Home entry buttons: top-center row, clear of the health bar
+   (top-left), pause button + minimap (top-right) and the touch
+   controls (bottom corners). */
+#home-map-buttons {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 16;
+  display: flex;
+  gap: 8px;
+  font-family: system-ui, sans-serif;
+}
+
+.cm-home-btn {
+  min-height: 48px;
+  padding: 10px 16px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(20, 20, 36, 0.88);
+  border: 2px solid #66ffee;
+  border-radius: 12px;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+
+/* Narrow portrait: health bar + minimap crowd the top corners, so
+   drop the row below them rather than squeezing. */
+@media (max-width: 520px) {
+  #home-map-buttons {
+    top: calc(env(safe-area-inset-top, 0px) + 96px);
+  }
+}

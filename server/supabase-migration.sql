@@ -1,0 +1,48 @@
+-- Community maps schema for Conduit (Supabase Postgres).
+-- Evan: run this once in the Supabase SQL editor for the dedicated
+-- project, then set SUPABASE_URL + SUPABASE_SERVICE_KEY in the
+-- Render service env. The server is the only client (service key);
+-- RLS is enabled with no public policies, so the anon/public key
+-- can read and write nothing.
+
+create table if not exists public.maps (
+  code        text primary key,
+  title       text not null,
+  author      text not null default 'anonymous',
+  json        jsonb not null,
+  route_tiles double precision not null default 0,
+  plays       integer not null default 0,
+  hidden      boolean not null default false,
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.map_times (
+  id           bigint generated always as identity primary key,
+  map_code     text not null references public.maps(code) on delete cascade,
+  player_name  text not null default 'anonymous',
+  time_seconds double precision not null,
+  created_at   timestamptz not null default now()
+);
+
+create index if not exists maps_created_at_idx
+  on public.maps (created_at desc) where not hidden;
+create index if not exists maps_plays_idx
+  on public.maps (plays desc, created_at desc) where not hidden;
+create index if not exists map_times_map_time_idx
+  on public.map_times (map_code, time_seconds asc);
+
+alter table public.maps enable row level security;
+alter table public.map_times enable row level security;
+-- No policies on purpose: only the service key (which bypasses RLS)
+-- may touch these tables, and it lives only in Render env vars.
+
+-- Atomic play counter (server calls this via PostgREST RPC).
+create or replace function public.increment_map_plays(p_code text)
+returns void
+language sql
+as $$
+  update public.maps set plays = plays + 1
+  where code = p_code and not hidden;
+$$;
+
+-- Hide a map (Evan, in the SQL editor):  update public.maps set hidden = true where code = 'ABC123';

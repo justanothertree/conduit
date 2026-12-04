@@ -5,6 +5,7 @@ import { Server } from 'socket.io';
 import repl from 'repl';
 import fetch from 'node-fetch';
 import cors from 'cors';
+import { registerMapsApi } from './mapsApi.js';
 
 // JSONBin credentials live in the environment, never in the repo: the
 // old hardcoded values are already in the public git history
@@ -174,6 +175,13 @@ app.use(cors({
   methods: ['GET', 'POST'],
   credentials: true
 }));
+
+// Render sits behind one proxy hop; req.ip (used for API rate
+// limits) should be the real client, not the proxy.
+app.set('trust proxy', 1);
+
+// Community maps API (Supabase-backed; see mapsApi.js).
+registerMapsApi(app);
 
 const io = new Server(server, {
   cors: {

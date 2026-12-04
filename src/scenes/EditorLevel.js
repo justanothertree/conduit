@@ -1,5 +1,8 @@
 import BaseGame from "./_basegame.js";
 import GameManager from "../things/GameManager.js";
+import {
+    COMMUNITY_META_KEY, recordPlay, showFinishPanel,
+} from "../domStuff/communityMaps.js";
 
 // Play-test scene for the level editor (#editor). It is only registered
 // in the game config when the URL hash is #editor-play (see main.js),
@@ -78,6 +81,27 @@ function loadPlayMap() {
 let prePlaySnapshot = null;
 const SNAPSHOT_FIELDS = ['power', 'upgrades', 'collectedItems', 'cards', 'bestRuns', 'flags'];
 
+// Community-map run state, module-level so a death-restart (scene
+// restart) keeps the race clock running from the original spawn —
+// standard race behavior. A fresh entry, Play again, or the Restart
+// button clears it and the next create() starts a new run (and
+// records a new play).
+let communityRun = null;
+
+function communityMeta() {
+    const match = window.location.hash.match(/^#map=([A-Za-z0-9]+)$/);
+    if (!match) return null;
+    let meta = {};
+    try {
+        meta = JSON.parse(localStorage.getItem(COMMUNITY_META_KEY)) || {};
+    } catch { /* meta is display-only; the code comes from the hash */ }
+    return {
+        code: match[1].toUpperCase(),
+        title: meta.code === match[1].toUpperCase() ? (meta.title ?? '') : '',
+        author: meta.code === match[1].toUpperCase() ? (meta.author ?? '') : '',
+    };
+}
+
 export default class EditorLevel extends BaseGame {
     constructor() {
         super('EditorLevel');
@@ -88,6 +112,25 @@ export default class EditorLevel extends BaseGame {
     }
 
     create() {
+        // Community mode (#map=CODE): same scene, same editorPlaytest
+        // non-persistence protections, plus race timing against the
+        // per-map leaderboard. The map itself was stashed by main.js
+        // (share-link fetch) or the browser panel before navigating.
+        this.communityMap = communityMeta();
+        let continuingRun = false;
+        if (this.communityMap) {
+            if (!communityRun || communityRun.code !== this.communityMap.code
+                || communityRun.finished) {
+                communityRun = {
+                    code: this.communityMap.code,
+                    startedAt: performance.now(),
+                    finished: false,
+                };
+                recordPlay(this.communityMap.code).catch(() => {});
+            } else {
+                continuingRun = true;
+            }
+        }
         if (!prePlaySnapshot) {
             prePlaySnapshot = Object.fromEntries(SNAPSHOT_FIELDS.map(
                 (f) => [f, JSON.parse(JSON.stringify(GameManager[f]))]));
@@ -122,6 +165,35 @@ export default class EditorLevel extends BaseGame {
             GameManager.useLastLocation = false;
             this.spawnPlayer(96, 96);
         }
+        // Death/respawn restarts the scene and setupRaceTimer zeroed
+        // the clock; put back the elapsed run time so dying costs
+        // time instead of resetting it.
+        if (continuingRun && this.raceTimer) {
+            this.raceTime = (performance.now() - communityRun.startedAt) / 1000;
+            this.raceTimeText?.setText(this.raceTime.toFixed(2));
+        }
+    }
+
+    // Finish line reached in community mode (finishLine.js routes
+    // here instead of the JSONBin boards): submit + leaderboard.
+    onCommunityFinish(time) {
+        if (!this.communityMap || communityRun?.finished) return;
+        if (communityRun) communityRun.finished = true;
+        showFinishPanel({
+            code: this.communityMap.code,
+            title: this.communityMap.title,
+            time,
+            onPlayAgain: () => this.restartCommunityRun(),
+        });
+    }
+
+    // Explicit restart (button / Play again): fresh clock, fresh
+    // checkpoint, new play counted on the next create().
+    restartCommunityRun() {
+        communityRun = null;
+        GameManager.checkpoint = null;
+        GameManager.useLastLocation = false;
+        this.scene.restart();
     }
 
     // Checkpoint-aware spawn, same shape as World3's: a checkpoint
@@ -136,19 +208,18 @@ export default class EditorLevel extends BaseGame {
     }
 }
 
-// DOM "back to editor" button shown over the play-test. Plain DOM (not
-// Phaser) so it stays tappable above the canvas and touch controls;
-// 44px+ target, safe-area aware. Returning reloads into #editor,
-// where the autosaved map is exactly as it was left.
-export function installBackToEditorButton() {
-    if (document.getElementById('editor-back-btn')) return;
+// DOM corner buttons over the play-test / community run. Plain DOM
+// (not Phaser) so they stay tappable above the canvas and touch
+// controls; 44px+ targets, safe-area aware.
+function cornerButton(id, label, top, onClick) {
+    if (document.getElementById(id)) return;
     const btn = document.createElement('button');
-    btn.id = 'editor-back-btn';
+    btn.id = id;
     btn.type = 'button';
-    btn.textContent = '← Editor';
+    btn.textContent = label;
     btn.style.cssText = [
         'position:fixed',
-        'top:calc(env(safe-area-inset-top, 0px) + 10px)',
+        `top:calc(env(safe-area-inset-top, 0px) + ${top}px)`,
         'left:calc(env(safe-area-inset-left, 0px) + 10px)',
         'z-index:100000',
         'min-height:44px',
@@ -161,8 +232,26 @@ export function installBackToEditorButton() {
         'cursor:pointer',
         'touch-action:manipulation',
     ].join(';');
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', onClick);
+    document.body.appendChild(btn);
+}
+
+// Returning reloads into #editor, where the autosaved map is
+// exactly as it was left.
+export function installBackToEditorButton() {
+    cornerButton('editor-back-btn', '\u2190 Editor', 10, () => {
         window.location.href = window.location.pathname + '#editor';
     });
-    document.body.appendChild(btn);
+}
+
+// Community run exits: Home (full reload, so the saved-area boot
+// lands on Home) and Restart (fresh race clock — death/respawn
+// keeps the clock, this resets it).
+export function installCommunityMapButtons() {
+    cornerButton('community-home-btn', '\u2190 Home', 10, () => {
+        window.location.href = window.location.pathname;
+    });
+    cornerButton('community-restart-btn', 'Restart', 62, () => {
+        document.activeGameScene?.restartCommunityRun?.();
+    });
 }

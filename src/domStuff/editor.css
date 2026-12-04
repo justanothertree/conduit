@@ -168,3 +168,79 @@
   cursor: pointer;
   touch-action: manipulation;
 }
+
+/* Publish modal: title/author form + share code/link result. */
+#conduit-editor .ed-publish-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  background: rgba(8, 8, 16, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  box-sizing: border-box;
+}
+
+#conduit-editor .ed-publish-modal[hidden] { display: none; }
+
+#conduit-editor .ed-publish-card {
+  width: min(420px, 94vw);
+  background: #1a1a28;
+  border: 2px solid #66ffee;
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+}
+
+#conduit-editor .ed-publish-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  color: #bbb;
+}
+
+#conduit-editor .ed-publish-card input {
+  min-height: 48px;
+  padding: 8px 12px;
+  font-size: 16px;
+  color: #fff;
+  background: #0e0e18;
+  border: 1px solid #44445e;
+  border-radius: 10px;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+#conduit-editor .ed-publish-status {
+  font-size: 14px;
+  color: #cde;
+  min-height: 18px;
+}
+
+#conduit-editor .ed-publish-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 15px;
+}
+
+#conduit-editor .ed-publish-result[hidden] { display: none; }
+
+#conduit-editor .ed-publish-actions {
+  display: flex;
+  gap: 8px;
+}
+
+#conduit-editor .ed-publish-actions button { flex: 1; }
+
+#conduit-editor button.ed-publish {
+  background: #14532d;
+  border-color: #4ade80;
+  font-weight: 700;
+  color: #fff;
+}

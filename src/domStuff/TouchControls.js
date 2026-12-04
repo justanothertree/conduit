@@ -12,6 +12,7 @@ import './touchControls.css';
 import { computeJoystickInput } from './touchAim.js';
 import { getChatting } from './Chat.js';
 import { isDomPanelOpen } from './domPanels.js';
+import { openCommunityMaps } from './communityMaps.js';
 
 const SETTINGS_KEY = 'conduitTouchSettings';
 const DEFAULTS = { size: 1, opacity: 0.75, leftHanded: false };
@@ -314,6 +315,12 @@ export function setupTouchControls() {
         else gs.invMenu.openPanel();
     });
     menuButton('Home', () => emitGameKey('keydown-T'));
+    // Player maps: Editor reloads into #editor (game not booted
+    // there); Maps opens the Community Maps browser over the game.
+    menuButton('Editor', () => {
+        window.location.href = `${window.location.pathname}#editor`;
+    });
+    menuButton('Maps', () => openCommunityMaps());
     menuButton('Respawn', () => emitGameKey('keydown-R'));
     menuButton('Settings', () => {
         gameScene()?.scene.get('EscMenu')?.input.keyboard.emit('keydown-ESC');

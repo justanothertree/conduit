@@ -23,6 +23,9 @@
 // rise, 1-tile shafts) live while editing.
 
 import './editor.css';
+import {
+    publishMap, shareLink, savedPlayerName, TITLE_MAX, NAME_MAX,
+} from './communityMaps.js';
 
 const TILE = 32;
 const SHEET_COLS = 30;
@@ -245,6 +248,7 @@ export function initEditor() {
         </select>
         <button data-act="import">Import</button>
         <button data-act="export">Export</button>
+        <button class="ed-publish" data-act="publish">Publish</button>
         <input type="file" accept=".json,application/json" hidden>
       </div>
       <div class="ed-canvas-wrap"><canvas class="ed-map"></canvas></div>
@@ -262,6 +266,27 @@ export function initEditor() {
           <button data-act="picker-close">Done</button>
         </div>
         <div class="ed-picker-scroll"><canvas width="960" height="960"></canvas></div>
+      </div>
+      <div class="ed-publish-modal" hidden>
+        <div class="ed-publish-card" role="dialog" aria-label="Publish map">
+          <strong>Publish map</strong>
+          <label>Title
+            <input data-pub="title" type="text" maxlength="60" placeholder="My map">
+          </label>
+          <label>Author
+            <input data-pub="author" type="text" maxlength="24" placeholder="Your name">
+          </label>
+          <div class="ed-publish-status"></div>
+          <div class="ed-publish-result" hidden>
+            <div>Map code: <strong data-pub="code"></strong></div>
+            <input data-pub="link" type="text" readonly aria-label="Share link">
+            <button data-act="publish-copy">Copy link</button>
+          </div>
+          <div class="ed-publish-actions">
+            <button data-act="publish-cancel">Cancel</button>
+            <button class="ed-publish" data-act="publish-send">Publish</button>
+          </div>
+        </div>
       </div>`;
     document.body.appendChild(root);
 
@@ -940,6 +965,7 @@ export function initEditor() {
         if (act === 'undo') undo();
         else if (act === 'redo') redo();
         else if (act === 'play') play();
+        else if (act === 'publish') openPublish();
         else if (act === 'new') {
             const size = prompt('New map size (width×height in tiles):', '100x60');
             if (!size) return;
@@ -986,6 +1012,62 @@ export function initEditor() {
             replaceMap(JSON.parse(await file.text()), `imported ${file.name}`);
         } catch (err) {
             alert(`Couldn't import: ${err.message}`);
+        }
+    });
+
+    // ----- publish to Community Maps -----
+    const publishModal = root.querySelector('.ed-publish-modal');
+    const pubTitle = root.querySelector('[data-pub="title"]');
+    const pubAuthor = root.querySelector('[data-pub="author"]');
+    const pubStatus = root.querySelector('.ed-publish-status');
+    const pubResult = root.querySelector('.ed-publish-result');
+    const pubCode = root.querySelector('[data-pub="code"]');
+    const pubLink = root.querySelector('[data-pub="link"]');
+    const pubSend = root.querySelector('[data-act="publish-send"]');
+
+    function openPublish() {
+        if (!pubAuthor.value) pubAuthor.value = savedPlayerName();
+        pubStatus.textContent = '';
+        pubResult.hidden = true;
+        pubSend.disabled = false;
+        publishModal.hidden = false;
+        pubTitle.focus();
+    }
+
+    async function sendPublish() {
+        const title = pubTitle.value.trim().slice(0, TITLE_MAX);
+        const author = pubAuthor.value.trim().slice(0, NAME_MAX);
+        if (!title || !author) {
+            pubStatus.textContent = 'Give the map a title and author name.';
+            return;
+        }
+        pubSend.disabled = true;
+        pubStatus.textContent = 'Publishing\u2026';
+        try {
+            const { code } = await publishMap(title, author, map);
+            // Code/link are server strings: textContent/value only.
+            pubCode.textContent = code;
+            pubLink.value = shareLink(code);
+            pubResult.hidden = false;
+            pubStatus.textContent = 'Published! Anyone with the link can play it.';
+        } catch (err) {
+            pubStatus.textContent = err.message;
+        } finally {
+            pubSend.disabled = false;
+        }
+    }
+
+    publishModal.addEventListener('click', (e) => {
+        const act = e.target.closest('[data-act]')?.dataset.act;
+        if (act === 'publish-cancel' || e.target === publishModal) {
+            publishModal.hidden = true;
+        } else if (act === 'publish-send') {
+            sendPublish();
+        } else if (act === 'publish-copy') {
+            pubLink.select();
+            navigator.clipboard?.writeText(pubLink.value)
+                .then(() => { pubStatus.textContent = 'Link copied.'; })
+                .catch(() => { pubStatus.textContent = 'Copy the link above.'; });
         }
     });
 
