@@ -118,6 +118,15 @@ function normalizeMap(map) {
         || !Number.isFinite(map.width) || !Number.isFinite(map.height)) {
         throw new Error('not a Tiled map (missing layers/width/height)');
     }
+    // Same 10-400 limit New uses, whole numbers only: an oversized
+    // import (6000x6000) froze the tab building layer data and then
+    // failed autosave. Reject before allocating anything.
+    if (!Number.isInteger(map.width) || !Number.isInteger(map.height)
+        || map.width < 10 || map.width > 400
+        || map.height < 10 || map.height > 400) {
+        throw new Error(
+            `map size ${map.width}x${map.height} out of range (10-400 tiles, whole numbers)`);
+    }
     const { width, height } = map;
     let nextLayerId = Math.max(0, ...map.layers.map((l) => l.id || 0)) + 1;
     for (const name of TILE_LAYERS) {
@@ -142,6 +151,10 @@ function normalizeMap(map) {
         map.layers.push(objects);
     }
     if (!Array.isArray(objects.objects)) objects.objects = [];
+    // Drop objects with non-numeric positions — they'd spawn at NaN
+    // and break rendering/hit-testing in the editor and the game.
+    objects.objects = objects.objects.filter(
+        (o) => o && Number.isFinite(o.x) && Number.isFinite(o.y));
     map.nextlayerid = nextLayerId;
     map.nextobjectid = Math.max(map.nextobjectid || 1,
         ...objects.objects.map((o) => (o.id || 0) + 1));
@@ -731,8 +744,9 @@ export function initEditor() {
             strokeTo(tx, ty);
         } else if (moveDrag) {
             if (!moveDrag.snapped) { pushUndo(); moveDrag.snapped = true; }
-            moveDrag.obj.x = Math.round(wx / TILE) * TILE;
-            moveDrag.obj.y = Math.round(wy / TILE) * TILE;
+            // Snap to tile centres, same as placement (placeObject).
+            moveDrag.obj.x = Math.floor(wx / TILE) * TILE + TILE / 2;
+            moveDrag.obj.y = Math.floor(wy / TILE) * TILE + TILE / 2;
             afterEdit();
         } else {
             setStatus();
@@ -911,8 +925,9 @@ export function initEditor() {
 
     // ----- top bar actions -----
     function replaceMap(next, label) {
+        const normalized = normalizeMap(next); // throws before undo push
         pushUndo();
-        map = normalizeMap(next);
+        map = normalized;
         selected = null;
         clearance = computeClearance(map);
         initialCamera();

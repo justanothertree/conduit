@@ -2,6 +2,7 @@ import GameManager from "../things/GameManager.js";
 import NetworkManager from "../things/NetworkManager.js";
 import { getRank } from "../things/RankSystem.js";
 import { isTouchDevice } from "../domStuff/TouchControls.js";
+import { minimapBox } from "../domStuff/minimap.js";
 
 // Reads env(safe-area-inset-left) — 0 on devices without a notch. The
 // Phaser canvas is full-bleed (viewport-fit=cover), so the left HUD
@@ -168,15 +169,31 @@ export default class PlayerUI extends Phaser.Scene {
     // it would render underneath the button). Desktop widths keep cx at
     // true center — unchanged.
     bossBarCx() {
-        const w = this.scale.width;
-        return w < 520 ? (w - 84) / 2 : w / 2;
+        return this.bossBarLayout().cx;
     }
 
     bossBarW() {
+        return this.bossBarLayout().w;
+    }
+
+    // Bar center + width together, because the minimap (top-right
+    // DOM overlay) can claim part of the top band: when its box
+    // reaches into the bar's vertical range, the bar fits in the
+    // space left of it instead of sliding underneath. Narrow
+    // portrait puts the minimap below the health bar (top 184), so
+    // it never constrains the bar there; wide desktop spans clear
+    // it entirely and keep the original layout.
+    bossBarLayout() {
         const w = this.scale.width;
-        // Narrow: the bar must fit left of the pause button, not just
-        // centered clear of it — otherwise it overflows the left edge.
-        return Math.min(600, w < 520 ? w - 84 : w - 40);
+        let cx = w < 520 ? (w - 84) / 2 : w / 2;
+        let bw = Math.min(600, w < 520 ? w - 84 : w - 40);
+        const box = minimapBox();
+        if (box && box.top < 180 && cx + bw / 2 > box.left - 8) {
+            const right = box.left - 8;
+            bw = Math.min(bw, right - 20);
+            cx = 20 + bw / 2;
+        }
+        return { cx, w: Math.max(80, bw) };
     }
 
     // Place the bar relative to the actual HUD text bounds, not a
@@ -195,6 +212,11 @@ export default class PlayerUI extends Phaser.Scene {
             if (t?.getBounds) boxes.push(t.getBounds());
         }
         boxes.push({ left: this.scale.width - 220, right: this.scale.width, bottom: 52 });
+        // Minimap footprint, when it reaches into the bar's band
+        // (bossBarLayout already shrinks the bar clear of it; this
+        // is the belt-and-braces drop-below if they still overlap).
+        const box = minimapBox();
+        if (box && box.top < 180) boxes.push(box);
         for (const b of boxes) {
             if (b.right > left && b.left < right) {
                 y = Math.max(y, b.bottom + 34);
@@ -356,11 +378,20 @@ export default class PlayerUI extends Phaser.Scene {
         this.rightWeaponIcon.y = height - touchClusterLift();
         this.textBoxX = width / 2;
         this.textBoxY = height / 2 + 100;
-        // Keep the boss bar centered if the window/phone rotates mid-fight.
-        const cx = this.bossBarCx();
-        if (this.bossBarBg) this.bossBarBg.x = cx;
-        if (this.bossBar && this.bossBarWidth) this.bossBar.x = cx - this.bossBarWidth / 2;
-        if (this.bossText) this.bossText.x = cx;
+        // Keep the boss bar fitted if the window/phone rotates
+        // mid-fight: center, width, AND height all recalculate
+        // (portrait<->landscape changes which HUD text the bar must
+        // drop below, and where the minimap sits).
+        if (this.bossBarBg && this.bossBar) {
+            const { cx, w: bw } = this.bossBarLayout();
+            const barY = this.bossBarY(cx, bw);
+            this.bossBarBg.setPosition(cx, barY).setSize(bw, 22);
+            this.bossBarWidth = bw - 4;
+            this.bossBar.setPosition(cx - this.bossBarWidth / 2, barY)
+                .setSize(this.bossBarWidth, 16);
+            if (this.bossText) this.bossText.setPosition(cx, barY - 22);
+            this.updateBossBar();
+        }
     }
 
     setWeaponIcon(name = 'shurikan', slot = 0) {

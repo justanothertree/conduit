@@ -12,6 +12,22 @@ import { addSettingsButton } from '../domStuff/KeyBinds.js';
 import { isDomPanelOpen } from '../domStuff/domPanels.js';
 import { changeCollision } from '../myFunctions.js';
 
+// Object names a tilemap may dispatch to spawn methods. Maps are
+// untrusted input (editor imports, shared maps): dispatching any
+// obj.name would let a map call scene/spawnManager internals
+// ("scene", "constructor", "cleanupScene", ...) and break the boot.
+// Fixed list: the editor's OBJECT_TYPES plus every name the shipped
+// maps use. Anything else is skipped silently.
+const SPAWN_ALLOWLIST = new Set([
+  'spawnAegis', 'spawnBat', 'spawnBomber', 'spawnBooster', 'spawnBoss',
+  'spawnBoss2', 'spawnBoss3', 'spawnCard', 'spawnCharger',
+  'spawnCheckpoint', 'spawnCoin', 'spawnDashBuff', 'spawnDuck',
+  'spawnFinishLine', 'spawnHarrier', 'spawnLaser', 'spawnMiniboss',
+  'spawnNeedler', 'spawnPlayer', 'spawnPortal', 'spawnShard',
+  'spawnSourceBlock', 'spawnSpitter', 'spawnSplitter', 'spawnSunman',
+  'spawnSwarmer', 'spawnText', 'spawnTurret', 'spawnWisp',
+]);
+
 export default class BaseGame extends Phaser.Scene {
   constructor(key) {
     super(key);
@@ -317,10 +333,11 @@ export default class BaseGame extends Phaser.Scene {
     this.tileObjects = this.tilemap.getObjectLayer('objects');
     if (!this.tileObjects) return;
     this.tileObjects.objects.forEach(obj => {
-      if (this.spawnManager[obj.name]) {
-        this.spawnManager[obj.name]?.(obj.x, obj.y, obj);
-      } else {
-        this[obj.name]?.(obj.x, obj.y, obj);
+      if (!SPAWN_ALLOWLIST.has(obj.name)) return;
+      const onManager = typeof this.spawnManager[obj.name] === 'function';
+      const fn = onManager ? this.spawnManager[obj.name] : this[obj.name];
+      if (typeof fn === 'function') {
+        fn.call(onManager ? this.spawnManager : this, obj.x, obj.y, obj);
       }
     });
 

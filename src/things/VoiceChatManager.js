@@ -10,11 +10,18 @@ export default class VoiceChatManager {
     this.remoteAudioElements = {};
     this.localStream = null;
     this.modifiedStream = null;
+    this.audioContext = null;
+    this.gainNode = null;
+    this._socketHandlersSetup = false;
 
     this.maxDistance = 1100;
   }
 
   async _initMic() {
+    // Already live (or mid-init: audioContext is set synchronously
+    // below, before the first await) — a second join click must not
+    // stack socket handlers or re-announce.
+    if (this.audioContext) return;
 
     try {
       this.audioContext = new AudioContext();
@@ -43,10 +50,26 @@ export default class VoiceChatManager {
 
     } catch (e) {
       console.error('❌ Failed to access mic:', e);
+      // Clear the half-open state: both Voice buttons guard on
+      // `if (!vc.audioContext)`, so leaving it set after a denied
+      // permission prompt made voice un-retryable until reload.
+      if (this.localStream) {
+        this.localStream.getTracks().forEach(t => t.stop());
+      }
+      try { this.audioContext?.close()?.catch(() => {}); } catch { /* already closed */ }
+      this.localStream = null;
+      this.modifiedStream = null;
+      this.gainNode = null;
+      this.audioContext = null;
     }
   }
 
   _setupSocketHandlers() {
+    // Once per manager: a mic retry after a failed init must not
+    // register a second set of handlers.
+    if (this._socketHandlersSetup) return;
+    this._socketHandlersSetup = true;
+
     this.socket.on('user-joined', async (id) => {
       if (!this.modifiedStream) {
         console.warn(`Mic not ready yet for user-joined: ${id}`);
@@ -87,7 +110,13 @@ export default class VoiceChatManager {
       }
     });
 
-    this.socket.on('playerLeft', (id) => {
+    // The server emits playerLeft as { id } (both emit sites, same
+    // shape NetworkManager destructures) — treating the payload as
+    // the id itself removed a peer literally named "[object Object]",
+    // so departed peers' connections leaked.
+    this.socket.on('playerLeft', (payload) => {
+      const id = typeof payload === 'string' ? payload : payload?.id;
+      if (!id) return;
       this._removePeer(id);
       console.log(`👤 Player left: ${id}`);
     });
@@ -160,6 +189,8 @@ export default class VoiceChatManager {
     const audio = this.remoteAudioElements[id];
     if (audio) {
       try {
+        audio.pause();
+        audio.srcObject = null; // release the remote stream
         audio.remove(); // DOM remove
       } catch (e) {
         console.warn(`Failed to remove audio for ${id}`, e);

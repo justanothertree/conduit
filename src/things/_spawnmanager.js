@@ -350,7 +350,11 @@ export default class SpawnManager {
     spawnShard(x, y, obj) {
         const props = getProperty(obj);
         const id = props?.id ?? `flow-${Math.round(x)}-${Math.round(y)}`;
-        if (GameManager.collectedItems.includes(id)) return null;
+        // Editor play-test: shards always spawn (collecting one there
+        // never records it — see shard.js), so a real w3-xx id in an
+        // imported map can't hide or mark the real shard.
+        if (!this.scene.editorPlaytest
+            && GameManager.collectedItems.includes(id)) return null;
         const shard = new Shard(this.scene, x, y, obj);
         this.itemGroup.add(shard);
         return shard;
@@ -555,7 +559,7 @@ export default class SpawnManager {
     // scene.add.text already adds the text to the display list, so
     // there is no local to keep.
     spawnText(x, y, obj) {
-        this.scene.add.text(x, y, obj.text.text, {
+        this.scene.add.text(x, y, obj.text?.text ?? '', {
             fontStyle: 'bold',
             fontSize: '20px',
             color: '#FFFFFF',

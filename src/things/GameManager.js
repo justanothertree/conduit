@@ -388,7 +388,13 @@ export default {
     // (Home portal overlap, ?scene= jumps) and on reload.
     checkpoint: null,
 
+    // Session-only: while true, save() is a no-op. EditorLevel sets
+    // it for the whole play-test so nothing earned in an untrusted
+    // map (money, flags, cards) reaches the save file.
+    saveSuppressed: false,
+
     save() {
+        if (this.saveSuppressed) return;
         const data = {
             version: this.version,
             name: this.name,

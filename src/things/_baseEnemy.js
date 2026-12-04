@@ -941,7 +941,8 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     // flag persists with the payout.
     payBossBounty(player, rewardFlag, firstKillAmount) {
         const reward = this.rematch ? 100 : (GameManager.flags[rewardFlag] ? 50 : firstKillAmount);
-        GameManager.flags[rewardFlag] = true;
+        // Editor play-test: don't burn the one-time first-kill flag.
+        if (!this.scene.editorPlaytest) GameManager.flags[rewardFlag] = true;
         player.updateMoney(reward);
     }
 
@@ -955,7 +956,9 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     // spawnManager is missing, the flag stays unset and the loot is retried
     // on the next kill instead of being lost forever with a burned flag.
     dropFirstKillLoot(lootFlag, shardId1, shardId2, cardType) {
-        if (GameManager.flags[lootFlag]) return;
+        // Editor play-test: loot still drops in-map, but the flag
+        // below isn't set, so the real first kill still pays it.
+        if (!this.scene.editorPlaytest && GameManager.flags[lootFlag]) return;
         const sm = this.scene.spawnManager;
         if (!sm) return;
         const mkShardObj = (id) => ({ properties: [{ name: 'id', type: 'string', value: id }] });
@@ -974,8 +977,10 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         sm.spawnCard(p3.x, p3.y, {
             properties: [{ name: 'type', type: 'string', value: cardType }],
         });
-        GameManager.flags[lootFlag] = true;
-        GameManager.save();
+        if (!this.scene.editorPlaytest) {
+            GameManager.flags[lootFlag] = true;
+            GameManager.save();
+        }
     }
 
     // Rematch: leaving the arena and coming back re-spawns the boss in hard

@@ -31,10 +31,15 @@ export default class Shard extends Pickup {
         player.updateMoney(25);
         player.adjustHealth(5);
         this.playPickupSound();
-        if (!GameManager.collectedItems.includes(this.shardId)) {
-            GameManager.collectedItems.push(this.shardId);
+        // Editor play-test pickups never persist: no collectedItems
+        // record (spendable in the shard shop, could mark a real
+        // w3-xx shard found, custom-N ids collide across maps).
+        if (!this.scene.editorPlaytest) {
+            if (!GameManager.collectedItems.includes(this.shardId)) {
+                GameManager.collectedItems.push(this.shardId);
+            }
+            GameManager.save();
         }
-        GameManager.save();
         this.scene.onShardCollected?.(this.shardId);
         this.emit('pickup');
         this.destroy();

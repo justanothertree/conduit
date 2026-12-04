@@ -62,9 +62,13 @@ export default class CardPickup extends Pickup {
                 GameManager.save();
             }
         }
-        GameManager.cards.push(this.card);
-        GameManager.save();
-        addCard(this.card, clickCard)
+        // Editor play-test: cards don't enter the persistent
+        // collection (clicking one would pay out real money).
+        if (!this.scene.editorPlaytest) {
+            GameManager.cards.push(this.card);
+            GameManager.save();
+            addCard(this.card, clickCard)
+        }
 
         playSound(this.scene, this.pickupSound, {detune: this.detune});
 

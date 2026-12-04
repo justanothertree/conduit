@@ -242,7 +242,7 @@ shard(35, 28)                            # w3-08: over the top floor
 # final gallery step (28,34) hops east onto it; eastward, a jump
 # through the doorway (rows 24-27) lands on the arena floor.
 rect(walls, 34, 32, 40, 33, STONE)
-checkpoint(38, 28)                       # checkpoint 2: gallery done
+checkpoint(34, 28)                       # checkpoint 2: gallery done
 shard(39, 28)                            # w3-09: by the arena door
 add("spawnText", 37, 27, text="THE SENTINEL AWAITS - JUMP UP THROUGH THE DOOR")
 checkpoint(38, 28)                       # checkpoint 3: OUTSIDE the doorway
@@ -250,10 +250,11 @@ checkpoint(38, 28)                       # checkpoint 3: OUTSIDE the doorway
                                          # quick-run checkpoint.
 
 # ---- D: boss arena — tall vertical room, floor y=28, ceiling y=8.
-# The left wall has a ground doorway (rows 26-27 open) off the top
+# The left wall has a ground doorway (rows 24-27 open) off the top
 # floor, two below the arena floor — jump up through it; the right
 # wall is solid. Side platforms at y=20 and y=14 give the fight its
 # verticality (rain-dodge heights, slam arcs).
+platform(37, 30, 4)                      # doorway step: rise 2 + 2
 rect(walls, 40, 28, 88, 29, STONE)       # arena floor
 rect(walls, 40, 8, 40, 23, STONE)        # west wall (doorway rows 24-27, 4 high for body+headroom)
 rect(walls, 88, 8, 88, 29, STONE)        # east wall
@@ -444,9 +445,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
 import map_clearance
 OPTIONAL = [
             (48, 20, 53, 20), (60, 14, 65, 14), (72, 20, 77, 20),
-            (56, 90, 57, 90), (52, 44, 53, 44), (40, 28, 45, 28)]
+            (56, 90, 57, 90), (52, 44, 53, 44)]
 errors += map_clearance.validate(m, optional_rects=OPTIONAL,
                                  label="tilemapWorld3")
+# Sidecar: optional rects travel with the map so running
+# map_clearance.py on the shipped JSON alone passes too.
+import json as _json
+with open("public/assets/tilemapWorld3.clearance.json", "w") as _f:
+    _json.dump({"optional_rects": OPTIONAL}, _f)
 
 print("object counts:", sorted(counts.items()))
 if errors:

@@ -298,7 +298,17 @@ def validate(tilemap, optional_rects=(), repo_root=".", label="map"):
 if __name__ == "__main__":
     path = sys.argv[1]
     tilemap = json.load(open(path))
-    errs = validate(tilemap, label=path)
+    # Optional rects live in a sidecar next to the map
+    # (<name>.clearance.json) so the CLI checks the shipped map
+    # under the same rules the generator enforced.
+    optional = []
+    sidecar = path.rsplit(".", 1)[0] + ".clearance.json"
+    try:
+        optional = [tuple(r) for r in
+                    json.load(open(sidecar))["optional_rects"]]
+    except (OSError, KeyError, ValueError):
+        pass
+    errs = validate(tilemap, optional_rects=optional, label=path)
     if errs:
         print("\n".join(errs))
         sys.exit(1)

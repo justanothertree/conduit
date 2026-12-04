@@ -1,9 +1,13 @@
-/* Minimap HUD: top-right, below the pause button / race timer,
-   clear of the boss bar (top-center) and touch controls (bottom).
-   Safe-area aware on both edges. */
+/* Minimap HUD: top-right, below the pause button (10px + 60px tall,
+   ends ~74px) and clear of the boss bar (top-center) and touch
+   controls (bottom). Safe-area aware on both edges.
+   z-index 15: above the touch overlay (10) so tap-to-toggle works,
+   below the DOM panels (20: inventory / shard shop / pick panel).
+   It also hides itself while any menu/panel is open (minimap.js),
+   so it never eats taps meant for the pause menu. */
 #minimap {
     position: fixed;
-    top: calc(env(safe-area-inset-top, 0px) + 64px);
+    top: calc(env(safe-area-inset-top, 0px) + 84px);
     right: calc(env(safe-area-inset-right, 0px) + 10px);
     width: 132px;
     height: 132px;
@@ -11,9 +15,18 @@
     border-radius: 8px;
     overflow: hidden;
     opacity: 0.82;
-    z-index: 40;
+    z-index: 15;
     pointer-events: auto;
     touch-action: none;
+}
+
+/* Narrow portrait: the health bar (y150-175, 300px wide) reaches
+   under the top-right corner, and the boss bar sits just above it —
+   start the minimap below both. */
+@media (max-width: 520px) {
+    #minimap {
+        top: calc(env(safe-area-inset-top, 0px) + 184px);
+    }
 }
 
 #minimap canvas {
@@ -22,9 +35,13 @@
     height: 100%;
 }
 
-/* Full-level view: bigger, still corner-anchored. */
+/* Full-level view: centered horizontally so it stays clear of the
+   joystick (bottom-left) and action buttons (bottom-right) in
+   landscape; JS sizes it to the map's aspect ratio, capped by both
+   vw and vh so it never runs past the bottom of the screen. */
 #minimap.full {
-    width: min(78vw, 420px) !important;
-    height: min(78vw, 420px) !important;
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
     opacity: 0.94;
 }

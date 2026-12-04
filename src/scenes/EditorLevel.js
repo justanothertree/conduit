@@ -70,12 +70,36 @@ function loadPlayMap() {
     return fallbackMap();
 }
 
+// Save fields an editor play-test must never change. Snapshot on
+// first create, restored on shutdown: pickups/enemies mutate money
+// and flags in memory even with save() suppressed, and an exit that
+// doesn't reload the page would otherwise leak them into the real
+// game. Module-level so a death-restart keeps the original snapshot.
+let prePlaySnapshot = null;
+const SNAPSHOT_FIELDS = ['power', 'upgrades', 'collectedItems', 'cards', 'bestRuns', 'flags'];
+
 export default class EditorLevel extends BaseGame {
     constructor() {
         super('EditorLevel');
+        // Checked at pickup/flag time (shard.js, cardPickup.js,
+        // _baseEnemy.js, _spawnmanager.js): editor pickups behave
+        // in-map but never persist.
+        this.editorPlaytest = true;
     }
 
     create() {
+        if (!prePlaySnapshot) {
+            prePlaySnapshot = Object.fromEntries(SNAPSHOT_FIELDS.map(
+                (f) => [f, JSON.parse(JSON.stringify(GameManager[f]))]));
+        }
+        GameManager.saveSuppressed = true;
+        this.events.once('shutdown', () => {
+            for (const f of SNAPSHOT_FIELDS) {
+                GameManager[f] = JSON.parse(JSON.stringify(prePlaySnapshot[f]));
+            }
+            GameManager.saveSuppressed = false;
+            GameManager.save();
+        });
         const map = loadPlayMap();
         // Replace-not-stack: a scene restart re-runs create(), and the
         // cache would otherwise keep serving the first copy.
