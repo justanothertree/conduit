@@ -47,6 +47,18 @@ def player_body(repo_root="."):
     return float(w) * scale, float(h) * scale
 
 
+def obj_props(o):
+    return {p["name"]: p["value"] for p in o.get("properties", [])}
+
+
+def clamp(v, lo, hi, fallback):
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return fallback
+    return max(lo, min(hi, n)) if n == n else fallback
+
+
 class MapSim:
     def __init__(self, tilemap, body_w, body_h):
         self.W = tilemap["width"]
@@ -62,6 +74,27 @@ class MapSim:
                 self.objects = layer["objects"]
         self.bw = body_w
         self.bh = body_h
+        # Interaction pieces (puzzlePieces.js): doors/switches/keys
+        # are passable in the sim (gating is a puzzle, not geometry);
+        # a moving platform's travel path is a bridge the route may
+        # ride, so its swept top surface counts as floor. Values
+        # clamped exactly as the game clamps them.
+        for o in self.objects:
+            if o["name"] != "spawnMovingPlatform":
+                continue
+            props = obj_props(o)
+            dx = clamp(props.get("dx"), -30, 30, 6)
+            dy = clamp(props.get("dy"), -30, 30, 0)
+            w = int(clamp(props.get("width"), 2, 8, 3))
+            top = o["y"] - TILE / 2
+            steps = max(1, int(max(abs(dx), abs(dy)) * 2))
+            for i in range(steps + 1):
+                cx = o["x"] + dx * TILE * i / steps
+                ty = int((top + dy * TILE * i / steps) // TILE)
+                for tx in range(int((cx - w * TILE / 2) // TILE),
+                                int((cx + w * TILE / 2 - 1) // TILE) + 1):
+                    if 0 <= tx < self.W and 0 <= ty < self.H:
+                        self.solid[ty][tx] = True
 
     def box_hits(self, x, y):
         """Body box with top-left (x, y) vs solid tiles."""
@@ -222,6 +255,38 @@ def validate(tilemap, optional_rects=(), repo_root=".", label="map"):
             if r:
                 lx, lfeet = r
                 moves.append((round(lx / 8) * 8, lfeet, feet - lfeet))
+        # Puzzle traversal edges: linked portals teleport (momentum
+        # in game; the sim just needs the far side reachable), and
+        # an upward fan launches the body to ledges above it.
+        for o in sim.objects:
+            if o["name"] == "spawnPortal":
+                props = obj_props(o)
+                if abs(x + body_w / 2 - o["x"]) > 2.5 * TILE \
+                        or abs(feet - o["y"]) > 3 * TILE:
+                    continue
+                other = next((q for q in sim.objects
+                              if q["name"] == "spawnPortal"
+                              and obj_props(q).get("index")
+                              == props.get("otherPortal")), None)
+                if other is not None:
+                    lx = round((other["x"] - body_w / 2) / 8) * 8
+                    land = sim.fall(lx, other["y"] + TILE)
+                    if land is not None:
+                        moves.append((lx, land, 0))
+            elif o["name"] == "spawnBooster":
+                rot = abs((o.get("rotation", 0) + 180) % 360 - 180)
+                if rot > 45:  # only upward-ish fans lift to a ledge
+                    continue
+                if abs(x + body_w / 2 - o["x"]) > 2 * TILE \
+                        or abs(feet - o["y"]) > 3 * TILE:
+                    continue
+                power = clamp(obj_props(o).get("power"), 0, 1400, 1000)
+                rise_px = power * power / (2 * GRAVITY)
+                for dtx in range(-6, 7):
+                    lx = round((o["x"] + dtx * TILE - body_w / 2) / 8) * 8
+                    land = sim.fall(lx, o["y"] - rise_px)
+                    if land is not None and land < feet:
+                        moves.append((lx, land, 0))
         for nx, nfeet, rise in moves:
             if (nx, nfeet) in seen:
                 continue

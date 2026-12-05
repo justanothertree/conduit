@@ -42,31 +42,82 @@ const SHIPPED_MAPS = [
     'tilemapFlow', 'tilemapWorld1', 'tilemapWorld2', 'tilemapWorld3',
 ];
 
-// Placeable objects: [spawn name, palette label, marker colour, tag].
-// Names are the SpawnManager dispatch names from the tilemaps.
+// Placeable objects: [spawn name, palette label, marker colour, tag,
+// icon, hint]. Names are the SpawnManager dispatch names from the
+// tilemaps. Every palette button shows icon + label (Evan couldn't
+// tell which item was the fan); hint is the desktop tooltip.
 const OBJECT_TYPES = [
-    ['spawnPlayer', 'Spawn', '#4ade80', 'SP'],
-    ['spawnCheckpoint', 'Checkpoint', '#22c55e', 'CP'],
-    ['spawnShard', 'Shard', '#67e8f9', 'SH'],
-    ['spawnCoin', 'Coin', '#facc15', 'CO'],
-    ['spawnDuck', 'Duck', '#fbbf24', 'DU'],
-    ['spawnAegis', 'Aegis', '#f472b6', 'AE'],
-    ['spawnWisp', 'Wisp', '#a78bfa', 'WI'],
-    ['spawnNeedler', 'Needler', '#fb7185', 'NE'],
-    ['spawnTurret', 'Turret', '#94a3b8', 'TU'],
-    ['spawnSpitter', 'Spitter', '#84cc16', 'ST'],
-    ['spawnSwarmer', 'Swarmer', '#f97316', 'SW'],
-    ['spawnSplitter', 'Splitter', '#e879f9', 'SL'],
-    ['spawnHarrier', 'Harrier', '#38bdf8', 'HA'],
-    ['spawnBoss3', 'Sentinel', '#ef4444', 'B3'],
-    ['spawnPortal', 'Portal', '#818cf8', 'PO'],
-    ['spawnFinishLine', 'Finish', '#ffffff', 'FI'],
-    ['spawnCard', 'Card', '#fda4af', 'CA'],
-    ['spawnDashBuff', 'Dash buff', '#fde68a', 'DA'],
-    ['spawnText', 'Text', '#e2e8f0', 'TX'],
+    ['spawnPlayer', 'Spawn', '#4ade80', 'SP', '⚑', 'Player spawn point'],
+    ['spawnCheckpoint', 'Checkpoint', '#22c55e', 'CP', '✓', 'Respawn checkpoint'],
+    ['spawnFinishLine', 'Finish', '#ffffff', 'FI', '🏁', 'Finish line (race end)'],
+    ['spawnBooster', 'Fan booster', '#38bdf8', 'FN', '🌀', 'Fan: pushes the player — aim it with the direction arrows after placing'],
+    ['spawnPortal', 'Portal', '#818cf8', 'PO', '◎', 'Portal pair (auto-linked); direction = exit direction'],
+    ['spawnLaser', 'Laser', '#ef4444', 'LZ', '⚡', 'Laser beam — aim with direction arrows'],
+    ['spawnShard', 'Shard', '#67e8f9', 'SH', '◆', 'Cyan shard pickup'],
+    ['spawnCoin', 'Coin', '#facc15', 'CO', '●', 'Coin pickup'],
+    ['spawnCard', 'Card', '#fda4af', 'CA', '▭', 'Card pickup'],
+    ['spawnDashBuff', 'Dash buff', '#fde68a', 'DA', '»', 'Dash buff pickup'],
+    ['spawnDuck', 'Duck', '#fbbf24', 'DU', '🦆', 'Duck enemy'],
+    ['spawnBat', 'Bat', '#a78bfa', 'BT', '🦇', 'Bat enemy'],
+    ['spawnCharger', 'Charger', '#f97316', 'CH', '➤', 'Charger enemy'],
+    ['spawnBomber', 'Bomber', '#e879f9', 'BM', '✸', 'Bomber enemy'],
+    ['spawnTurret', 'Turret', '#94a3b8', 'TU', '⌖', 'Turret enemy'],
+    ['spawnSpitter', 'Spitter', '#84cc16', 'ST', '•', 'Spitter enemy'],
+    ['spawnSwarmer', 'Swarmer', '#f472b6', 'SW', '⁂', 'Swarmer enemy'],
+    ['spawnSplitter', 'Splitter', '#e879f9', 'SL', '✂', 'Splitter enemy'],
+    ['spawnHarrier', 'Harrier', '#38bdf8', 'HA', '🦅', 'Harrier enemy'],
+    ['spawnAegis', 'Aegis', '#f472b6', 'AE', '🛡', 'Aegis enemy (frontal shield)'],
+    ['spawnWisp', 'Wisp', '#a78bfa', 'WI', '👻', 'Wisp enemy (phases in/out)'],
+    ['spawnNeedler', 'Needler', '#fb7185', 'NE', '⌁', 'Needler enemy (ranged only)'],
+    ['spawnBoss', 'Boss', '#ef4444', 'B1', '👑', 'Flowline boss'],
+    ['spawnBoss2', 'Warden', '#ef4444', 'B2', '🤖', 'Iron Warden boss'],
+    ['spawnMiniboss', 'Bombardier', '#f97316', 'MB', '✈', 'Bombardier miniboss'],
+    ['spawnBoss3', 'Sentinel', '#ef4444', 'B3', '🕰', 'Sentinel boss'],
+    ['spawnSourceBlock', 'Source block', '#cbd5e1', 'SB', '▦', 'Source block'],
+    ['spawnSwitch', 'Switch', '#facc15', 'SW', '🕹', 'Lever switch — link id matches its door; duration>0 = timed'],
+    ['spawnPressurePlate', 'Pressure plate', '#fb923c', 'PP', '▬', 'Plate: on while stood on — link id matches its door'],
+    ['spawnDoor', 'Door', '#94a3b8', 'DR', '🚪', 'Gate: opens for its link id (or key id) — place on bottom tile'],
+    ['spawnMovingPlatform', 'Moving platform', '#38bdf8', 'MP', '🛗', 'Platform travelling dx,dy tiles — place at start, top edge'],
+    ['spawnKey', 'Key', '#fde68a', 'KY', '🗝', 'Key pickup — id matches a locked door'],
+    ['spawnSpikes', 'Spikes', '#f87171', 'SK', '▲', 'Spike hazard — damages on touch'],
+    ['spawnText', 'Sign text', '#e2e8f0', 'TX', 'T', 'Text sign'],
 ];
 const OBJECT_STYLE = Object.fromEntries(
     OBJECT_TYPES.map(([name, , color, tag]) => [name, { color, tag }]));
+const OBJECT_LABEL = Object.fromEntries(
+    OBJECT_TYPES.map(([name, label]) => [name, label]));
+
+// Directional objects store aim in the Tiled `rotation` field,
+// exactly as the game reads it:
+// - Booster (booster.js): boost = (sin rot, -cos rot), so
+//   rotation 0 pushes up, 90 right, 180 down, 270 left.
+// - Laser (laserSprite.js): beam extends along +x rotated by
+//   rotation, so -90 fires up, 0 right, 90 down, 180 left.
+// - Portal (portal.js): exit velocity angle = rotation - 90deg.
+// dirAngle() returns the on-map arrow direction (screen radians,
+// 0 = right, positive clockwise) for a given rotation.
+const DIRECTIONAL = {
+    spawnBooster: { offset: -90 },
+    spawnLaser: { offset: 0 },
+    spawnPortal: { offset: -90 },
+};
+const isDirectional = (name) => name in DIRECTIONAL;
+function dirAngleRad(obj) {
+    const deg = (obj.rotation || 0) + DIRECTIONAL[obj.name].offset;
+    return deg * Math.PI / 180;
+}
+function rotationForDir(name, dirDeg) {
+    // dirDeg: arrow direction, 0 = right, clockwise positive.
+    let rot = dirDeg - DIRECTIONAL[name].offset;
+    rot = ((rot % 360) + 360) % 360;
+    return rot > 180 ? rot - 360 : rot;
+}
+const DIR_NAMES = ['right', 'down-right', 'down', 'down-left',
+    'left', 'up-left', 'up', 'up-right'];
+function dirName(obj) {
+    const deg = ((dirAngleRad(obj) * 180 / Math.PI) % 360 + 360) % 360;
+    return DIR_NAMES[Math.round(deg / 45) % 8];
+}
 
 // ---------- map shape helpers ----------
 
@@ -255,6 +306,7 @@ export function initEditor() {
       <div class="ed-palette">
         <div class="ed-row" data-row="tools"></div>
         <div class="ed-row" data-row="objects"></div>
+        <div class="ed-row ed-dir-row" data-row="direction" hidden></div>
         <div class="ed-row">
           <span class="ed-status"></span>
         </div>
@@ -317,6 +369,7 @@ export function initEditor() {
     let showGrid = true;
     let showClearance = true;
     let selected = null;          // selected object (select tool)
+    const lastDir = {};           // last rotation used per directional type
     let hoverTile = null;
     const cam = { x: 0, y: 0, zoom: 1 }; // x,y = world px at canvas centre
     let clearance = computeClearance(map);
@@ -540,6 +593,29 @@ export function initEditor() {
             ctx.fillText(style.tag, obj.x, obj.y + 1);
         }
 
+        // Direction arrows on fans/lasers/portals: the push/beam/exit
+        // direction, drawn from the marker so aim is visible at a glance.
+        for (const obj of objects()) {
+            if (!isDirectional(obj.name)) continue;
+            const a = dirAngleRad(obj);
+            const len = 44;
+            const ex = obj.x + Math.cos(a) * len;
+            const ey = obj.y + Math.sin(a) * len;
+            ctx.strokeStyle = '#38bdf8';
+            ctx.fillStyle = '#38bdf8';
+            ctx.lineWidth = 4 / cam.zoom;
+            ctx.beginPath();
+            ctx.moveTo(obj.x, obj.y);
+            ctx.lineTo(ex, ey);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(ex + Math.cos(a) * 12, ey + Math.sin(a) * 12);
+            ctx.lineTo(ex + Math.cos(a + 2.6) * 12, ey + Math.sin(a + 2.6) * 12);
+            ctx.lineTo(ex + Math.cos(a - 2.6) * 12, ey + Math.sin(a - 2.6) * 12);
+            ctx.closePath();
+            ctx.fill();
+        }
+
         if (hoverTile && inBounds(hoverTile.x, hoverTile.y)) {
             ctx.strokeStyle = '#66ffee';
             ctx.lineWidth = 2 / cam.zoom;
@@ -607,10 +683,88 @@ export function initEditor() {
             const colors = ['0x0000FF', '0xFF00FF', '0x00FFFF', '0x00FF00'];
             obj.width = 64;
             obj.height = 46;
+            obj.rotation = lastDir[name] ?? 0;
             obj.properties = [
                 { name: 'color', type: 'string', value: colors[Math.floor(count / 2) % colors.length] },
                 { name: 'index', type: 'int', value: index },
                 { name: 'otherPortal', type: 'int', value: other },
+            ];
+        } else if (name === 'spawnBooster') {
+            // Fan: rotation 0 pushes up (booster.js); power/duration
+            // match shipped maps' common values.
+            obj.rotation = lastDir[name] ?? 0;
+            obj.properties = [
+                { name: 'power', type: 'int', value: 1000 },
+                { name: 'duration', type: 'int', value: 200 },
+            ];
+        } else if (name === 'spawnLaser') {
+            obj.rotation = lastDir[name] ?? -90; // beam up, as shipped
+            obj.properties = [
+                { name: 'length', type: 'int', value: 320 },
+            ];
+        } else if (name === 'spawnSwitch' || name === 'spawnPressurePlate'
+            || name === 'spawnDoor' || name === 'spawnKey') {
+            // Linked pieces share a link id, drawn as a coloured label
+            // in-game. Prompt with the next free letter as default so
+            // switch->door pairing is: place switch (a), place door (a).
+            const used = new Set(objs.flatMap((o) =>
+                (o.properties || []).filter((p) => p.name === 'link')
+                    .map((p) => p.value)));
+            let dflt = 'a';
+            while (used.has(dflt) && name !== 'spawnDoor') {
+                dflt = String.fromCharCode(dflt.charCodeAt(0) + 1);
+            }
+            if (name === 'spawnDoor' && used.size) {
+                dflt = [...used].at(-1);
+            }
+            const what = name === 'spawnDoor'
+                ? 'Door link id (or key:<id> for a locked door):'
+                : `${OBJECT_LABEL[name]} link id:`;
+            const answer = prompt(what, dflt);
+            if (answer === null) return null;
+            const clean = answer.replace(/[^A-Za-z0-9_:-]/g, '').slice(0, 32)
+                || dflt;
+            if (name === 'spawnDoor' && clean.startsWith('key:')) {
+                obj.properties = [
+                    { name: 'key', type: 'string', value: clean.slice(4) || 'key' },
+                    { name: 'height', type: 'int', value: 4 },
+                ];
+            } else if (name === 'spawnDoor') {
+                obj.properties = [
+                    { name: 'link', type: 'string', value: clean },
+                    { name: 'height', type: 'int', value: 4 },
+                ];
+            } else if (name === 'spawnSwitch') {
+                obj.properties = [
+                    { name: 'link', type: 'string', value: clean },
+                    { name: 'duration', type: 'int', value: 0 },
+                ];
+            } else if (name === 'spawnPressurePlate') {
+                obj.properties = [
+                    { name: 'link', type: 'string', value: clean },
+                    { name: 'hold', type: 'int', value: 2 },
+                ];
+            } else {
+                obj.properties = [
+                    { name: 'link', type: 'string', value: clean },
+                ];
+            }
+        } else if (name === 'spawnMovingPlatform') {
+            const answer = prompt(
+                'Platform travel dx,dy in tiles (e.g. 8,0 or 0,-6):', '8,0');
+            if (answer === null) return null;
+            const [dx, dy] = answer.split(',').map((v) =>
+                Math.max(-30, Math.min(30, parseInt(v, 10) || 0)));
+            obj.properties = [
+                { name: 'dx', type: 'int', value: dx || 0 },
+                { name: 'dy', type: 'int', value: dy || 0 },
+                { name: 'period', type: 'int', value: 6 },
+                { name: 'width', type: 'int', value: 3 },
+            ];
+        } else if (name === 'spawnSpikes') {
+            obj.properties = [
+                { name: 'width', type: 'int', value: 2 },
+                { name: 'damage', type: 'int', value: 5 },
             ];
         } else if (name === 'spawnText') {
             const text = prompt('Sign text:', 'HELLO');
@@ -637,7 +791,9 @@ export function initEditor() {
         if (!obj) return;
         pushUndo();
         objs.push(obj);
+        if (isDirectional(name)) selected = obj;
         afterEdit();
+        refreshDirRow();
     }
 
     function deleteObject(obj) {
@@ -648,6 +804,7 @@ export function initEditor() {
         objs.splice(i, 1);
         if (selected === obj) selected = null;
         afterEdit();
+        refreshDirRow();
     }
 
     // ----- pointer input (paint / pan / pinch) -----
@@ -738,8 +895,16 @@ export function initEditor() {
         } else if (tool === 'object') {
             if (inBounds(tx, ty)) placeObject(objectType, tx, ty);
         } else if (tool === 'select') {
-            selected = objectAt(wx, wy);
+            const hit = objectAt(wx, wy);
+            // Tapping the already-selected directional object rotates
+            // it 45 degrees instead of starting a drag.
+            if (hit && hit === selected && isDirectional(hit.name)) {
+                setSelectedDir(dirAngleRad(hit) * 180 / Math.PI + 45);
+                return;
+            }
+            selected = hit;
             if (selected) moveDrag = { obj: selected, snapped: false };
+            refreshDirRow();
             requestRender();
         }
     });
@@ -882,11 +1047,56 @@ export function initEditor() {
 
     rowLabel(objectsRow, 'Place');
     const objectButtons = {};
-    for (const [name, label] of OBJECT_TYPES) {
-        objectButtons[name] = addButton(objectsRow, label, `Place ${name}`, () => {
+    for (const [name, label, color, , icon, hint] of OBJECT_TYPES) {
+        const btn = addButton(objectsRow, '', hint, () => {
             objectType = name;
             setTool('object');
         });
+        btn.className = 'ed-obj-btn';
+        const iconEl = document.createElement('span');
+        iconEl.className = 'ed-obj-icon';
+        iconEl.textContent = icon;
+        iconEl.style.color = color;
+        const labelEl = document.createElement('span');
+        labelEl.className = 'ed-obj-label';
+        labelEl.textContent = label;
+        btn.append(iconEl, labelEl);
+        objectButtons[name] = btn;
+    }
+
+    // Direction controls for the selected fan/laser/portal: 8 arrow
+    // buttons set the aim directly; Rotate steps 45 degrees.
+    const dirRow = root.querySelector('[data-row="direction"]');
+    function refreshDirRow() {
+        dirRow.replaceChildren();
+        if (!selected || !isDirectional(selected.name)) {
+            dirRow.hidden = true;
+            return;
+        }
+        dirRow.hidden = false;
+        rowLabel(dirRow,
+            `${OBJECT_LABEL[selected.name] || selected.name} aims ${dirName(selected)}:`);
+        const arrows = [['↖', -135], ['↑', -90], ['↗', -45], ['←', 180],
+            ['→', 0], ['↙', 135], ['↓', 90], ['↘', 45]];
+        for (const [glyph, deg] of arrows) {
+            const btn = addButton(dirRow, glyph,
+                `Aim ${DIR_NAMES[Math.round(((deg % 360) + 360) % 360 / 45) % 8]}`,
+                () => setSelectedDir(deg));
+            btn.classList.toggle('ed-active',
+                Math.abs(((dirAngleRad(selected) * 180 / Math.PI - deg) % 360 + 540) % 360 - 180) < 1);
+        }
+        addButton(dirRow, '⟳ Rotate', 'Rotate 45 degrees (R)', () => {
+            const deg = dirAngleRad(selected) * 180 / Math.PI + 45;
+            setSelectedDir(deg);
+        });
+    }
+    function setSelectedDir(dirDeg) {
+        if (!selected || !isDirectional(selected.name)) return;
+        pushUndo();
+        selected.rotation = rotationForDir(selected.name, dirDeg);
+        lastDir[selected.name] = selected.rotation;
+        afterEdit();
+        refreshDirRow();
     }
 
     function setTool(name) {
@@ -1097,6 +1307,10 @@ export function initEditor() {
             e.preventDefault(); redo();
         } else if (e.code === 'Delete' || e.code === 'Backspace') {
             if (selected) { e.preventDefault(); deleteObject(selected); }
+        } else if (e.code === 'KeyR') {
+            if (selected && isDirectional(selected.name)) {
+                setSelectedDir(dirAngleRad(selected) * 180 / Math.PI + 45);
+            }
         } else if (e.code === 'KeyB') setTool('paint');
         else if (e.code === 'KeyE') setTool('erase');
         else if (e.code === 'KeyV') setTool('select');

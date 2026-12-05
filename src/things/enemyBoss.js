@@ -182,14 +182,15 @@ export default class Boss extends BaseEnemy {
             }
         }
         if (groundTop === null) {
-            this.setPosition(4704, 2656); // mid-arena, just above the floor
+            this.setPosition(4704, 2544); // mid-arena, just above the floor
             this.setVelocity(0, 0);
             this.arenaLeft = 4416;
             this.arenaRight = 4960;
             return;
         }
-        const halfH = (this.body?.height ?? 60) / 2;
-        this.setPosition(sx, groundTop - halfH - 2);
+        // Body is bottom-aligned to the sprite feet (scaleCollision),
+        // so rest the FEET on the floor: centre sits displayH/2 above.
+        this.setPosition(sx, groundTop - this.displayHeight / 2 - 2);
         this.setVelocity(0, 0);
         this.computeArenaBounds(sx, groundTop);
     }

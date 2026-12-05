@@ -1,5 +1,6 @@
 import GameManager from "./GameManager.js";
 import Bullet from "./bullet.js";
+import { playSound } from "./soundUtils.js";
 
 export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     constructor(scene, x, y, id = 'duck', health = 1) {
@@ -525,11 +526,17 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         player.TakeDamage(dx * k, dy * k, this.damage);
     }
 
-    scaleCollision(x, y) {
+    // Body smaller than the sprite, horizontally centred and
+    // BOTTOM-aligned to the sprite's opaque bottom edge
+    // (contentBottom, in source px; defaults to the frame bottom).
+    // Centring the body vertically left sprite feet hanging below
+    // the body, so grounded enemies sank into the floor by
+    // (frameH - bodyH) * scale / 2 — 117px for the Warden/Sentinel.
+    scaleCollision(x, y, contentBottom = this.height) {
         this.body.setSize(x, y); // Smaller than sprite size
         this.body.setOffset(
             (this.width - x) / 2,
-            (this.height - y) / 2
+            contentBottom - y
         );
     }
 
@@ -866,23 +873,67 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         });
     }
 
-    // Seal the arena exits with invisible static barriers (zones need no
-    // texture). Only colliders with the player — bullets, the boss, and
-    // pickups pass through untouched. Callers place the rects so the
-    // player is never inside one when it appears (trigger a step inside
-    // the room, barrier at the exit behind them).
+    // Seal the arena exits with visible energy walls: static barrier
+    // zones (solid from the first frame, so the rise animation can
+    // never be slipped through) plus a rising energy-barrier visual
+    // over the exact same rect — nothing that blocks the player is
+    // invisible. Only colliders with the player — bullets, the boss,
+    // and pickups pass through untouched. Callers place the rects so
+    // the player is never inside one when it appears (trigger a step
+    // inside the room, barrier at the exit behind them).
     lockBossArena(rects) {
         const scene = this.scene;
         if (!scene || !scene.player || this._arenaLockZones) return;
         this._arenaLockZones = [];
         this._arenaLockColliders = [];
+        this._arenaLockVisuals = [];
+        const color = this.arenaWallColor ?? 0xff3355;
+        BaseEnemy.ensureArenaWallTexture(scene);
         for (const r of rects) {
             const zone = scene.add.zone(r.x + r.w / 2, r.y + r.h / 2, r.w, r.h);
             scene.physics.add.existing(zone, true); // static body
             const col = scene.physics.add.collider(scene.player, zone);
             this._arenaLockZones.push(zone);
             this._arenaLockColliders.push(col);
+            // Energy wall visual, anchored at the rect's base so it
+            // rises/slams up into place over the solid zone.
+            const wall = scene.add.tileSprite(
+                r.x + r.w / 2, r.y + r.h, r.w, r.h, 'arenaWallEnergy');
+            wall.setOrigin(0.5, 1).setTint(color).setAlpha(0.85)
+                .setDepth(850);
+            wall.scaleY = 0.02;
+            scene.tweens.add({
+                targets: wall, scaleY: 1, duration: 320,
+                ease: 'Cubic.easeOut',
+                onComplete: () => {
+                    if (!wall.active) return;
+                    scene.tweens.add({
+                        targets: wall, alpha: 0.6, duration: 700,
+                        yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+                    });
+                },
+            });
+            this._arenaLockVisuals.push(wall);
         }
+        scene.cameras.main.shake(180, 0.004);
+        playSound(scene, 'energysound', { detune: -600, volume: 0.8 });
+    }
+
+    // One shared 64x64 energy-barrier tile (diagonal stripes + bright
+    // core), generated once per game — tinted per boss at lock time.
+    static ensureArenaWallTexture(scene) {
+        if (scene.textures.exists('arenaWallEnergy')) return;
+        const g = scene.make.graphics({ x: 0, y: 0 }, false);
+        g.fillStyle(0xffffff, 0.35);
+        g.fillRect(0, 0, 64, 64);
+        g.lineStyle(6, 0xffffff, 0.9);
+        for (let i = -64; i < 128; i += 24) {
+            g.lineBetween(i, 64, i + 64, 0);
+        }
+        g.lineStyle(3, 0xffffff, 1);
+        g.strokeRect(1, 1, 62, 62);
+        g.generateTexture('arenaWallEnergy', 64, 64);
+        g.destroy();
     }
 
     unlockBossArena() {
@@ -890,6 +941,24 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         for (const z of this._arenaLockZones ?? []) z?.destroy();
         this._arenaLockZones = null;
         this._arenaLockColliders = null;
+        // Walls drop with a quick sink/fade; collision is already gone
+        // above, so the animation never blocks the player.
+        const visuals = this._arenaLockVisuals ?? [];
+        this._arenaLockVisuals = null;
+        const scene = this.scene;
+        if (visuals.length && scene?.sys?.isActive()) {
+            playSound(scene, 'energysound', { detune: 400, volume: 0.4 });
+            for (const wall of visuals) {
+                scene.tweens.killTweensOf(wall);
+                scene.tweens.add({
+                    targets: wall, scaleY: 0.02, alpha: 0, duration: 300,
+                    ease: 'Cubic.easeIn',
+                    onComplete: () => wall.destroy(),
+                });
+            }
+        } else {
+            for (const wall of visuals) wall?.destroy();
+        }
     }
 
     // Nudge a loot drop point out of solid geometry. Probes the walls layer

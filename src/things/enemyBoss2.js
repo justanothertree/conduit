@@ -59,6 +59,7 @@ export default class Boss2 extends BaseEnemy {
         this.wasAirborne = false;
         this.gen = 0;           // generation guard for delayed volleys
         this.bossShots = [];    // own projectile refs, for the MAX_SHOTS cap
+        this.arenaWallColor = 0xff8800; // energy wall tint
         this.arenaLeft = 0;     // computed in activate() from the walls layer
         this.arenaRight = 0;
         this.groundTop = 0;
@@ -153,7 +154,7 @@ export default class Boss2 extends BaseEnemy {
         super.activate(x, y, health);
         this.setHomePosition(x, y);
         this.setScale(.8);
-        this.scaleCollision(64, 64); // body exists now (in the physics world)
+        this.scaleCollision(64, 64, 352); // opaque bottom of 357px frame // body exists now (in the physics world)
         // Rematch (hard mode): faster volleys and faster bullets. HP and
         // patrol speeds are deliberately unchanged — the fight gets
         // denser, not tankier or quicker on foot.
@@ -197,15 +198,16 @@ export default class Boss2 extends BaseEnemy {
             }
         }
         if (groundTop === null) {
-            this.setPosition(4352, 2170); // mid-arena, just above the floor
+            this.setPosition(4352, 2101); // mid-arena, just above the floor
             this.setVelocity(0, 0);
             this.groundTop = 2240;
             this.arenaLeft = 3840;
             this.arenaRight = 4800;
             return;
         }
-        const halfH = (this.body?.height ?? 64) / 2;
-        this.setPosition(sx, groundTop - halfH - 2);
+        // Feet rest on the floor: body bottom = opaque bottom
+        // (352/357 of the frame), centre sits that far above ground.
+        this.setPosition(sx, groundTop - (352 * this.scaleY - this.displayHeight / 2) - 2);
         this.setVelocity(0, 0);
         this.groundTop = groundTop;
         this.computeArenaBounds(sx, groundTop);

@@ -25,7 +25,7 @@ export default class SunMan extends BaseEnemy {
         this.startHoming(200, 400);
         this.body.setMaxSpeed(1000);
         this.setBounce(1);
-        this.scaleCollision(170, 170);
+        this.scaleCollision(170, 170, 248); // lowest opaque bottom across anim frames
         this.setCollideWorldBounds(true);
     }
 

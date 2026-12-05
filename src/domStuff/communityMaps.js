@@ -97,6 +97,26 @@ export function shareLink(code) {
     return `${window.location.origin}${window.location.pathname}#map=${code}`;
 }
 
+// Navigate to a route main.js only reads at page load (#editor,
+// #map=CODE). Assigning location.href when only the hash changes is
+// a same-document navigation — no reload, main.js never re-runs,
+// and the button looks dead (Home's Editor button from the bare
+// pathname; picking another map from the finish panel, where the
+// URL is already ?scene=EditorLevel#map=OLD). Force the reload in
+// that case; a target that also changes path/query reloads on its
+// own.
+export function navigateWithReload(target) {
+    const url = new URL(target, window.location.href);
+    const here = window.location;
+    if (url.origin === here.origin && url.pathname === here.pathname
+        && url.search === here.search) {
+        if (url.hash !== here.hash) here.hash = url.hash;
+        here.reload();
+        return;
+    }
+    here.href = url.href;
+}
+
 // Player name from the save file, without importing GameManager
 // (the editor page has no game booted). '' when unset/unreadable.
 export function savedPlayerName() {
@@ -122,8 +142,8 @@ export function playCommunityMap(code, data) {
     } catch {
         // Storage full/blocked: still navigate — main.js will fetch.
     }
-    window.location.href =
-        `${window.location.pathname}?scene=EditorLevel#map=${encodeURIComponent(code)}`;
+    navigateWithReload(
+        `${window.location.pathname}?scene=EditorLevel#map=${encodeURIComponent(code)}`);
 }
 
 // Consume the just-stashed flag (main.js): true when the playmap
@@ -344,7 +364,7 @@ export function installHomeMapButtons(scene) {
     const mapsBtn = el('button', 'cm-home-btn', 'Community Maps');
     editorBtn.type = mapsBtn.type = 'button';
     editorBtn.addEventListener('click', () => {
-        window.location.href = `${window.location.pathname}#editor`;
+        navigateWithReload(`${window.location.pathname}#editor`);
     });
     mapsBtn.addEventListener('click', openCommunityMaps);
     wrap.append(editorBtn, mapsBtn);

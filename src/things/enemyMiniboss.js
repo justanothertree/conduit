@@ -36,6 +36,7 @@ export default class Miniboss extends BaseEnemy {
         // Room gate: the antechamber interior is tiles 98-117 (px 3136-
         // 3776, see tools/gen_world1.py). Spawn sits on the room's center
         // tile (108), so ±320px from spawn is the room, centered.
+        this.arenaWallColor = 0xffaa00; // energy wall tint
         this.arenaLeft = x - 320;
         this.arenaRight = x + 320;
         this.phase = 1;
@@ -65,7 +66,7 @@ export default class Miniboss extends BaseEnemy {
         // source x scale, so (280, 240) -> 84x72 on screen, snug to the
         // visible body (the old 64x64 at 1.5x was a generous 96x96).
         this.setScale(0.3);
-        this.scaleCollision(280, 240); // body exists now (in the physics world)
+        this.scaleCollision(280, 240, 291); // opaque bottom; art hovers in frame // body exists now (in the physics world)
         this.body.allowGravity = false;
         this.setVelocity(0, 0);
         this.baseY = y;

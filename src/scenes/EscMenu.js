@@ -88,7 +88,11 @@ export default class EscMenu extends Phaser.Scene {
             padHit(handle, 24, 6, 'circle');
             this.input.setDraggable(handle);
             handle.name = name;
-            this.menuPanel.add(label, track, handle);
+            // Container.add takes ONE child or an array — passing
+            // (label, track, handle) as separate args silently dropped
+            // track+handle, leaving sliders unscaled/uncentered outside
+            // the panel while labels sat inside it.
+            this.menuPanel.add([label, track, handle]);
             return { track, handle };
         };
 
@@ -158,8 +162,18 @@ export default class EscMenu extends Phaser.Scene {
         };
 
         // ESC key
+        // The DOM key bar sits over the canvas bottom and covers the
+        // voice/mic slider rows on short viewports (1024x507), eating
+        // their drags. Hide it while the menu is open; closing still
+        // works via ESC key / touch pause menu, neither needs the bar.
+        const setKeyBarHidden = (hidden) => {
+            const bar = document.getElementById('kb-section');
+            if (bar) bar.style.visibility = hidden ? 'hidden' : '';
+        };
+
         const toggleSettings = () => {
             this.visible = !this.visible;
+            setKeyBarHidden(this.visible);
 
             if (this.visible) {
                 this.scene.pause(this.gameScene);
@@ -200,6 +214,7 @@ export default class EscMenu extends Phaser.Scene {
             disarmReset();
             if (!this.visible) return;
             this.visible = false;
+            setKeyBarHidden(false);
             this.scene.resume(this.gameScene);
             this.input.enabled = false;
             this.scene.setVisible(false);

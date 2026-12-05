@@ -325,10 +325,16 @@
   white-space: nowrap;
 }
 
-/* Narrow portrait: health bar + minimap crowd the top corners, so
-   drop the row below them rather than squeezing. */
+/* Narrow portrait: HUD title/score text sits top-left (~50-110px),
+   health bar below it (150-175px), minimap top-right from 184px.
+   Stack the buttons in a left column under the health bar so they
+   clear the HUD title and the minimap. */
 @media (max-width: 520px) {
   #home-map-buttons {
-    top: calc(env(safe-area-inset-top, 0px) + 96px);
+    top: calc(env(safe-area-inset-top, 0px) + 184px);
+    left: calc(env(safe-area-inset-left, 0px) + 10px);
+    transform: none;
+    flex-direction: column;
+    align-items: flex-start;
   }
 }

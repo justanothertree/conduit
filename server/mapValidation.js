@@ -24,6 +24,8 @@ export const SPAWN_ALLOWLIST = new Set([
   'spawnNeedler', 'spawnPlayer', 'spawnPortal', 'spawnShard',
   'spawnSourceBlock', 'spawnSpitter', 'spawnSplitter', 'spawnSunman',
   'spawnSwarmer', 'spawnText', 'spawnTurret', 'spawnWisp',
+  'spawnSwitch', 'spawnPressurePlate', 'spawnDoor',
+  'spawnMovingPlatform', 'spawnKey', 'spawnSpikes',
 ]);
 
 const TILE_LAYERS = ['layer1', 'layer2', 'walls', 'walls2'];
@@ -92,10 +94,18 @@ export function validateMapStructure(map) {
 
   const tileData = {};
   let objects = null;
+  const seenLayerNames = new Set();
   for (const layer of map.layers) {
     if (!isPlainObject(layer) || typeof layer.name !== 'string') {
       return { error: 'malformed layer' };
     }
+    // Duplicate names: this validator would read the last copy while
+    // Phaser plays the first, so a map could validate against
+    // geometry that is not what players get. Reject outright.
+    if (seenLayerNames.has(layer.name)) {
+      return { error: `duplicate layer name: ${layer.name.slice(0, 40)}` };
+    }
+    seenLayerNames.add(layer.name);
     if (TILE_LAYERS.includes(layer.name)) {
       if (layer.type !== 'tilelayer' || !Array.isArray(layer.data)
           || layer.data.length !== width * height) {
@@ -169,14 +179,48 @@ export function validateMapStructure(map) {
 
 // --- Reachability: body-box BFS port of tools/map_clearance.py ---
 
+function objProps(o) {
+  const out = {};
+  for (const p of o.properties ?? []) out[p.name] = p.value;
+  return out;
+}
+
+function clampNum(v, lo, hi, fallback) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
+}
+
 class MapSim {
-  constructor(width, height, wallsData, walls2Data) {
+  constructor(width, height, wallsData, walls2Data, objects = []) {
     this.W = width;
     this.H = height;
     this.solid = new Uint8Array(width * height);
     for (const data of [wallsData, walls2Data]) {
       if (!data) continue;
       for (let i = 0; i < data.length; i++) if (data[i]) this.solid[i] = 1;
+    }
+    // Interaction pieces: doors/switches/keys are passable (gating
+    // is a puzzle, not geometry); a moving platform's swept top
+    // surface is a bridge the route may ride. Clamped as in game.
+    for (const o of objects) {
+      if (o.name !== 'spawnMovingPlatform') continue;
+      const props = objProps(o);
+      const dx = clampNum(props.dx, -30, 30, 6);
+      const dy = clampNum(props.dy, -30, 30, 0);
+      const w = Math.round(clampNum(props.width, 2, 8, 3));
+      const top = o.y - TILE / 2;
+      const steps = Math.max(1, Math.round(Math.max(Math.abs(dx), Math.abs(dy)) * 2));
+      for (let i = 0; i <= steps; i++) {
+        const cx = o.x + (dx * TILE * i) / steps;
+        const ty = Math.floor((top + (dy * TILE * i) / steps) / TILE);
+        const tx0 = Math.floor((cx - (w * TILE) / 2) / TILE);
+        const tx1 = Math.floor((cx + (w * TILE) / 2 - 1) / TILE);
+        for (let tx = tx0; tx <= tx1; tx++) {
+          if (tx >= 0 && tx < width && ty >= 0 && ty < height) {
+            this.solid[ty * width + tx] = 1;
+          }
+        }
+      }
     }
   }
 
@@ -207,9 +251,13 @@ class MapSim {
     return false;
   }
 
-  fall(x, feetY, maxFall = 1400) {
+  fall(x, feetY) {
+    // Fall to the map bottom, not a fixed distance: a legit tall
+    // map (up to 200 tiles) can have a drop shaft far longer than
+    // any fixed cap, and capping rejected those maps outright.
+    const bottom = this.H * TILE + TILE;
     let y = feetY;
-    while (y - feetY < maxFall) {
+    while (y < bottom) {
       y += 4;
       if (this.boxHits(x, y - BODY_H)) {
         const ty = Math.floor((y - 0.01) / TILE);
@@ -249,8 +297,8 @@ class MapSim {
 // True if some grounded position reachable from spawn (walk/fall/
 // ground-jump, hops rising <= 2 tiles) stands at the finish, using
 // the same target tolerance as map_clearance.py.
-export function finishReachable({ width, height, wallsData, walls2Data, spawn, finish }) {
-  const sim = new MapSim(width, height, wallsData, walls2Data);
+export function finishReachable({ width, height, wallsData, walls2Data, spawn, finish, objects = [] }) {
+  const sim = new MapSim(width, height, wallsData, walls2Data, objects);
   const sx = spawn.x + TILE / 2 - BODY_W / 2;
   const startFeet = sim.fall(sx, spawn.y + TILE);
   if (startFeet === null) return false;
@@ -281,6 +329,34 @@ export function finishReachable({ width, height, wallsData, walls2Data, spawn, f
       for (const rise of [JUMP_RISE, 80]) {
         const r = sim.jump(x, feet, vx, rise);
         if (r) moves.push([Math.round(r[0] / 8) * 8, r[1], feet - r[1]]);
+      }
+    }
+    // Puzzle traversal: linked portals teleport; upward fans launch
+    // to ledges above (power-clamped as in game).
+    for (const o of objects) {
+      if (o.name === 'spawnPortal') {
+        const props = objProps(o);
+        if (Math.abs(x + BODY_W / 2 - o.x) > 2.5 * TILE
+            || Math.abs(feet - o.y) > 3 * TILE) continue;
+        const other = objects.find((q) => q.name === 'spawnPortal'
+          && objProps(q).index === props.otherPortal);
+        if (other) {
+          const lx = Math.round((other.x - BODY_W / 2) / 8) * 8;
+          const land = sim.fall(lx, other.y + TILE);
+          if (land !== null) moves.push([lx, land, 0]);
+        }
+      } else if (o.name === 'spawnBooster') {
+        const rot = Math.abs(((o.rotation ?? 0) + 180) % 360 - 180);
+        if (rot > 45) continue;
+        if (Math.abs(x + BODY_W / 2 - o.x) > 2 * TILE
+            || Math.abs(feet - o.y) > 3 * TILE) continue;
+        const power = clampNum(objProps(o).power, 0, 1400, 1000);
+        const risePx = (power * power) / (2 * GRAVITY);
+        for (let dtx = -6; dtx <= 6; dtx++) {
+          const lx = Math.round((o.x + dtx * TILE - BODY_W / 2) / 8) * 8;
+          const land = sim.fall(lx, o.y - risePx);
+          if (land !== null && land < feet) moves.push([lx, land, 0]);
+        }
       }
     }
     for (const [nx, nfeet, rise] of moves) {

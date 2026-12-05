@@ -26,6 +26,9 @@ const SPAWN_ALLOWLIST = new Set([
   'spawnNeedler', 'spawnPlayer', 'spawnPortal', 'spawnShard',
   'spawnSourceBlock', 'spawnSpitter', 'spawnSplitter', 'spawnSunman',
   'spawnSwarmer', 'spawnText', 'spawnTurret', 'spawnWisp',
+  // Interaction pieces (puzzlePieces.js).
+  'spawnSwitch', 'spawnPressurePlate', 'spawnDoor',
+  'spawnMovingPlatform', 'spawnKey', 'spawnSpikes',
 ]);
 
 export default class BaseGame extends Phaser.Scene {
