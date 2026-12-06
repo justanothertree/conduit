@@ -19,10 +19,11 @@ export const MAX_PORTALS = 64;
 export const MAX_BOOSTERS = 128;
 export const VALIDATION_BUDGET_MS = 1500;
 // Finish trigger box, mirroring FINISH_BOX in src/things/finishLine.js:
-// 1 tile wide x 3 tall, centred on the object x, bottom 64px below
+// 1 tile wide x 6 tall, centred on the object x, bottom 64px below
 // the object y (conventional placement: object 2 tiles above floor,
-// so the box sits on the floor). NOT the full 256x256 sprite.
-export const FINISH_BOX = { w: 32, h: 96, bottom: 64 };
+// so the box sits on the floor). 192px > the 144.5px jump rise, so a
+// jump arc through the pole always overlaps. NOT the 256x256 sprite.
+export const FINISH_BOX = { w: 32, h: 192, bottom: 64 };
 
 // Keep in sync with SPAWN_ALLOWLIST in src/scenes/_basegame.js.
 export const SPAWN_ALLOWLIST = new Set([

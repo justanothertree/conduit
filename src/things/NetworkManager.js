@@ -810,7 +810,13 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     // rows from the enemy itself, capped — puppets reconcile the
     // same solid bodies the host has (syncRemoteConstructs).
     if (typeof enemy.netConstructs === 'function') {
-      entry.constructs = enemy.netConstructs().slice(0, 8);
+      entry.constructs = enemy.netConstructs().slice(0, 12);
+    }
+    // Architect ground surge: 0 none / 1 telegraph / 2 live, next
+    // to constructs — puppets draw the strip and judge their own
+    // player (syncRemoteSurge/tickSurge).
+    if (typeof enemy.netSurge === 'function') {
+      entry.surge = enemy.netSurge();
     }
     return entry;
   }
@@ -826,6 +832,7 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       || entry.type !== prev.type
       || entry.dir !== prev.dir || entry.flip !== prev.flip
       || entry.solid !== prev.solid || entry.shieldDown !== prev.shieldDown
+      || entry.surge !== prev.surge
       || JSON.stringify(entry.constructs ?? null) !== JSON.stringify(prev.constructs ?? null)
       || Math.abs(entry.x - prev.x) > 1 || Math.abs(entry.y - prev.y) > 1
       || Math.abs(entry.vx - prev.vx) > 5 || Math.abs(entry.vy - prev.vy) > 5;
@@ -974,7 +981,7 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       if (Array.isArray(e.constructs)
         && typeof enemy.syncRemoteConstructs === 'function') {
         const rows = [];
-        for (const c of e.constructs.slice(0, 8)) {
+        for (const c of e.constructs.slice(0, 12)) {
           if (!Array.isArray(c) || c.length !== 4) continue;
           const [cx, cy, ch, cs] = c;
           if (![cx, cy, ch].every(Number.isFinite)) continue;
@@ -984,6 +991,10 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
           rows.push([cx, cy, ch, cs]);
         }
         enemy.syncRemoteConstructs(rows);
+      }
+      if ((e.surge === 0 || e.surge === 1 || e.surge === 2)
+        && typeof enemy.syncRemoteSurge === 'function') {
+        enemy.syncRemoteSurge(e.surge);
       }
       if (!enemy.createdHealthBar) enemy.createHealthBar();
       if (e.hp <= 0 || !e.alive) {
@@ -1081,6 +1092,12 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     const bullet = new Bullet(this.scene, s.x, s.y, 'fireballsheet');
     sm.softBulletGroup.add(bullet);
     bullet.play('fireball');
+    // Shooter tag from the wire (server-validated string): remote
+    // Architect pylons absorb only the Architect's own shots.
+    if (typeof data.src === 'string' && data.src.length <= 32) {
+      bullet.shotSource = data.src;
+      if (data.src === 'boss4') bullet.setTint(0x9ffcef);
+    }
     bullet.body.velocity.set(v.x, v.y);
     this.scene.time.delayedCall(4000, () => {
       if (bullet.active) bullet.destroy();

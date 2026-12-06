@@ -63,8 +63,9 @@ import { playSound } from "./soundUtils.js";
 // track HP/phase and show the intro + lock. Pylons ride the boss's
 // enemy-state entry (netConstructs/syncRemoteConstructs): warn glyph,
 // solid pylon and sink all reconcile on non-hosts, so they can climb
-// and hide behind the same constructs. The ground surge visual/damage
-// is still host-side only.
+// and hide behind the same constructs. The ground surge rides the
+// same entry as a 0/1/2 state (netSurge/syncRemoteSurge): non-hosts
+// draw the strip and tickSurge against their local player.
 export default class Boss4 extends BaseEnemy {
     static MAX_HEALTH = 750;
     static MAX_SHOTS = 30;
@@ -154,6 +155,10 @@ export default class Boss4 extends BaseEnemy {
         this.diving = false;
         this.vented = false;
         this.surgeLive = false;
+        this.surgeState = 0; // 0 none, 1 telegraph, 2 live (net sync)
+        this.remoteSurgeState = 0;
+        this.remoteSurgeFx = [];
+        this.surgeFx = [];
         this.attackIdx = 0;
         this.nextAttack = 0;
         this.rematch = false;
@@ -190,6 +195,7 @@ export default class Boss4 extends BaseEnemy {
         this.unlockBossArena();
         this.clearConstructs(true);
         this.windingUp = this.overloading = this.diving = this.vented = this.surgeLive = false;
+        this.surgeState = 0;
         this.attackIdx = 0;
         this.bossShots = [];
         this.barVisible = false;
@@ -277,6 +283,7 @@ export default class Boss4 extends BaseEnemy {
         }
         if (this.isRemote) {
             this.absorbRemoteShots();
+            this.tickSurge();
             this.syncRemotePhase(0.66, 0.33);
             this.updateBossBarVisibility();
             this.tryBossIntro('THE ARCHITECT', 'IT BUILDS. YOU CLIMB.',
@@ -634,13 +641,15 @@ export default class Boss4 extends BaseEnemy {
         };
         drawSparks(0xffb020, 26);
         this.fx.push(strip, sparks);
+        this.surgeFx = [strip, sparks];
+        this.surgeState = 1;
         this.scene.tweens.add({ targets: sparks, alpha: 0.25, duration: 150, yoyo: true, repeat: -1 });
         this.windingUp = true;
         this.setTint(0xffb020);
         playSound(this.scene, 'energysound', { detune: -1200, volume: 0.4 });
         this.scene.tweens.add({ targets: strip, alpha: 0.2, duration: 150, yoyo: true, repeat: -1 });
         this.scene.time.delayedCall(900, () => {
-            if (g !== this.gen || this.dead || !this.active) { strip.destroy(); sparks.destroy(); return; }
+            if (g !== this.gen || this.dead || !this.active) { strip.destroy(); sparks.destroy(); this.surgeState = 0; return; }
             this.windingUp = false;
             this.restoreTint();
             this.scene.tweens.killTweensOf(strip);
@@ -651,6 +660,7 @@ export default class Boss4 extends BaseEnemy {
             this.scene.cameras.main.shake(650, 0.003);
             playSound(this.scene, 'energysound', { detune: 300, volume: 0.6 });
             this.surgeLive = true;
+            this.surgeState = 2;
             this.surgeHit = false;
             this.surgeStrip = strip;
             this.stats.surges++;
@@ -659,6 +669,7 @@ export default class Boss4 extends BaseEnemy {
                 sparks.destroy();
                 if (g !== this.gen) return;
                 this.surgeLive = false;
+                this.surgeState = 0;
                 this.surgeStrip = null;
             });
         });
@@ -785,7 +796,51 @@ export default class Boss4 extends BaseEnemy {
             out.push([Math.round(p.x), Math.round(p.pylonGround ?? p.y),
                 p.pylonH ?? Math.round(p.height), p.sinking ? 2 : 1]);
         }
-        return out.slice(0, 8);
+        // Solid first, then warn glyphs, sinking last — if the cap
+        // ever bites, a live pylon is never the row dropped.
+        const rank = { 1: 0, 0: 1, 2: 2 };
+        out.sort((a, b) => rank[a[3]] - rank[b[3]]);
+        return out.slice(0, 12);
+    }
+
+    // Surge state for the wire: 0 none, 1 telegraph, 2 live.
+    netSurge() {
+        return this.surgeState ?? (this.surgeLive ? 2 : 0);
+    }
+
+    // Non-host surge: draw the same strip the host shows (amber
+    // telegraph, red live) and let tickSurge judge the local
+    // player. Arena geometry is computed locally at activate, same
+    // as the intro lock rects.
+    syncRemoteSurge(state) {
+        if (!this.isRemote) return;
+        if (state !== 0 && state !== 1 && state !== 2) return;
+        if (state === this.remoteSurgeState) return;
+        this.remoteSurgeState = state;
+        for (const o of this.remoteSurgeFx) {
+            if (o?.active) { this.scene.tweens.killTweensOf(o); o.destroy(); }
+        }
+        this.remoteSurgeFx = [];
+        this.surgeLive = state === 2;
+        if (state === 2) this.surgeHit = false;
+        if (state === 0 || !this.arenaRight) return;
+        const w = this.arenaRight - this.arenaLeft;
+        const cx = (this.arenaLeft + this.arenaRight) / 2;
+        const live = state === 2;
+        const strip = this.scene.add.rectangle(cx,
+            this.groundTop - (live ? 11 : 7), w, live ? 22 : 14,
+            live ? 0xff3b3b : 0xffb020, live ? 1 : 0.9).setDepth(846);
+        const sparks = this.scene.add.graphics().setDepth(846);
+        sparks.lineStyle(4, live ? 0xff3b3b : 0xffb020, 1);
+        const hgt = live ? 44 : 26;
+        for (let sx = this.arenaLeft + 24; sx < this.arenaRight; sx += 48) {
+            sparks.lineBetween(sx, this.groundTop, sx + 8, this.groundTop - hgt);
+            sparks.lineBetween(sx + 8, this.groundTop - hgt, sx + 2, this.groundTop - hgt - 10);
+        }
+        if (!live) {
+            this.scene.tweens.add({ targets: [strip, sparks], alpha: 0.25, duration: 150, yoyo: true, repeat: -1 });
+        }
+        this.remoteSurgeFx = [strip, sparks];
     }
 
     // Non-host reconcile: create warn glyphs / solid pylons the host
@@ -795,7 +850,7 @@ export default class Boss4 extends BaseEnemy {
     syncRemoteConstructs(list) {
         if (!this.isRemote || !Array.isArray(list)) return;
         const want = new Map();
-        for (const c of list.slice(0, 8)) {
+        for (const c of list.slice(0, 12)) {
             if (!Array.isArray(c) || c.length !== 4) continue;
             const [x, ground, h, state] = c;
             if (![x, ground, h].every(Number.isFinite)) continue;
@@ -846,7 +901,10 @@ export default class Boss4 extends BaseEnemy {
         const group = this.scene?.spawnManager?.softBulletGroup;
         if (!group || !this.pylons.length) return;
         for (const b of group.getChildren()) {
-            if (!b?.active) continue;
+            // Only the Architect's own shots die on its pylons,
+            // matching the host (absorbShots tracks bossShots only).
+            // Synced shots carry shotSource from the wire (src).
+            if (!b?.active || b.shotSource !== 'boss4') continue;
             for (const p of this.pylons) {
                 if (!p.active || p.sinking || p.scaleY < 0.5) continue;
                 const hw = Boss4.PYLON_W / 2;
@@ -867,6 +925,18 @@ export default class Boss4 extends BaseEnemy {
         super.setRemote(remote);
         if (was === remote) return;
         this.pendingPylons = [];
+        // Surge visuals/state don't survive a host flip either way:
+        // the new authority starts its own, the puppet re-syncs
+        // from the next state packet.
+        for (const o of [...(this.surgeFx ?? []), ...(this.remoteSurgeFx ?? [])]) {
+            if (o?.active) { this.scene?.tweens?.killTweensOf(o); o.destroy(); }
+        }
+        this.surgeFx = [];
+        this.remoteSurgeFx = [];
+        this.surgeStrip = null;
+        this.surgeLive = false;
+        this.surgeState = 0;
+        this.remoteSurgeState = 0;
         if (!remote) {
             for (const objs of this.remoteConstructs?.values() ?? []) {
                 for (const o of objs) if (o?.active) { this.scene?.tweens?.killTweensOf(o); o.destroy(); }
@@ -904,6 +974,13 @@ export default class Boss4 extends BaseEnemy {
         this.surgeStrip?.destroy();
         this.surgeStrip = null;
         this.surgeLive = false;
+        this.surgeState = 0;
+        this.remoteSurgeState = 0;
+        for (const o of this.remoteSurgeFx ?? []) {
+            if (o?.active) { this.scene?.tweens?.killTweensOf(o); o.destroy(); }
+        }
+        this.remoteSurgeFx = [];
+        this.surgeFx = [];
     }
 
     die(player) {

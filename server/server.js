@@ -657,7 +657,7 @@ io.on('connection', (socket) => {
   // non-host. Deep validation (allowlisted types, capped arrays)
   // still lives on the receiving client.
   const ENEMY_STATE_FIELDS = ['netId', 'type', 'x', 'y', 'vx', 'vy', 'hp', 'alive',
-    'dir', 'flip', 'solid', 'shieldDown', 'constructs'];
+    'dir', 'flip', 'solid', 'shieldDown', 'constructs', 'surge'];
   socket.on('enemyStateRequest', (payload) => {
     if (!players[socket.id]) return;
     if (!checkRate(socket, 'enemyStateRequest')) return;
@@ -723,7 +723,7 @@ io.on('connection', (socket) => {
           delete validated.constructs;
         } else {
           const rows = [];
-          for (const c of validated.constructs.slice(0, 8)) {
+          for (const c of validated.constructs.slice(0, 12)) {
             if (!Array.isArray(c) || c.length !== 4) continue;
             const [cx, cy, ch, cs] = c;
             if (!Number.isFinite(cx) || !Number.isFinite(cy)
@@ -735,6 +735,13 @@ io.on('connection', (socket) => {
           }
           validated.constructs = rows;
         }
+      }
+      // Architect surge state: boss4-only 0/1/2, else stripped.
+      if ('surge' in validated
+        && (validated.type !== 'boss4'
+          || (validated.surge !== 0 && validated.surge !== 1
+            && validated.surge !== 2))) {
+        delete validated.surge;
       }
       enemies.push(validated);
     }
@@ -804,6 +811,10 @@ io.on('connection', (socket) => {
     socket.to(levelRoom(sceneKey)).emit('enemyShotUpdate', {
       id: socket.id,
       kind: payload.kind,
+      // Shooter type tag (validated string only) — remote
+      // Architect pylons absorb only boss4 shots.
+      src: (typeof payload.src === 'string' && payload.src.length <= 32)
+        ? payload.src : undefined,
       sceneKey,
       start: { x: s.x, y: s.y },
       velocity: { x: v.x, y: v.y },

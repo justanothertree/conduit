@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   validateMapStructure, checkFinishReachable, containsProfanity,
+  FINISH_BOX,
 } from '../server/mapValidation.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -225,6 +226,34 @@ ok('finish box is the pole, not the sprite: no through-wall finish', () => {
   for (let y = 0; y < 28; y++) walls[y * 40 + 20] = 0;
   assert.equal(
     checkFinishReachable(validateMapStructure(m)).reachable, true);
+});
+
+ok('FINISH_BOX identical in finishLine.js and mapValidation.js', () => {
+  const client = readFileSync(
+    join(here, '..', 'src', 'things', 'finishLine.js'), 'utf8');
+  const m = client.match(
+    /FINISH_BOX = \{ w: (\d+), h: (\d+), bottom: (\d+) \}/);
+  assert.ok(m, 'client FINISH_BOX not found');
+  assert.deepEqual(
+    { w: Number(m[1]), h: Number(m[2]), bottom: Number(m[3]) },
+    FINISH_BOX);
+  // Taller than a full jump's 144.5px rise: no flying over it.
+  assert.ok(FINISH_BOX.h > 144.5);
+  assert.equal(FINISH_BOX.w, 32); // 1 tile: no through-wall touches
+});
+
+ok('jump arc through the pole counts as finishing', () => {
+  // 8-tile pit, pole centred over it. No grounded spot overlaps the
+  // pole (pit edges are 4 tiles away, far side unreachable), so the
+  // only finish is the jump trajectory crossing the pole mid-flight.
+  const m = blankMap(40, 30);
+  const walls = m.layers.find((l) => l.name === 'walls').data;
+  for (let x = 18; x < 26; x++) walls[28 * 40 + x] = 0;
+  objectsOf(m)[1].x = 22 * 32;
+  objectsOf(m)[1].y = 26 * 32;
+  const checked = validateMapStructure(m);
+  assert.ok(!checked.error, checked.error);
+  assert.equal(checkFinishReachable(checked).reachable, true);
 });
 
 console.log(`\n${passed} validator tests passed`);

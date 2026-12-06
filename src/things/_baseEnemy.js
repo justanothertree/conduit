@@ -276,6 +276,9 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         if (!bullet?.active || !bullet?.body) return;
         net.socket.volatile.emit('enemyShotRequest', {
             kind: 'fireball',
+            // Shooter type, so receivers can tell the Architect's
+            // shots from everyone else's (pylon cover).
+            src: this.netType ?? this.name,
             start: { x: Math.round(bullet.x), y: Math.round(bullet.y) },
             velocity: {
                 x: Math.round(bullet.body.velocity.x),
@@ -316,6 +319,7 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         const bullet = new Bullet(this.scene, x, y, 'fireballsheet');
         sm.softBulletGroup.add(bullet);
         bullet.play('fireball');
+        bullet.shotSource = this.netType ?? this.name;
         this.scene.physics.velocityFromAngle(angleDeg, speed, bullet.body.velocity);
         this.scene.time.delayedCall(4000, () => {
             if (bullet.active) bullet.destroy();
