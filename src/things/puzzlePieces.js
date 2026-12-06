@@ -257,7 +257,10 @@ export class PuzzleDoor {
         this.scene = scene;
         this.link = linkId(props.link);
         this.keyId = props.key ? linkId(props.key, '') : '';
-        this.invert = !!props.invert;
+        // Real boolean parse: Tiled/imported maps may carry the
+        // string "false", which !! would read as true.
+        this.invert = props.invert === true || props.invert === 'true'
+            || props.invert === 1;
         const heightTiles = Math.round(clampNum(props.height, 2, 12, 4));
         this.w = TILE;
         this.h = heightTiles * TILE;

@@ -9,7 +9,12 @@
 // says out loud.
 //
 // API contract (client built against exactly this):
-//   POST /api/maps                 {title, author, map} -> 201 {code}
+//   POST /api/maps {title, author, map, playtestClearTime?} -> 201 {code}
+//     Beat-it-to-publish: structural checks are hard; reachability
+//     BFS (walk/fall/ground-jump only) is advisory — a map the BFS
+//     can't verify is still accepted with a playtest clear attached
+//     and stored needs_review, since wall-climb/momentum/flap routes
+//     are legit but unmodeled.
 //   GET  /api/maps?sort=new|plays  -> {maps:[{code,title,author,plays,created_at}]}
 //   GET  /api/maps/:code           -> {code,title,author,map,plays,created_at}
 //   POST /api/maps/:code/play      -> {ok:true}
@@ -19,9 +24,9 @@
 // (JSONBin) are untouched by this module.
 
 import express from 'express';
-import { randomInt } from 'node:crypto';
+import { randomInt, createHash } from 'node:crypto';
 import {
-  validateMapStructure, validateShortString, finishReachable, TILE,
+  validateMapStructure, validateShortString, checkFinishReachable, TILE,
 } from './mapValidation.js';
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
@@ -72,6 +77,24 @@ const store = {
     } catch (e) {
       if (String(e.message).includes('409')
           || String(e.message).includes('duplicate')) return false;
+      // Live table may predate the needs_review column (migration
+      // not run yet): retry once without the flag rather than
+      // failing the publish. The flag is only sent when true, so
+      // ordinary publishes never depend on the column existing.
+      if ('needs_review' in row
+          && /needs_review|column|PGRST204|schema cache/i.test(e.message)) {
+        const { needs_review: _dropped, ...rest } = row;
+        console.warn('maps.needs_review column missing — inserting without flag; run supabase-migration.sql');
+        try {
+          await sb('maps', { method: 'POST', body: JSON.stringify(rest),
+            headers: { Prefer: 'return=minimal' } });
+          return true;
+        } catch (e2) {
+          if (String(e2.message).includes('409')
+              || String(e2.message).includes('duplicate')) return false;
+          throw e2;
+        }
+      }
       throw e;
     }
   },
@@ -130,6 +153,20 @@ const store = {
   },
 };
 
+// Client IP for rate limits. Render sits behind Cloudflare plus
+// its own load balancer, so 'trust proxy' 1 makes req.ip a proxy
+// address and every limit one shared bucket. CF-Connecting-IP is
+// set by Cloudflare to the real client; fall back to req.ip when
+// absent (local dev). Never 'trust proxy' true — that would let
+// clients pick their own IP via X-Forwarded-For. (Not yet confirmed
+// with a live header log — that needs a deploy; see server.js.)
+export function clientIp(req) {
+  const cf = req.headers?.['cf-connecting-ip'];
+  if (typeof cf === 'string' && cf.length <= 45
+      && /^[0-9a-fA-F:.]+$/.test(cf)) return cf;
+  return req.ip || 'unknown';
+}
+
 // --- Rate limits (per client IP, sliding window) ---
 const rateBuckets = new Map(); // key -> [timestamps]
 function rateLimited(key, limit, windowMs, record = true) {
@@ -160,13 +197,24 @@ function newCode() {
 
 const CODE_RE = /^[A-Z2-9]{6}$/;
 
+// Publish dedupe: same map JSON from the same client IP within
+// 10 minutes returns the existing code instead of minting copies
+// (Evan made 3). In-memory only — a server restart forgets it,
+// which is fine: this guards double-clicks/retries, not abuse.
+const recentPublishes = new Map(); // ip:sha256(map) -> {code, expires}
+function dedupeKey(req, map) {
+  const hash = createHash('sha256')
+    .update(JSON.stringify(map ?? null)).digest('hex');
+  return `${clientIp(req)}:${hash}`;
+}
+
 export function registerMapsApi(app) {
   const jsonBody = express.json({ limit: '512kb' });
   const jsonBodySmall = express.json({ limit: '16kb' });
 
   // General API cap; publish/times have tighter caps below.
   app.use('/api/maps', (req, res, next) => {
-    if (rateLimited(`api:${req.ip}`, 240, 60_000)) {
+    if (rateLimited(`api:${clientIp(req)}`, 240, 60_000)) {
       return res.status(429).json({ error: 'rate limited' });
     }
     next();
@@ -176,8 +224,8 @@ export function registerMapsApi(app) {
     try {
       // Attempt cap bounds validation CPU; success cap (recorded
       // below, once a map actually saves) is the 5/hour publish limit.
-      if (rateLimited(`publish-attempt:${req.ip}`, 30, 3600_000)
-          || rateLimited(`publish:${req.ip}`, 5, 3600_000, false)) {
+      if (rateLimited(`publish-attempt:${clientIp(req)}`, 30, 3600_000)
+          || rateLimited(`publish:${clientIp(req)}`, 5, 3600_000, false)) {
         return res.status(429).json({ error: 'publish rate limit (5/hour)' });
       }
       const body = req.body && typeof req.body === 'object' ? req.body : {};
@@ -189,10 +237,50 @@ export function registerMapsApi(app) {
 
       const checked = validateMapStructure(body.map);
       if (checked.error) return res.status(400).json({ error: checked.error });
-      if (!finishReachable(checked)) {
-        return res.status(400).json({
-          error: 'finish is not reachable from spawn without the flap',
-        });
+
+      // Beat-it-to-publish clear time (optional at the API level so
+      // scripts can publish BFS-verified maps; the editor requires
+      // one). If present it must be plausible for the route.
+      let clearTime = null;
+      if (body.playtestClearTime !== undefined
+          && body.playtestClearTime !== null) {
+        clearTime = Number(body.playtestClearTime);
+        const minClear = Math.max(1, (checked.routeTiles * TILE) / 400);
+        if (!Number.isFinite(clearTime) || clearTime < minClear
+            || clearTime > 86400) {
+          return res.status(400).json({
+            error: 'playtest clear time is not plausible for this map',
+          });
+        }
+      }
+
+      // Reachability BFS is advisory: it models walk, fall and one
+      // ground jump (rise <= 2 tiles) — no flap, wall climbing or
+      // momentum — so it rejects legit maps (Evan's). With a
+      // playtest clear attached, accept and flag needs_review.
+      // The CPU budget stays hard either way.
+      const reach = checkFinishReachable(checked);
+      if (reach.timedOut) {
+        return res.status(400).json({ error: 'map too complex to verify' });
+      }
+      let needsReview = false;
+      if (!reach.reachable) {
+        if (clearTime === null) {
+          return res.status(400).json({
+            error: 'finish is not reachable from spawn by walking, '
+              + 'falling and ground jumps (the checker does not model '
+              + 'flap, wall climbing or momentum) — beat the map in '
+              + 'editor playtest and publish again to attach a clear',
+          });
+        }
+        needsReview = true;
+      }
+
+      // Dedupe after validation: an identical retry returns the
+      // existing code; a changed/invalid request still errors.
+      const dup = recentPublishes.get(dedupeKey(req, body.map));
+      if (dup && dup.expires > Date.now()) {
+        return res.status(200).json({ code: dup.code, deduped: true });
       }
 
       for (let attempt = 0; attempt < 10; attempt++) {
@@ -203,9 +291,17 @@ export function registerMapsApi(app) {
           author: author.value || 'anonymous',
           json: body.map,
           route_tiles: checked.routeTiles,
+          ...(needsReview ? { needs_review: true } : {}),
         });
         if (inserted) {
-          rateLimited(`publish:${req.ip}`, 5, 3600_000);
+          rateLimited(`publish:${clientIp(req)}`, 5, 3600_000);
+          recentPublishes.set(dedupeKey(req, body.map),
+            { code, expires: Date.now() + 10 * 60_000 });
+          if (recentPublishes.size > 10000) {
+            for (const [k, v] of recentPublishes) {
+              if (v.expires <= Date.now()) recentPublishes.delete(k);
+            }
+          }
           return res.status(201).json({ code });
         }
       }
@@ -248,6 +344,9 @@ export function registerMapsApi(app) {
 
   app.post('/api/maps/:code/play', async (req, res) => {
     try {
+      if (rateLimited(`play:${clientIp(req)}`, 60, 60_000)) {
+        return res.status(429).json({ error: 'play rate limit (60/min)' });
+      }
       const code = String(req.params.code).toUpperCase();
       if (!CODE_RE.test(code)) return res.status(404).json({ error: 'map not found' });
       const m = await store.getMap(code);
@@ -262,7 +361,7 @@ export function registerMapsApi(app) {
 
   app.post('/api/maps/:code/times', jsonBodySmall, async (req, res) => {
     try {
-      if (rateLimited(`times:${req.ip}`, 30, 60_000)) {
+      if (rateLimited(`times:${clientIp(req)}`, 30, 60_000)) {
         return res.status(429).json({ error: 'times rate limit (30/min)' });
       }
       const code = String(req.params.code).toUpperCase();

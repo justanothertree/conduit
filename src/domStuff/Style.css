@@ -36,6 +36,9 @@
     display: flex;
     font-size: large;
     width: 98%;
+    /* 98% + default input padding/border overflowed 360px by 1px. */
+    box-sizing: border-box;
+    max-width: 100%;
     background-color: rgba(0, 0, 0, 0.5);
     color: aliceblue;
 }

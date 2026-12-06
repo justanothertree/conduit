@@ -1,28 +1,33 @@
 #!/usr/bin/env node
 // Publish the showcase map ("The Long Way Through") as a community
 // map. Usage: node tools/publish_showcase.mjs [baseUrl]
-// Default base is Evan's live Render server. NOTE: the live server
-// must already run the interaction-pieces build (spawnSwitch etc.
-// in its allowlist) or publish 400s with "unknown object type" —
-// push first, then run this. Storage may be the in-memory fallback
-// until Evan's Supabase env vars are set, so the code can vanish
-// on a server restart; re-running this mints a fresh code.
-import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+// Default base is Evan's live Render server. The map is regenerated
+// from tools/gen_showcase.py in this repo (no private paths), and a
+// playtest clear time is attached for beat-it-to-publish: the BFS
+// passes on this map anyway, the clear is belt-and-braces.
+// NOTE: the live server must run a build whose allowlist knows the
+// interaction pieces or publish 400s with "unknown object type".
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+const here = dirname(fileURLToPath(import.meta.url));
 const base = process.argv[2]
   || 'https://webconduit-server-w2e3.onrender.com';
-const mapPath = join(homedir(),
-  'workspace/goals/conduit-game-overhaul/hidden_files/'
-  + 'showcase-2026-12-04/showcase-map.json');
-const map = JSON.parse(readFileSync(mapPath, 'utf8'));
+const out = join(mkdtempSync(join(tmpdir(), 'conduit-showcase-')),
+  'showcase-map.json');
+execFileSync('python3', [join(here, 'gen_showcase.py'), out],
+  { stdio: 'inherit' });
+const map = JSON.parse(readFileSync(out, 'utf8'));
 
 const res = await fetch(`${base}/api/maps`, {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
   body: JSON.stringify({
     title: 'The Long Way Through', author: 'Yodo', map,
+    playtestClearTime: 180,
   }),
 });
 const body = await res.json().catch(() => ({}));

@@ -3,7 +3,7 @@
 //
 // Server contract (Evan's Render server; Supabase behind it, service
 // key server-side only — nothing secret ever reaches this client):
-//   POST /api/maps {title, author, map}        -> 201 {code}
+//   POST /api/maps {title, author, map, playtestClearTime?} -> 201 {code}
 //   GET  /api/maps?sort=new|plays              -> {maps:[...]}
 //   GET  /api/maps/:code                       -> {code,title,author,map,...}
 //   POST /api/maps/:code/play                  -> {ok:true}
@@ -21,6 +21,48 @@
 import './communityMaps.css';
 
 export const COMMUNITY_META_KEY = 'conduit-community-map';
+// Beat-it-to-publish: editor playtest stores {fingerprint, time}
+// here on a clean spawn->finish clear; Publish unlocks only while
+// the fingerprint still matches the map being edited.
+export const EDITOR_CLEAR_KEY = 'conduit-editor-playtest-clear';
+
+// Canonical fingerprint of the parts of a map that affect play
+// (geometry + objects), stable across editor normalize/autosave
+// round-trips. Two FNV-1a passes; this gates a UI unlock, it is
+// not a security boundary (the server flags unverifiable maps).
+export function mapFingerprint(map) {
+    const layers = (map?.layers ?? []).map((l) => ({
+        name: l.name, type: l.type,
+        data: Array.isArray(l.data) ? l.data : undefined,
+        objects: Array.isArray(l.objects) ? l.objects.map((o) => ({
+            name: o.name, x: o.x, y: o.y, rotation: o.rotation ?? 0,
+            width: o.width, height: o.height,
+            properties: o.properties, text: o.text,
+        })) : undefined,
+    }));
+    const text = JSON.stringify({
+        width: map?.width, height: map?.height, layers,
+    });
+    let h1 = 0x811c9dc5;
+    let h2 = 0x01000193;
+    for (let i = 0; i < text.length; i++) {
+        const c = text.charCodeAt(i);
+        h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+        h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+    }
+    return `${text.length}-${h1.toString(16)}-${h2.toString(16)}`;
+}
+
+export function editorPlaytestClear(map) {
+    try {
+        const clear = JSON.parse(localStorage.getItem(EDITOR_CLEAR_KEY));
+        if (clear && clear.fingerprint === mapFingerprint(map)
+            && Number.isFinite(clear.time) && clear.time > 0) {
+            return clear;
+        }
+    } catch { /* no clear recorded */ }
+    return null;
+}
 const PLAYMAP_KEY = 'conduit-editor-playmap'; // must match EditorLevel.js
 const STASH_FLAG_KEY = 'conduit-community-stashed';
 export const TITLE_MAX = 60;
@@ -59,13 +101,15 @@ async function api(path, options = {}) {
     return data;
 }
 
-export function publishMap(title, author, map) {
+export function publishMap(title, author, map, playtestClearTime) {
     return api('/api/maps', {
         method: 'POST',
         body: JSON.stringify({
             title: String(title).slice(0, TITLE_MAX),
             author: String(author).slice(0, NAME_MAX),
             map,
+            ...(Number.isFinite(playtestClearTime)
+                ? { playtestClearTime } : {}),
         }),
     });
 }

@@ -176,8 +176,13 @@ app.use(cors({
   credentials: true
 }));
 
-// Render sits behind one proxy hop; req.ip (used for API rate
-// limits) should be the real client, not the proxy.
+// Render sits behind Cloudflare plus its own load balancer, so
+// req.ip here is a proxy address, not the client. API rate limits
+// key on the CF-Connecting-IP header instead (clientIp in
+// mapsApi.js, req.ip fallback). Keep trust proxy at 1 — never
+// true, which would let clients pick their own IP via
+// X-Forwarded-For. A live header log to confirm the chain still
+// needs a deploy; remove any such log after one request.
 app.set('trust proxy', 1);
 
 // Community maps API (Supabase-backed; see mapsApi.js).

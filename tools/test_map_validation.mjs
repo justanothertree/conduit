@@ -1,0 +1,212 @@
+#!/usr/bin/env node
+// Validator tests: node tools/test_map_validation.mjs
+// Covers the 2564402 review: CPU caps/budget (stacked portals and
+// fans must finish fast), layer geometry rejection, door wiring,
+// moving-platform rest surfaces, profanity whole-word matching, and
+// the showcase map still validating quickly.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  validateMapStructure, checkFinishReachable, containsProfanity,
+} from '../server/mapValidation.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+let passed = 0;
+function ok(name, fn) {
+  fn();
+  passed++;
+  console.log(`ok - ${name}`);
+}
+
+function blankMap(width = 40, height = 30) {
+  const blank = () => new Array(width * height).fill(0);
+  const walls = blank();
+  for (let x = 0; x < width; x++) walls[(height - 2) * width + x] = 157;
+  const layer = (id, name, data) => ({
+    data, height, id, name, opacity: 1, type: 'tilelayer',
+    visible: true, width, x: 0, y: 0,
+  });
+  return {
+    width, height, tilewidth: 32, tileheight: 32,
+    orientation: 'orthogonal', infinite: false,
+    layers: [
+      layer(1, 'layer1', blank()),
+      layer(2, 'layer2', blank()),
+      {
+        draworder: 'topdown', id: 3, name: 'objects', opacity: 1,
+        type: 'objectgroup', visible: true, x: 0, y: 0,
+        objects: [
+          { name: 'spawnPlayer', x: 64, y: (height - 4) * 32 },
+          { name: 'spawnFinishLine', x: (width - 4) * 32, y: (height - 4) * 32 },
+        ],
+      },
+      layer(4, 'walls', walls),
+      layer(5, 'walls2', blank()),
+    ],
+  };
+}
+const objectsOf = (m) => m.layers.find((l) => l.name === 'objects').objects;
+const prop = (name, value) => ({ name, value });
+
+ok('profanity: spicy/peacock pass, real profanity blocked', () => {
+  assert.equal(containsProfanity('spicy'), false);
+  assert.equal(containsProfanity('peacock'), false);
+  assert.equal(containsProfanity('Spicy Peacock Run'), false);
+  assert.equal(containsProfanity('fuck'), true);
+  assert.equal(containsProfanity('sh1t'), true);
+  assert.equal(containsProfanity('f.u.c.k'), true);
+  assert.equal(containsProfanity('motherfucker'), true);
+});
+
+ok('layer offset/parallax/infinite/orientation rejected', () => {
+  for (const mutate of [
+    (m) => { m.layers[3].offsetx = 32; },
+    (m) => { m.layers[3].offsety = -16; },
+    (m) => { m.layers[3].parallaxx = 0.5; },
+    (m) => { m.layers[3].infinite = true; },
+    (m) => { m.orientation = 'isometric'; },
+    (m) => { m.infinite = true; },
+  ]) {
+    const m = blankMap();
+    mutate(m);
+    assert.ok(validateMapStructure(m).error, 'expected rejection');
+  }
+  assert.ok(!validateMapStructure(blankMap()).error);
+});
+
+ok('door wiring: link needs switch/plate, key door needs key', () => {
+  let m = blankMap();
+  objectsOf(m).push({ name: 'spawnDoor', x: 320, y: 800,
+    properties: [prop('link', 'a')] });
+  assert.match(validateMapStructure(m).error, /no switch/);
+
+  m = blankMap();
+  objectsOf(m).push(
+    { name: 'spawnSwitch', x: 160, y: 800, properties: [prop('link', 'a')] },
+    { name: 'spawnDoor', x: 320, y: 800, properties: [prop('link', 'a')] });
+  assert.ok(!validateMapStructure(m).error);
+
+  m = blankMap();
+  objectsOf(m).push({ name: 'spawnDoor', x: 320, y: 800,
+    properties: [prop('key', 'gold')] });
+  assert.match(validateMapStructure(m).error, /no matching key/);
+
+  m = blankMap();
+  objectsOf(m).push(
+    { name: 'spawnKey', x: 160, y: 800, properties: [prop('link', 'gold')] },
+    { name: 'spawnDoor', x: 320, y: 800, properties: [prop('key', 'gold')] });
+  assert.ok(!validateMapStructure(m).error);
+});
+
+ok('caps: objects/portals/boosters', () => {
+  let m = blankMap(200, 200);
+  for (let i = 0; i < 2001; i++) {
+    objectsOf(m).push({ name: 'spawnCoin', x: 64, y: 64 });
+  }
+  assert.match(validateMapStructure(m).error, /too many objects/);
+
+  m = blankMap();
+  for (let i = 0; i < 65; i++) {
+    objectsOf(m).push({ name: 'spawnPortal', x: 160, y: 800,
+      properties: [prop('index', i + 1), prop('otherPortal', 9999)] });
+  }
+  assert.match(validateMapStructure(m).error, /too many portals/);
+
+  m = blankMap();
+  for (let i = 0; i < 129; i++) {
+    objectsOf(m).push({ name: 'spawnBooster', x: 160, y: 800 });
+  }
+  assert.match(validateMapStructure(m).error, /too many fan boosters/);
+});
+
+// The review's CPU cases: ~5000 stacked portals with missing
+// partners (was 32.7s) and ~5000 fans over a pit (was 19.4s).
+// Caps reject them structurally; also time the BFS at the caps.
+ok('CPU: stacked portals/fans finish under 2s', () => {
+  for (const [name, extra] of [
+    ['spawnPortal', (i) => [prop('index', i + 1), prop('otherPortal', 99999)]],
+    ['spawnBooster', () => [prop('power', 1400)]],
+  ]) {
+    const m = blankMap(200, 200);
+    // Bottomless pit: no floor except a spawn ledge.
+    const walls = m.layers.find((l) => l.name === 'walls').data;
+    walls.fill(0);
+    for (let x = 0; x < 10; x++) walls[190 * 200 + x] = 157;
+    objectsOf(m)[0].y = 186 * 32;
+    objectsOf(m)[1].x = 190 * 32;
+    objectsOf(m)[1].y = 186 * 32;
+    for (let i = 0; i < 5000; i++) {
+      objectsOf(m).push({ name, x: 160, y: 186 * 32, rotation: 0,
+        properties: extra(i) });
+    }
+    const t0 = Date.now();
+    const checked = validateMapStructure(m);
+    if (!checked.error) checkFinishReachable(checked);
+    const ms = Date.now() - t0;
+    assert.ok(checked.error, `${name} stack should hit a cap`);
+    assert.ok(ms < 2000, `${name} stack took ${ms}ms`);
+    console.log(`  ${name} x5000: ${ms}ms (${checked.error})`);
+  }
+
+  // At-cap BFS: 64 portals + 128 fans near the route.
+  const m = blankMap(200, 60);
+  for (let i = 0; i < 64; i++) {
+    objectsOf(m).push({ name: 'spawnPortal', x: 160 + i * 32, y: 55 * 32,
+      properties: [prop('index', i + 1), prop('otherPortal', 99999)] });
+  }
+  for (let i = 0; i < 128; i++) {
+    objectsOf(m).push({ name: 'spawnBooster', x: 160 + i * 32, y: 55 * 32,
+      rotation: 0, properties: [prop('power', 1400)] });
+  }
+  const checked = validateMapStructure(m);
+  assert.ok(!checked.error, checked.error);
+  const t0 = Date.now();
+  const result = checkFinishReachable(checked);
+  const ms = Date.now() - t0;
+  assert.ok(ms < 2000, `at-cap BFS took ${ms}ms`);
+  console.log(`  at-cap BFS: ${ms}ms reachable=${result.reachable}`);
+});
+
+ok('budget: tiny budget reports timedOut', () => {
+  const checked = validateMapStructure(blankMap(200, 200));
+  const result = checkFinishReachable(checked, { budgetMs: 0 });
+  assert.equal(result.timedOut, true);
+});
+
+ok('vertical moving platform is not a wall; ride edge works', () => {
+  // Finish on a high ledge only reachable by riding a vertical
+  // platform up from the floor.
+  const m = blankMap(40, 40);
+  const walls = m.layers.find((l) => l.name === 'walls').data;
+  for (let x = 28; x < 40; x++) walls[20 * 40 + x] = 157; // high ledge
+  objectsOf(m)[1].x = 34 * 32;
+  objectsOf(m)[1].y = 17 * 32;
+  objectsOf(m).push({ name: 'spawnMovingPlatform', x: 26 * 32 + 16,
+    y: 37 * 32 + 16,
+    properties: [prop('dx', 2), prop('dy', -17), prop('width', 3)] });
+  const checked = validateMapStructure(m);
+  assert.ok(!checked.error, checked.error);
+  assert.equal(checkFinishReachable(checked).reachable, true);
+});
+
+ok('showcase map validates fast and BFS-reachable', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'conduit-showcase-'));
+  const out = join(dir, 'showcase-map.json');
+  execFileSync('python3', [join(here, 'gen_showcase.py'), out],
+    { stdio: 'pipe' });
+  const map = JSON.parse(readFileSync(out, 'utf8'));
+  const t0 = Date.now();
+  const checked = validateMapStructure(map);
+  assert.ok(!checked.error, checked.error);
+  const result = checkFinishReachable(checked);
+  const ms = Date.now() - t0;
+  assert.equal(result.reachable, true);
+  assert.ok(ms < 2000, `showcase validation took ${ms}ms`);
+  console.log(`  showcase: ${ms}ms`);
+});
+
+console.log(`\n${passed} validator tests passed`);

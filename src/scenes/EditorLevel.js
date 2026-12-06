@@ -1,7 +1,8 @@
 import BaseGame from "./_basegame.js";
 import GameManager from "../things/GameManager.js";
 import {
-    COMMUNITY_META_KEY, recordPlay, showFinishPanel,
+    COMMUNITY_META_KEY, EDITOR_CLEAR_KEY, mapFingerprint,
+    recordPlay, showFinishPanel,
 } from "../domStuff/communityMaps.js";
 
 // Play-test scene for the level editor (#editor). It is only registered
@@ -88,6 +89,13 @@ const SNAPSHOT_FIELDS = ['power', 'upgrades', 'collectedItems', 'cards', 'bestRu
 // records a new play).
 let communityRun = null;
 
+// Editor playtest run for beat-it-to-publish, module-level so a
+// death-restart (scene restart) keeps it: {fingerprint, clean,
+// finished, started}. Clean means the finishing attempt spawned at
+// spawnPlayer — respawning at a checkpoint breaks it, respawning
+// at spawn (death before any checkpoint) starts a fresh attempt.
+let editorRun = null;
+
 function communityMeta() {
     const match = window.location.hash.match(/^#map=([A-Za-z0-9]+)$/);
     if (!match) return null;
@@ -144,6 +152,16 @@ export default class EditorLevel extends BaseGame {
             GameManager.save();
         });
         const map = loadPlayMap();
+        if (!this.communityMap) {
+            const fingerprint = mapFingerprint(map);
+            if (!editorRun || editorRun.fingerprint !== fingerprint
+                || editorRun.finished) {
+                editorRun = {
+                    fingerprint, clean: true, finished: false, started: false,
+                };
+            }
+            this.editorRun = editorRun;
+        }
         // Replace-not-stack: a scene restart re-runs create(), and the
         // cache would otherwise keep serving the first copy.
         if (this.cache.tilemap.exists(TILEMAP_KEY)) {
@@ -187,6 +205,43 @@ export default class EditorLevel extends BaseGame {
         });
     }
 
+    // Finish line reached in editor playtest (finishLine.js routes
+    // here instead of the score boards): record the clear that
+    // unlocks Publish, if the attempt was clean spawn->finish.
+    onEditorPlaytestFinish(time) {
+        if (!editorRun || editorRun.finished) return;
+        editorRun.finished = true;
+        const t = Math.round(Number(time) * 100) / 100;
+        let message;
+        if (editorRun.clean && Number.isFinite(t) && t > 0) {
+            try {
+                localStorage.setItem(EDITOR_CLEAR_KEY, JSON.stringify({
+                    fingerprint: editorRun.fingerprint, time: t,
+                    at: Date.now(),
+                }));
+            } catch { /* storage blocked: publish stays locked */ }
+            message = `Clear recorded: ${t.toFixed(2)}s — Publish unlocked in the editor.`;
+        } else {
+            message = 'Finished, but that attempt respawned at a '
+                + 'checkpoint — beat it from spawn to unlock Publish.';
+        }
+        document.getElementById('editor-clear-banner')?.remove();
+        const banner = document.createElement('div');
+        banner.id = 'editor-clear-banner';
+        banner.textContent = message;
+        banner.style.cssText = [
+            'position:fixed',
+            'top:calc(env(safe-area-inset-top, 0px) + 62px)',
+            'left:50%', 'transform:translateX(-50%)',
+            'z-index:100000', 'max-width:92vw', 'box-sizing:border-box',
+            'padding:10px 16px', 'text-align:center',
+            'font:600 15px system-ui, sans-serif', 'color:#fff',
+            'background:rgba(20,20,32,.9)',
+            'border:2px solid #4ade80', 'border-radius:10px',
+        ].join(';');
+        document.body.appendChild(banner);
+    }
+
     // Explicit restart (button / Play again): fresh clock, fresh
     // checkpoint, new play counted on the next create().
     restartCommunityRun() {
@@ -201,8 +256,18 @@ export default class EditorLevel extends BaseGame {
     spawnPlayer(x, y) {
         const cp = GameManager.checkpoint;
         if (cp && cp.scene === 'EditorLevel') {
+            // Checkpoint respawn: this attempt no longer counts as
+            // a clean spawn->finish clear for publishing.
+            if (editorRun && !this.communityMap) editorRun.clean = false;
             super.spawnPlayer(cp.x, cp.y);
         } else {
+            if (editorRun && !this.communityMap) {
+                // Fresh attempt from spawn (first entry, or death
+                // before any checkpoint): clean again, clock reset
+                // by setupRaceTimer on this spawn.
+                editorRun.clean = true;
+                editorRun.started = true;
+            }
             super.spawnPlayer(x, y);
         }
     }

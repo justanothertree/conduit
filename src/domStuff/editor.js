@@ -24,7 +24,9 @@
 
 import './editor.css';
 import {
-    publishMap, shareLink, savedPlayerName, TITLE_MAX, NAME_MAX,
+    publishMap, shareLink, savedPlayerName, editorPlaytestClear,
+    mapFingerprint,
+    TITLE_MAX, NAME_MAX,
 } from './communityMaps.js';
 
 const TILE = 32;
@@ -74,7 +76,7 @@ const OBJECT_TYPES = [
     ['spawnMiniboss', 'Bombardier', '#f97316', 'MB', '✈', 'Bombardier miniboss'],
     ['spawnBoss3', 'Sentinel', '#ef4444', 'B3', '🕰', 'Sentinel boss'],
     ['spawnSourceBlock', 'Source block', '#cbd5e1', 'SB', '▦', 'Source block'],
-    ['spawnSwitch', 'Switch', '#facc15', 'SW', '🕹', 'Lever switch — link id matches its door; duration>0 = timed'],
+    ['spawnSwitch', 'Switch', '#facc15', 'LV', '🕹', 'Lever switch — link id matches its door; duration>0 = timed'],
     ['spawnPressurePlate', 'Pressure plate', '#fb923c', 'PP', '▬', 'Plate: on while stood on — link id matches its door'],
     ['spawnDoor', 'Door', '#94a3b8', 'DR', '🚪', 'Gate: opens for its link id (or key id) — place on bottom tile'],
     ['spawnMovingPlatform', 'Moving platform', '#38bdf8', 'MP', '🛗', 'Platform travelling dx,dy tiles — place at start, top edge'],
@@ -86,6 +88,23 @@ const OBJECT_STYLE = Object.fromEntries(
     OBJECT_TYPES.map(([name, , color, tag]) => [name, { color, tag }]));
 const OBJECT_LABEL = Object.fromEntries(
     OBJECT_TYPES.map(([name, label]) => [name, label]));
+// Palette categories: at 360px the old single Place strip was
+// 2299px wide with puzzle pieces ~2000px to the right. Tabs keep
+// every category one tap away and the row wraps instead of
+// scrolling sideways.
+const OBJECT_CATEGORIES = [
+    ['Basics', ['spawnPlayer', 'spawnCheckpoint', 'spawnFinishLine',
+        'spawnShard', 'spawnCoin', 'spawnCard', 'spawnDashBuff',
+        'spawnSourceBlock', 'spawnText']],
+    ['Traversal', ['spawnBooster', 'spawnPortal', 'spawnLaser',
+        'spawnMovingPlatform']],
+    ['Puzzle', ['spawnSwitch', 'spawnPressurePlate', 'spawnDoor',
+        'spawnKey', 'spawnSpikes']],
+    ['Enemies', ['spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
+        'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
+        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler']],
+    ['Bosses', ['spawnBoss', 'spawnBoss2', 'spawnMiniboss', 'spawnBoss3']],
+];
 
 // Directional objects store aim in the Tiled `rotation` field,
 // exactly as the game reads it:
@@ -305,7 +324,8 @@ export function initEditor() {
       <div class="ed-canvas-wrap"><canvas class="ed-map"></canvas></div>
       <div class="ed-palette">
         <div class="ed-row" data-row="tools"></div>
-        <div class="ed-row" data-row="objects"></div>
+        <div class="ed-row ed-cat-row" data-row="categories"></div>
+        <div class="ed-row ed-objects-row" data-row="objects"></div>
         <div class="ed-row ed-dir-row" data-row="direction" hidden></div>
         <div class="ed-row">
           <span class="ed-status"></span>
@@ -328,6 +348,7 @@ export function initEditor() {
           <label>Author
             <input data-pub="author" type="text" maxlength="24" placeholder="Your name">
           </label>
+          <div class="ed-publish-clear"></div>
           <div class="ed-publish-status"></div>
           <div class="ed-publish-result" hidden>
             <div>Map code: <strong data-pub="code"></strong></div>
@@ -1045,7 +1066,27 @@ export function initEditor() {
         zoomAt(r.left + r.width / 2, r.top + r.height / 2, factor);
     }
 
-    rowLabel(objectsRow, 'Place');
+    const categoriesRow = root.querySelector('[data-row="categories"]');
+    rowLabel(categoriesRow, 'Place');
+    let activeCategory = 'Basics';
+    const categoryButtons = {};
+    for (const [category] of OBJECT_CATEGORIES) {
+        categoryButtons[category] = addButton(categoriesRow, category,
+            `${category} objects`, () => {
+                activeCategory = category;
+                refreshCategory();
+            });
+    }
+    function refreshCategory() {
+        const inCategory = new Set(
+            OBJECT_CATEGORIES.find(([c]) => c === activeCategory)?.[1] ?? []);
+        for (const [name, btn] of Object.entries(objectButtons)) {
+            btn.hidden = !inCategory.has(name);
+        }
+        for (const [category, btn] of Object.entries(categoryButtons)) {
+            btn.classList.toggle('ed-active', category === activeCategory);
+        }
+    }
     const objectButtons = {};
     for (const [name, label, color, , icon, hint] of OBJECT_TYPES) {
         const btn = addButton(objectsRow, '', hint, () => {
@@ -1063,6 +1104,8 @@ export function initEditor() {
         btn.append(iconEl, labelEl);
         objectButtons[name] = btn;
     }
+
+    refreshCategory();
 
     // Direction controls for the selected fan/laser/portal: 8 arrow
     // buttons set the aim directly; Rotate steps 45 degrees.
@@ -1234,12 +1277,53 @@ export function initEditor() {
     const pubCode = root.querySelector('[data-pub="code"]');
     const pubLink = root.querySelector('[data-pub="link"]');
     const pubSend = root.querySelector('[data-act="publish-send"]');
+    const pubClear = root.querySelector('.ed-publish-clear');
+    // Last successful publish of this exact map version, so
+    // reopening Publish shows the existing code instead of minting
+    // a copy (Evan made 3). Fingerprint-keyed: any edit re-arms.
+    const LAST_PUBLISHED_KEY = 'conduit-editor-last-published';
+    function lastPublished() {
+        try {
+            const last = JSON.parse(localStorage.getItem(LAST_PUBLISHED_KEY));
+            if (last && last.fingerprint === mapFingerprint(map)
+                && typeof last.code === 'string' && last.code) return last;
+        } catch { /* none recorded */ }
+        return null;
+    }
+    function setPublishDone(code) {
+        pubCode.textContent = code;
+        pubLink.value = shareLink(code);
+        pubResult.hidden = false;
+        pubSend.textContent = 'Done';
+        pubSend.dataset.mode = 'done';
+        pubSend.disabled = false;
+    }
 
     function openPublish() {
         if (!pubAuthor.value) pubAuthor.value = savedPlayerName();
         pubStatus.textContent = '';
         pubResult.hidden = true;
-        pubSend.disabled = false;
+        // Beat it to publish: only a clean playtest clear of the
+        // map as it stands now unlocks Publish. Any edit after the
+        // clear changes the fingerprint and re-locks it.
+        const already = lastPublished();
+        if (already) {
+            pubClear.textContent =
+                'This version of the map is already published.';
+            setPublishDone(already.code);
+            publishModal.hidden = false;
+            return;
+        }
+        pubSend.textContent = 'Publish';
+        pubSend.dataset.mode = 'publish';
+        const clear = editorPlaytestClear(map);
+        pubClear.textContent = clear
+            ? `Playtest clear recorded: ${clear.time.toFixed(2)}s. `
+                + 'Publish is unlocked.'
+            : 'Beat this map in Play first — a clean clear from spawn '
+                + 'to finish unlocks Publish. Editing after a clear '
+                + 're-locks it.';
+        pubSend.disabled = !clear;
         publishModal.hidden = false;
         pubTitle.focus();
     }
@@ -1251,19 +1335,33 @@ export function initEditor() {
             pubStatus.textContent = 'Give the map a title and author name.';
             return;
         }
+        const clear = editorPlaytestClear(map);
+        if (!clear) {
+            pubStatus.textContent =
+                'No playtest clear for this version of the map — '
+                + 'beat it in Play, then publish.';
+            return;
+        }
         pubSend.disabled = true;
         pubStatus.textContent = 'Publishing\u2026';
         try {
-            const { code } = await publishMap(title, author, map);
+            const { code, deduped } = await publishMap(
+                title, author, map, clear.time);
             // Code/link are server strings: textContent/value only.
-            pubCode.textContent = code;
-            pubLink.value = shareLink(code);
-            pubResult.hidden = false;
-            pubStatus.textContent = 'Published! Anyone with the link can play it.';
+            try {
+                localStorage.setItem(LAST_PUBLISHED_KEY, JSON.stringify({
+                    fingerprint: mapFingerprint(map), code,
+                }));
+            } catch { /* reopening just won't remember */ }
+            setPublishDone(code);
+            pubStatus.textContent = deduped
+                ? 'Already published — same code as before.'
+                : 'Published! Anyone with the link can play it.';
         } catch (err) {
             pubStatus.textContent = err.message;
-        } finally {
-            pubSend.disabled = false;
+            // Only an error re-enables Publish; success turns the
+            // button into Done so it can't mint another copy.
+            pubSend.disabled = !editorPlaytestClear(map);
         }
     }
 
@@ -1272,7 +1370,11 @@ export function initEditor() {
         if (act === 'publish-cancel' || e.target === publishModal) {
             publishModal.hidden = true;
         } else if (act === 'publish-send') {
-            sendPublish();
+            if (pubSend.dataset.mode === 'done') {
+                publishModal.hidden = true;
+            } else {
+                sendPublish();
+            }
         } else if (act === 'publish-copy') {
             pubLink.select();
             navigator.clipboard?.writeText(pubLink.value)

@@ -12,10 +12,10 @@ A long handmade-style community map chaining the interaction pieces
 190x64 tiles. Validated with tools/map_clearance.py (body-box sim;
 doors passable geometry, platform path = bridge, portal/fan =
 traversal edges) and the publish validator
-(server/mapValidation.js). Output JSON goes to the showcase
-hidden_files dir (it is a community map, not a shipped level);
-publish with tools/publish_showcase.mjs after the pieces are live
-on the server.
+(server/mapValidation.js). Usage: gen_showcase.py [output.json]
+(default: tools/showcase-map.json next to this script; it is a
+community map, not a shipped level). Publish with
+tools/publish_showcase.mjs, which regenerates it from here.
 """
 import json
 import os
@@ -248,10 +248,9 @@ m = {
     "type": "map", "version": "1.10", "width": W,
 }
 
-out_dir = os.path.expanduser(
-    "~/workspace/goals/conduit-game-overhaul/hidden_files/showcase-2026-12-04")
-os.makedirs(out_dir, exist_ok=True)
-out = os.path.join(out_dir, "showcase-map.json")
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "showcase-map.json")
+os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
 with open(out, "w") as f:
     json.dump(m, f)
 print(f"wrote {out}: {len(objects)} objects, {_ckpt[0]} checkpoints, "

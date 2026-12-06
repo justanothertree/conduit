@@ -19,6 +19,16 @@ export default class FinishLine extends Pickup {
             this.scene.onCommunityFinish?.(time);
             return;
         }
+        // Editor playtest: record the beat-it-to-publish clear
+        // instead of submitting to the score boards.
+        if (this.scene.editorPlaytest) {
+            const time = this.scene.raceTime;
+            this.scene.time.removeEvent(this.scene.raceTimer)
+            delete this.scene.raceTimer;
+            this.setTint(0x00FF00);
+            this.scene.onEditorPlaytestFinish?.(time);
+            return;
+        }
         const level = this.scene.scene.key;
         const time = this.scene.raceTime.toFixed(2);
         const player = GameManager.name.text;

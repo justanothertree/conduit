@@ -14,6 +14,10 @@ const JUMP_RISE = 144.5; // measured full held jump, px
 const RUN_SPEED = 250;
 const MAX_STAIR_RISE = 2 * TILE;
 const MAX_TILE_GID = 900; // tilesheet tilecount
+export const MAX_OBJECTS = 2000;
+export const MAX_PORTALS = 64;
+export const MAX_BOOSTERS = 128;
+export const VALIDATION_BUDGET_MS = 1500;
 
 // Keep in sync with SPAWN_ALLOWLIST in src/scenes/_basegame.js.
 export const SPAWN_ALLOWLIST = new Set([
@@ -48,8 +52,19 @@ function normalizeForFilter(s) {
 }
 
 export function containsProfanity(s) {
-  const n = normalizeForFilter(s);
-  return PROFANITY.some((w) => n.includes(w));
+  // Short words match whole tokens only, so "spicy" (spic) and
+  // "peacock" (cock) pass; longer words still match as substrings
+  // ("motherfucker"). Leet folding applies per token ("sh1t").
+  // Runs of single-letter tokens are also joined, so "f.u.c.k"
+  // doesn't slip through the whole-word rule.
+  const tokens = String(s).toLowerCase().split(/[^a-z0-9@$!|]+/)
+    .filter(Boolean).map(normalizeForFilter).filter(Boolean);
+  const joinedSingles = tokens.filter((t) => t.length === 1).join('');
+  const candidates = joinedSingles.length > 1
+    ? [...tokens, joinedSingles] : tokens;
+  return PROFANITY.some((w) => (w.length <= 4
+    ? candidates.some((t) => t === w)
+    : candidates.some((t) => t.includes(w))));
 }
 
 // Validate a short display string (title/author/player name).
@@ -71,6 +86,19 @@ export function validateShortString(raw, { label, max, required = true }) {
   return { value };
 }
 
+function objProps(o) {
+  const out = {};
+  for (const p of o.properties ?? []) out[p.name] = p.value;
+  return out;
+}
+
+// Mirror linkId() in src/things/puzzlePieces.js so the validator
+// wires doors to the same ids the game will use.
+function sanitizeLink(v, fallback = 'a') {
+  const clean = String(v ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+  return clean || fallback;
+}
+
 function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
@@ -88,6 +116,10 @@ export function validateMapStructure(map) {
       || (map.tileheight !== undefined && map.tileheight !== TILE)) {
     return { error: 'tile size must be 32' };
   }
+  if (map.orientation !== undefined && map.orientation !== 'orthogonal') {
+    return { error: 'map orientation must be orthogonal' };
+  }
+  if (map.infinite) return { error: 'infinite maps are not supported' };
   if (!Array.isArray(map.layers) || map.layers.length > 10) {
     return { error: 'map layers missing or too many' };
   }
@@ -107,6 +139,17 @@ export function validateMapStructure(map) {
     }
     seenLayerNames.add(layer.name);
     if (TILE_LAYERS.includes(layer.name)) {
+      // Geometry the game/validator don't model: an offset or
+      // parallax layer would validate against tiles that render
+      // somewhere else. Reject rather than guess.
+      if ((layer.offsetx ?? 0) !== 0 || (layer.offsety ?? 0) !== 0
+          || (layer.x ?? 0) !== 0 || (layer.y ?? 0) !== 0
+          || (layer.parallaxx ?? 1) !== 1 || (layer.parallaxy ?? 1) !== 1
+          || layer.infinite
+          || (layer.orientation !== undefined
+            && layer.orientation !== 'orthogonal')) {
+        return { error: `layer ${layer.name} has unsupported offset/parallax/infinite/orientation` };
+      }
       if (layer.type !== 'tilelayer' || !Array.isArray(layer.data)
           || layer.data.length !== width * height) {
         return { error: `layer ${layer.name} data must be ${width * height} tile ids` };
@@ -128,10 +171,15 @@ export function validateMapStructure(map) {
   }
   if (!tileData.walls) return { error: 'map has no walls layer' };
   if (!objects) return { error: 'map has no objects layer' };
-  if (objects.length > 5000) return { error: 'too many objects (max 5000)' };
+  if (objects.length > MAX_OBJECTS) return { error: `too many objects (max ${MAX_OBJECTS})` };
 
   let spawn = null;
   let finish = null;
+  let portalCount = 0;
+  let boosterCount = 0;
+  const signalLinks = new Set(); // switch/plate links
+  const keyLinks = new Set();
+  const doors = [];
   for (const obj of objects) {
     if (!isPlainObject(obj) || typeof obj.name !== 'string'
         || !SPAWN_ALLOWLIST.has(obj.name)) {
@@ -165,6 +213,34 @@ export function validateMapStructure(map) {
     }
     if (obj.name === 'spawnPlayer' && !spawn) spawn = obj;
     if (obj.name === 'spawnFinishLine' && !finish) finish = obj;
+    if (obj.name === 'spawnPortal') portalCount++;
+    if (obj.name === 'spawnBooster') boosterCount++;
+    if (obj.name === 'spawnSwitch' || obj.name === 'spawnPressurePlate') {
+      signalLinks.add(sanitizeLink(objProps(obj).link));
+    } else if (obj.name === 'spawnKey') {
+      keyLinks.add(sanitizeLink(objProps(obj).link));
+    } else if (obj.name === 'spawnDoor') {
+      doors.push(objProps(obj));
+    }
+  }
+  if (portalCount > MAX_PORTALS) {
+    return { error: `too many portals (max ${MAX_PORTALS})` };
+  }
+  if (boosterCount > MAX_BOOSTERS) {
+    return { error: `too many fan boosters (max ${MAX_BOOSTERS})` };
+  }
+  // Every door must be openable: a link door needs a switch/plate
+  // with that link; a key door needs a key with that id. (Game
+  // semantics: a key door ignores its link.)
+  for (const props of doors) {
+    const keyId = props.key ? sanitizeLink(props.key, '') : '';
+    if (keyId) {
+      if (!keyLinks.has(keyId)) {
+        return { error: `locked door has no matching key: ${keyId}` };
+      }
+    } else if (!signalLinks.has(sanitizeLink(props.link))) {
+      return { error: `door link has no switch or pressure plate: ${sanitizeLink(props.link)}` };
+    }
   }
   if (!spawn) return { error: 'map needs a spawn (spawnPlayer)' };
   if (!finish) return { error: 'map needs a finish (spawnFinishLine)' };
@@ -178,12 +254,6 @@ export function validateMapStructure(map) {
 }
 
 // --- Reachability: body-box BFS port of tools/map_clearance.py ---
-
-function objProps(o) {
-  const out = {};
-  for (const p of o.properties ?? []) out[p.name] = p.value;
-  return out;
-}
 
 function clampNum(v, lo, hi, fallback) {
   const n = Number(v);
@@ -200,21 +270,27 @@ class MapSim {
       for (let i = 0; i < data.length; i++) if (data[i]) this.solid[i] = 1;
     }
     // Interaction pieces: doors/switches/keys are passable (gating
-    // is a puzzle, not geometry); a moving platform's swept top
-    // surface is a bridge the route may ride. Clamped as in game.
+    // is a puzzle, not geometry). A moving platform contributes
+    // only its start and end REST surfaces as solid — marking the
+    // whole swept path made a vertical platform a solid wall.
+    // Riding between the rests is a BFS edge in checkFinishReachable.
+    this.platforms = [];
     for (const o of objects) {
       if (o.name !== 'spawnMovingPlatform') continue;
       const props = objProps(o);
       const dx = clampNum(props.dx, -30, 30, 6);
       const dy = clampNum(props.dy, -30, 30, 0);
       const w = Math.round(clampNum(props.width, 2, 8, 3));
-      const top = o.y - TILE / 2;
-      const steps = Math.max(1, Math.round(Math.max(Math.abs(dx), Math.abs(dy)) * 2));
-      for (let i = 0; i <= steps; i++) {
-        const cx = o.x + (dx * TILE * i) / steps;
-        const ty = Math.floor((top + (dy * TILE * i) / steps) / TILE);
-        const tx0 = Math.floor((cx - (w * TILE) / 2) / TILE);
-        const tx1 = Math.floor((cx + (w * TILE) / 2 - 1) / TILE);
+      const rests = [0, 1].map((t) => ({
+        cx: o.x + dx * TILE * t,
+        top: o.y - TILE / 2 + dy * TILE * t,
+        halfW: (w * TILE) / 2,
+      }));
+      this.platforms.push(rests);
+      for (const rest of rests) {
+        const ty = Math.floor(rest.top / TILE);
+        const tx0 = Math.floor((rest.cx - rest.halfW) / TILE);
+        const tx1 = Math.floor((rest.cx + rest.halfW - 1) / TILE);
         for (let tx = tx0; tx <= tx1; tx++) {
           if (tx >= 0 && tx < width && ty >= 0 && ty < height) {
             this.solid[ty * width + tx] = 1;
@@ -294,14 +370,68 @@ class MapSim {
   }
 }
 
-// True if some grounded position reachable from spawn (walk/fall/
-// ground-jump, hops rising <= 2 tiles) stands at the finish, using
-// the same target tolerance as map_clearance.py.
-export function finishReachable({ width, height, wallsData, walls2Data, spawn, finish, objects = [] }) {
+// Reachability result: {reachable, timedOut}. The BFS models walk /
+// fall / one ground jump (rise <= 2 tiles) plus portal, fan and
+// moving-platform ride edges. It does NOT model the flap, wall
+// climbing or momentum, so a false result is advisory (see
+// mapsApi.js beat-it-to-publish). timedOut means the work budget
+// ran out — the map is too complex to verify, a hard rejection.
+//
+// CPU shape: portal index + booster/platform lists are built once
+// and bucketed by tile column, so each BFS state only inspects
+// nearby traversal objects instead of scanning every object (the
+// old O(states x objects) loop took ~33s on stacked portals).
+export function checkFinishReachable(
+  { width, height, wallsData, walls2Data, spawn, finish, objects = [] },
+  { budgetMs = VALIDATION_BUDGET_MS } = {},
+) {
+  const deadline = Date.now() + budgetMs;
   const sim = new MapSim(width, height, wallsData, walls2Data, objects);
+
+  // --- traversal index, built once ---
+  const portalByIndex = new Map();
+  for (const o of objects) {
+    if (o.name !== 'spawnPortal') continue;
+    const idx = objProps(o).index;
+    if (!portalByIndex.has(idx)) portalByIndex.set(idx, o);
+  }
+  // Bucket by tile column: portals, upward boosters, platforms.
+  const buckets = new Map(); // column -> [{kind, ...}]
+  const bucketAdd = (x, entry) => {
+    const col = Math.floor(x / TILE);
+    if (!buckets.has(col)) buckets.set(col, []);
+    buckets.get(col).push(entry);
+  };
+  for (const o of objects) {
+    if (o.name === 'spawnPortal') {
+      const other = portalByIndex.get(objProps(o).otherPortal);
+      if (other && other !== o) bucketAdd(o.x, { kind: 'portal', o, other });
+    } else if (o.name === 'spawnBooster') {
+      const rot = Math.abs(((o.rotation ?? 0) + 180) % 360 - 180);
+      if (rot > 45) continue; // only upward fans launch to ledges
+      bucketAdd(o.x, {
+        kind: 'booster', o,
+        power: clampNum(objProps(o).power, 0, 1400, 1000),
+      });
+    }
+  }
+  for (const rests of sim.platforms) {
+    bucketAdd(rests[0].cx, { kind: 'platform', from: rests[0], to: rests[1] });
+    bucketAdd(rests[1].cx, { kind: 'platform', from: rests[1], to: rests[0] });
+  }
+  const nearby = (x) => {
+    const col = Math.floor((x + BODY_W / 2) / TILE);
+    const out = [];
+    for (let c = col - 3; c <= col + 3; c++) {
+      const list = buckets.get(c);
+      if (list) out.push(...list);
+    }
+    return out;
+  };
+
   const sx = spawn.x + TILE / 2 - BODY_W / 2;
   const startFeet = sim.fall(sx, spawn.y + TILE);
-  if (startFeet === null) return false;
+  if (startFeet === null) return { reachable: false, timedOut: false };
   const start = [Math.round(sx / 8) * 8, startFeet];
   const key = (x, feet) => `${x},${feet}`;
   const seen = new Set([key(start[0], start[1])]);
@@ -313,9 +443,12 @@ export function finishReachable({ width, height, wallsData, walls2Data, spawn, f
     && feet - finish.y >= 0 && feet - finish.y <= 5 * TILE;
 
   for (let qi = 0; qi < queue.length; qi++) {
+    if ((qi & 255) === 0 && Date.now() > deadline) {
+      return { reachable: false, timedOut: true };
+    }
     const [x, feet] = queue[qi];
-    if (atFinish(x, feet)) return true;
-    if (seen.size > MAX_STATES) return false;
+    if (atFinish(x, feet)) return { reachable: true, timedOut: false };
+    if (seen.size > MAX_STATES) return { reachable: false, timedOut: true };
     const moves = [];
     for (const dx of [-8, 8]) {
       const nx = x + dx;
@@ -331,32 +464,36 @@ export function finishReachable({ width, height, wallsData, walls2Data, spawn, f
         if (r) moves.push([Math.round(r[0] / 8) * 8, r[1], feet - r[1]]);
       }
     }
-    // Puzzle traversal: linked portals teleport; upward fans launch
-    // to ledges above (power-clamped as in game).
-    for (const o of objects) {
-      if (o.name === 'spawnPortal') {
-        const props = objProps(o);
+    // Puzzle traversal from nearby objects only: linked portals
+    // teleport; upward fans launch to ledges above (power-clamped
+    // as in game); standing on a platform rest rides to the other.
+    for (const entry of nearby(x)) {
+      const o = entry.o;
+      if (entry.kind === 'portal') {
         if (Math.abs(x + BODY_W / 2 - o.x) > 2.5 * TILE
             || Math.abs(feet - o.y) > 3 * TILE) continue;
-        const other = objects.find((q) => q.name === 'spawnPortal'
-          && objProps(q).index === props.otherPortal);
-        if (other) {
-          const lx = Math.round((other.x - BODY_W / 2) / 8) * 8;
-          const land = sim.fall(lx, other.y + TILE);
-          if (land !== null) moves.push([lx, land, 0]);
-        }
-      } else if (o.name === 'spawnBooster') {
-        const rot = Math.abs(((o.rotation ?? 0) + 180) % 360 - 180);
-        if (rot > 45) continue;
+        const lx = Math.round((entry.other.x - BODY_W / 2) / 8) * 8;
+        const land = sim.fall(lx, entry.other.y + TILE);
+        if (land !== null) moves.push([lx, land, 0]);
+      } else if (entry.kind === 'booster') {
         if (Math.abs(x + BODY_W / 2 - o.x) > 2 * TILE
             || Math.abs(feet - o.y) > 3 * TILE) continue;
-        const power = clampNum(objProps(o).power, 0, 1400, 1000);
-        const risePx = (power * power) / (2 * GRAVITY);
+        const risePx = (entry.power * entry.power) / (2 * GRAVITY);
         for (let dtx = -6; dtx <= 6; dtx++) {
           const lx = Math.round((o.x + dtx * TILE - BODY_W / 2) / 8) * 8;
           const land = sim.fall(lx, o.y - risePx);
           if (land !== null && land < feet) moves.push([lx, land, 0]);
         }
+      } else if (entry.kind === 'platform') {
+        const { from, to } = entry;
+        // Standing on the rest surface: feet on its top, body
+        // overlapping its span. Ride keeps the relative offset.
+        if (Math.abs(feet - from.top) > 0.5) continue;
+        const centre = x + BODY_W / 2;
+        if (centre < from.cx - from.halfW - TILE / 2
+            || centre > from.cx + from.halfW + TILE / 2) continue;
+        const lx = Math.round((x + (to.cx - from.cx)) / 8) * 8;
+        moves.push([lx, to.top, 0]);
       }
     }
     for (const [nx, nfeet, rise] of moves) {
@@ -367,5 +504,11 @@ export function finishReachable({ width, height, wallsData, walls2Data, spawn, f
       queue.push([nx, nfeet]);
     }
   }
-  return false;
+  return { reachable: false, timedOut: false };
+}
+
+// Boolean convenience wrapper (timeout reads as unreachable here;
+// publish uses checkFinishReachable to tell them apart).
+export function finishReachable(checked, options) {
+  return checkFinishReachable(checked, options).reachable;
 }

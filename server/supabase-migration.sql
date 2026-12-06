@@ -13,6 +13,7 @@ create table if not exists public.maps (
   route_tiles double precision not null default 0,
   plays       integer not null default 0,
   hidden      boolean not null default false,
+  needs_review boolean not null default false,
   created_at  timestamptz not null default now()
 );
 
@@ -46,3 +47,11 @@ as $$
 $$;
 
 -- Hide a map (Evan, in the SQL editor):  update public.maps set hidden = true where code = 'ABC123';
+
+-- Beat-it-to-publish (2026-12-05): maps accepted on a playtest
+-- clear that the reachability BFS couldn't verify. Safe to re-run
+-- the whole file; this line covers tables created before the column.
+alter table public.maps
+  add column if not exists needs_review boolean not null default false;
+-- Review queue: select code, title, author, created_at from
+-- public.maps where needs_review and not hidden;

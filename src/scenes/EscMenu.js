@@ -169,6 +169,10 @@ export default class EscMenu extends Phaser.Scene {
         const setKeyBarHidden = (hidden) => {
             const bar = document.getElementById('kb-section');
             if (bar) bar.style.visibility = hidden ? 'hidden' : '';
+            // Home's Editor/Community buttons float over the canvas
+            // the same way; hide them while settings is open too.
+            const homeBtns = document.getElementById('home-map-buttons');
+            if (homeBtns) homeBtns.style.visibility = hidden ? 'hidden' : '';
         };
 
         const toggleSettings = () => {
