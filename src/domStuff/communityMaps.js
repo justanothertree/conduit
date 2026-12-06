@@ -249,27 +249,125 @@ function timesList(times) {
     return list;
 }
 
-// ------------------------------------------------------------ browser
+// ------------------------------------------------------------ modals
+//
+// The browser and finish panels are modal: while one is open, game
+// input pauses (domPanels.js) and EscMenu deliberately leaves Escape
+// to the panel's own listener. That listener used to not exist, so
+// Escape did nothing, focus stayed behind the panel, and Tab walked
+// the page underneath. activateModal is the shared lifecycle: focus
+// the dialog on open, trap Tab inside it, Escape closes, and focus
+// returns to whatever opened it. A stack (not one handler per panel
+// acting blindly) so only the topmost panel answers a key.
 
-export function closeCommunityMaps() {
-    document.getElementById('community-maps')?.remove();
+const modalStack = [];
+
+function focusableIn(panel) {
+    return [...panel.querySelectorAll(
+        'button:not([disabled]), input:not([disabled]), '
+        + 'select:not([disabled]), textarea:not([disabled]), '
+        + 'a[href], [tabindex]:not([tabindex="-1"])',
+    )].filter((el) => !el.hidden && el.getClientRects().length > 0);
 }
 
-export function openCommunityMaps() {
-    closeCommunityMaps();
+// Returns close(restoreFocus = true), which also hands back the
+// opener element so a panel-to-panel transition (finish -> browser)
+// can keep returning focus to the original opener.
+function activateModal(root, panel, openerOverride) {
+    panel.setAttribute('aria-modal', 'true');
+    panel.tabIndex = -1;
+    const opener = openerOverride
+        || (document.activeElement instanceof HTMLElement
+            ? document.activeElement : null);
+    const entry = { root, closed: false };
+    entry.close = (restoreFocus = true) => {
+        if (entry.closed) return opener;
+        entry.closed = true;
+        document.removeEventListener('keydown', entry.onKeyDown, true);
+        const i = modalStack.indexOf(entry);
+        if (i >= 0) modalStack.splice(i, 1);
+        root.remove();
+        if (restoreFocus && opener?.isConnected && !root.contains(opener)) {
+            opener.focus({ preventScroll: true });
+        }
+        return opener;
+    };
+    entry.onKeyDown = (e) => {
+        if (modalStack[modalStack.length - 1] !== entry) return;
+        if (e.key === 'Escape') {
+            if (e.repeat) return;
+            // Capture + stopImmediatePropagation: the key must not
+            // reach Phaser's keydown-ESC (Settings) or the chat
+            // Escape handler behind the panel. Removing the panel
+            // first would also un-gate EscMenu's isDomPanelOpen
+            // check if the event kept travelling.
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            entry.close();
+            return;
+        }
+        if (e.key !== 'Tab') return;
+        const items = focusableIn(panel);
+        if (!items.length) {
+            e.preventDefault();
+            panel.focus({ preventScroll: true });
+            return;
+        }
+        const first = items[0];
+        const last = items[items.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey && (active === first || active === panel
+            || !panel.contains(active))) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            last.focus({ preventScroll: true });
+        } else if (!e.shiftKey && (active === last || active === panel
+            || !panel.contains(active))) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            first.focus({ preventScroll: true });
+        }
+    };
+    modalStack.push(entry);
+    document.addEventListener('keydown', entry.onKeyDown, true);
+    // Focus the dialog itself, not a control: screen readers announce
+    // its label, no button is one Enter away from firing, and on
+    // phones no input grabs focus and pops the keyboard.
+    panel.focus({ preventScroll: true });
+    return entry.close;
+}
+
+function closeModalById(id, restoreFocus = true) {
+    const root = document.getElementById(id);
+    if (!root) return null;
+    const entry = modalStack.find((e) => e.root === root);
+    if (entry) return entry.close(restoreFocus);
+    root.remove();
+    return null;
+}
+
+// ------------------------------------------------------------ browser
+
+export function closeCommunityMaps(restoreFocus = true) {
+    return closeModalById('community-maps', restoreFocus);
+}
+
+export function openCommunityMaps(openerOverride) {
+    const previousOpener = closeCommunityMaps(false);
     const root = el('div');
     root.id = 'community-maps';
     const backdrop = el('div', 'cm-backdrop');
     const panel = el('div', 'cm-panel');
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', 'Community Maps');
+    let closePanel = () => closeCommunityMaps();
 
     const head = el('div', 'cm-head');
     head.appendChild(el('span', 'cm-title', 'COMMUNITY MAPS'));
     const closeBtn = el('button', 'cm-close', '×');
     closeBtn.type = 'button';
     closeBtn.setAttribute('aria-label', 'Close');
-    closeBtn.addEventListener('click', closeCommunityMaps);
+    closeBtn.addEventListener('click', () => closePanel());
     head.appendChild(closeBtn);
     panel.appendChild(head);
 
@@ -278,6 +376,8 @@ export function openCommunityMaps() {
     const sortNew = el('button', 'cm-sort cm-sort-active', 'Newest');
     const sortPlays = el('button', 'cm-sort', 'Most played');
     sortNew.type = sortPlays.type = 'button';
+    sortNew.setAttribute('aria-pressed', 'true');
+    sortPlays.setAttribute('aria-pressed', 'false');
     controls.append(sortNew, sortPlays);
     panel.appendChild(controls);
 
@@ -297,19 +397,31 @@ export function openCommunityMaps() {
     panel.appendChild(body);
     root.append(backdrop, panel);
     document.body.appendChild(root);
-    backdrop.addEventListener('click', closeCommunityMaps);
+    backdrop.addEventListener('click', () => closePanel());
+    closePanel = activateModal(root, panel, openerOverride || previousOpener);
 
     let sort = 'new';
     let requestSeq = 0;
+    let rowSeq = 0;
 
     function setSort(next) {
         sort = next;
         sortNew.classList.toggle('cm-sort-active', sort === 'new');
         sortPlays.classList.toggle('cm-sort-active', sort === 'plays');
+        sortNew.setAttribute('aria-pressed', String(sort === 'new'));
+        sortPlays.setAttribute('aria-pressed', String(sort === 'plays'));
         load();
     }
     sortNew.addEventListener('click', () => setSort('new'));
     sortPlays.addEventListener('click', () => setSort('plays'));
+
+    // Loading / empty / error notes announce themselves; the map
+    // rows themselves stay out of the live region.
+    function note(message, isError = false) {
+        const node = el('div', isError ? 'cm-note cm-error' : 'cm-note', message);
+        node.setAttribute('role', 'status');
+        return node;
+    }
 
     function mapRow(entry) {
         const row = el('div', 'cm-row');
@@ -335,16 +447,24 @@ export function openCommunityMaps() {
         const timesBtn = el('button', 'cm-row-times', 'Times');
         timesBtn.type = 'button';
         const timesBox = el('div', 'cm-row-times-box');
+        timesBox.id = `cm-times-${++rowSeq}`;
         timesBox.hidden = true;
+        timesBtn.setAttribute('aria-expanded', 'false');
+        timesBtn.setAttribute('aria-controls', timesBox.id);
         timesBtn.addEventListener('click', async () => {
-            if (!timesBox.hidden) { timesBox.hidden = true; return; }
+            if (!timesBox.hidden) {
+                timesBox.hidden = true;
+                timesBtn.setAttribute('aria-expanded', 'false');
+                return;
+            }
             timesBox.hidden = false;
-            timesBox.replaceChildren(el('div', 'cm-note', 'Loading times…'));
+            timesBtn.setAttribute('aria-expanded', 'true');
+            timesBox.replaceChildren(note('Loading times…'));
             try {
                 const { times } = await fetchTimes(entry.code);
                 timesBox.replaceChildren(timesList(times));
             } catch (err) {
-                timesBox.replaceChildren(el('div', 'cm-note cm-error', err.message));
+                timesBox.replaceChildren(note(err.message, true));
             }
         });
         row.append(main, timesBtn, timesBox);
@@ -352,17 +472,20 @@ export function openCommunityMaps() {
     }
 
     function showError(message) {
-        body.replaceChildren(el('div', 'cm-note cm-error', message));
+        body.removeAttribute('aria-busy');
+        body.replaceChildren(note(message, true));
     }
 
     async function load() {
         const seq = ++requestSeq;
-        body.replaceChildren(el('div', 'cm-note', 'Loading maps…'));
+        body.setAttribute('aria-busy', 'true');
+        body.replaceChildren(note('Loading maps…'));
         try {
             const { maps } = await listMaps(sort);
             if (seq !== requestSeq || !root.isConnected) return;
+            body.removeAttribute('aria-busy');
             if (!maps?.length) {
-                body.replaceChildren(el('div', 'cm-note',
+                body.replaceChildren(note(
                     'No community maps yet. Build one in the Editor and Publish it!'));
                 return;
             }
@@ -377,10 +500,12 @@ export function openCommunityMaps() {
         const code = searchInput.value.trim().toUpperCase();
         if (!code) return;
         const seq = ++requestSeq;
-        body.replaceChildren(el('div', 'cm-note', `Looking up ${code}…`));
+        body.setAttribute('aria-busy', 'true');
+        body.replaceChildren(note(`Looking up ${code}…`));
         try {
             const data = await fetchMap(code);
             if (seq !== requestSeq || !root.isConnected) return;
+            body.removeAttribute('aria-busy');
             body.replaceChildren(mapRow(data));
         } catch (err) {
             if (seq !== requestSeq || !root.isConnected) return;
@@ -410,7 +535,7 @@ export function installHomeMapButtons(scene) {
     editorBtn.addEventListener('click', () => {
         navigateWithReload(`${window.location.pathname}#editor`);
     });
-    mapsBtn.addEventListener('click', openCommunityMaps);
+    mapsBtn.addEventListener('click', () => openCommunityMaps());
     wrap.append(editorBtn, mapsBtn);
     document.body.appendChild(wrap);
     scene.events.once('shutdown', () => wrap.remove());
@@ -422,20 +547,21 @@ export function installHomeMapButtons(scene) {
 // (auto-submits when a name is already saved), top-50 board, and
 // Play again / Community Maps / Home exits.
 export function showFinishPanel({ code, title, time, onPlayAgain }) {
-    document.getElementById('community-finish')?.remove();
+    const previousOpener = closeModalById('community-finish', false);
     const root = el('div');
     root.id = 'community-finish';
     const backdrop = el('div', 'cm-backdrop');
     const panel = el('div', 'cm-panel');
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', 'Map finished');
+    let closePanel = () => closeModalById('community-finish');
 
     const head = el('div', 'cm-head');
     head.appendChild(el('span', 'cm-title', 'FINISH!'));
     const closeBtn = el('button', 'cm-close', '×');
     closeBtn.type = 'button';
     closeBtn.setAttribute('aria-label', 'Close');
-    closeBtn.addEventListener('click', () => root.remove());
+    closeBtn.addEventListener('click', () => closePanel());
     head.appendChild(closeBtn);
     panel.appendChild(head);
 
@@ -455,6 +581,8 @@ export function showFinishPanel({ code, title, time, onPlayAgain }) {
     panel.appendChild(nameRow);
 
     const status = el('div', 'cm-note');
+    status.setAttribute('aria-live', 'polite');
+    status.setAttribute('aria-atomic', 'true');
     panel.appendChild(status);
     const boardBox = el('div', 'cm-body');
     panel.appendChild(boardBox);
@@ -464,9 +592,14 @@ export function showFinishPanel({ code, title, time, onPlayAgain }) {
     const mapsBtn = el('button', 'cm-action', 'Community Maps');
     const homeBtn = el('button', 'cm-action', 'Home');
     againBtn.type = mapsBtn.type = homeBtn.type = 'button';
-    againBtn.addEventListener('click', () => { root.remove(); onPlayAgain?.(); });
-    mapsBtn.addEventListener('click', () => { root.remove(); openCommunityMaps(); });
+    againBtn.addEventListener('click', () => { closePanel(); onPlayAgain?.(); });
+    mapsBtn.addEventListener('click', () => {
+        // Keep the original opener so closing the browser returns
+        // focus there, not to this panel's removed button.
+        openCommunityMaps(closePanel(false));
+    });
     homeBtn.addEventListener('click', () => {
+        closePanel(false);
         window.location.href = window.location.pathname;
     });
     actions.append(againBtn, mapsBtn, homeBtn);
@@ -474,17 +607,23 @@ export function showFinishPanel({ code, title, time, onPlayAgain }) {
 
     root.append(backdrop, panel);
     document.body.appendChild(root);
-    backdrop.addEventListener('click', () => root.remove());
+    backdrop.addEventListener('click', () => closePanel());
+    closePanel = activateModal(root, panel, previousOpener);
 
     let submitted = false;
     async function refreshBoard() {
+        boardBox.setAttribute('aria-busy', 'true');
         try {
             const { times } = await fetchTimes(code);
             if (root.isConnected) boardBox.replaceChildren(timesList(times));
         } catch (err) {
             if (root.isConnected) {
-                boardBox.replaceChildren(el('div', 'cm-note cm-error', err.message));
+                const node = el('div', 'cm-note cm-error', err.message);
+                node.setAttribute('role', 'status');
+                boardBox.replaceChildren(node);
             }
+        } finally {
+            boardBox.removeAttribute('aria-busy');
         }
     }
     async function submit() {
@@ -511,6 +650,12 @@ export function showFinishPanel({ code, title, time, onPlayAgain }) {
         }
     }
     submitBtn.addEventListener('click', submit);
+    nameInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            submit();
+        }
+    });
     refreshBoard();
     // A saved name submits straight away; no name waits for the
     // player to type one (the prompt-if-unset case).

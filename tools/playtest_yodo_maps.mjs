@@ -1,0 +1,297 @@
+#!/usr/bin/env node
+// Headless playtest clears for the generated Yodo maps.
+// Usage: node tools/playtest_yodo_maps.mjs [mapsDir] [--only slug]
+//        [--no-build] [--shots dir]
+//
+// Boots each map through the real editor-playtest route
+// (?scene=EditorLevel#editor-play, map stashed like the editor
+// does) in headless Chromium and drives the player with the actual
+// control flags along the route in manifest.json: steering, jumps,
+// platform rides, portal/fan traversals. A map only counts when
+// the editor clear banner records a clean spawn->finish clear
+// (the same signal beat-it-to-publish uses). Writes
+// playtest-results.json into mapsDir; publish_yodo_maps.mjs
+// attaches those clear times. Same driver setup as smoke-test.mjs
+// (playwright-core in ~/workspace/tools/conduit-smoke).
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { extname, join, normalize, dirname } from 'node:path';
+import { homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SMOKE_HOME = process.env.CONDUIT_SMOKE_HOME
+  || join(homedir(), 'workspace/tools/conduit-smoke');
+const args = process.argv.slice(2);
+const mapsDir = args.find((a) => !a.startsWith('--'))
+  || join(REPO, 'tools/yodo-maps');
+const only = args.includes('--only')
+  ? args[args.indexOf('--only') + 1].split(',') : null;
+const shotsDir = args.includes('--shots')
+  ? args[args.indexOf('--shots') + 1] : null;
+
+let chromium;
+try {
+  const require = createRequire(join(SMOKE_HOME, 'package.json'));
+  ({ chromium } = require('playwright-core'));
+} catch {
+  console.error(`playtest: playwright-core not found in ${SMOKE_HOME}`);
+  process.exit(2);
+}
+
+if (!args.includes('--no-build')) {
+  console.log('playtest: building (dead server URL)…');
+  execFileSync('npm', ['run', 'build'], {
+    cwd: REPO, stdio: 'inherit',
+    env: { ...process.env, VITE_SERVER_URL: 'wss://127.0.0.1:59999/smoke-dead' },
+  });
+}
+
+const MIME = {
+  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
+  '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp',
+  '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg',
+  '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
+};
+const server = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, 'http://localhost');
+    let path = normalize(decodeURIComponent(url.pathname))
+      .replace(/^(\.\.[/\\])+/, '');
+    if (path === '/' || path === '.') path = 'index.html';
+    const body = await readFile(join(REPO, 'dist', path));
+    res.writeHead(200, { 'content-type': MIME[extname(path)] || 'application/octet-stream' });
+    res.end(body);
+  } catch {
+    res.writeHead(404); res.end('not found');
+  }
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const base = `http://127.0.0.1:${server.address().port}`;
+
+// In-page bot. Runs inside the game page; drives controls.*.isDown
+// (the same flags keyboard input sets) and nothing else — no
+// teleports, no velocity writes. Movement/physics are the game's.
+async function botInPage(route) {
+  const scene = window.__conduitGame.scene.getScene('EditorLevel');
+  const p = scene.player;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const feet = () => p.body.bottom;
+  const banner = () => document.getElementById('editor-clear-banner')
+    ?.textContent || null;
+  const pos = () => `${Math.round(p.x / 32)},${Math.round(feet() / 32)}`;
+  function keys(l, r, j) {
+    p.controls.left.isDown = l;
+    p.controls.right.isDown = r;
+    if (j !== undefined) p.controls.jump.isDown = j;
+  }
+  async function jump(maxPower = 420) {
+    // Hold until the jump reaches full power: headless fps is low,
+    // so a fixed wall-clock hold cuts the arc short (variable jump
+    // height). A human holding Space does the same thing.
+    p.controls.jump.isDown = true;
+    const deadline = Date.now() + 1400;
+    while (Date.now() < deadline) {
+      await sleep(50);
+      if (!p.isJumping || p.jumpPower >= maxPower) break;
+    }
+    await sleep(120);
+    p.controls.jump.isDown = false;
+  }
+  async function goto(tx, ty, opts = {}) {
+    const targetX = tx * 32 + 16;
+    const deadline = Date.now() + (opts.timeout || 90000);
+    let lastJump = 0;
+    let jumpedAt = false;
+    let stillSince = Date.now();
+    let lastX = p.x;
+    const startDir = Math.sign(targetX - p.x) || 1;
+    while (Date.now() < deadline) {
+      if (banner()) { keys(false, false, false); return; }
+      if (!p.alive) throw new Error(`died at ${pos()}`);
+      const dx = targetX - p.x;
+      const grounded = p.body.blocked.down || p.body.touching.down;
+      if (opts.pass && Math.sign(dx) !== startDir && Math.abs(dx) > 4) {
+        return; // crossed the trigger tile (fan/portal launch)
+      }
+      if (Math.abs(dx) < (opts.tol || 26)
+        && (!ty || Math.abs(feet() - ty * 32) < 42)
+        && (!ty || grounded || Math.abs(p.body.velocity.y) < 80)) {
+        keys(false, false, false);
+        return;
+      }
+      keys(dx < -8, dx > 8);
+      const now = Date.now();
+      if (opts.jumpAt !== undefined && !jumpedAt && grounded
+        && ((dx > 0 && p.x >= opts.jumpAt * 32)
+          || (dx < 0 && p.x <= opts.jumpAt * 32))) {
+        jumpedAt = true; lastJump = now;
+        await jump(opts.jumpPower || 420); continue;
+      }
+      const blocked = grounded && Math.abs(dx) > 40
+        && now - stillSince > 500;
+      const needUp = ty && !opts.noNeedUp && grounded
+        && feet() > ty * 32 + 24 && Math.abs(dx) < 280;
+      if ((blocked || needUp) && now - lastJump > 800) {
+        lastJump = now;
+        await jump(); continue;
+      }
+      if (Math.abs(p.x - lastX) > 4) { lastX = p.x; stillSince = now; }
+      // Knockback can throw the bot back before a jumpAt line:
+      // re-arm so the retry jumps again instead of walking in.
+      if (opts.jumpAt !== undefined && jumpedAt && grounded
+        && ((dx > 0 && p.x < (opts.jumpAt - 2) * 32)
+          || (dx < 0 && p.x > (opts.jumpAt + 2) * 32))) {
+        jumpedAt = false;
+      }
+      await sleep(50);
+    }
+    throw new Error(`goto ${tx},${ty} timeout at ${pos()} `
+      + `vx=${Math.round(p.body.velocity.x)} `
+      + `vy=${Math.round(p.body.velocity.y)} `
+      + `grounded=${p.body.blocked.down} health=${p.health}`);
+  }
+  async function portal(tx, ty) {
+    // Steer into the portal; success is the teleport itself
+    // (position jump), so the bot never walks back looking for it.
+    const targetX = tx * 32 + 16;
+    const deadline = Date.now() + 60000;
+    let lastX = p.x; let lastY = p.y;
+    while (Date.now() < deadline) {
+      if (banner()) { keys(false, false, false); return; }
+      if (!p.alive) throw new Error(`died at ${pos()}`);
+      if (Math.abs(p.x - lastX) > 150 || Math.abs(p.y - lastY) > 150) {
+        return;
+      }
+      lastX = p.x; lastY = p.y;
+      keys(targetX - p.x < -8, targetX - p.x > 8);
+      await sleep(50);
+    }
+    throw new Error(`portal ${tx},${ty} timeout at ${pos()}`);
+  }
+  async function waitPlat(nearTx, mode, frac) {
+    keys(false, false, false);
+    const pieces = scene.puzzleBus?.pieces || [];
+    const plat = pieces.find((q) => q.startX !== undefined && q.curX !== undefined
+      && Math.abs(q.startX / 32 - nearTx) < 2);
+    if (!plat) throw new Error(`no moving platform near x${nearTx}`);
+    const deadline = Date.now() + 120000;
+    while (Date.now() < deadline) {
+      if (banner()) return;
+      if (!p.alive) throw new Error(`died at ${pos()}`);
+      const f = Math.abs(plat.dx) > Math.abs(plat.dy)
+        ? (plat.curX - plat.startX) / plat.dx
+        : (plat.curTop - plat.startTop) / plat.dy;
+      if (mode === 'low' ? f <= frac : f >= frac) return;
+      await sleep(60);
+    }
+    throw new Error(`waitPlat ${nearTx} ${mode} timeout at ${pos()}`);
+  }
+  const t0 = Date.now();
+  for (const step of route) {
+    const [kind, a, b, c] = step;
+    if (kind === 'goto') await goto(a, b, c || {});
+    else if (kind === 'portal') await portal(a, b);
+    else if (kind === 'waitPlat') await waitPlat(a, b, c);
+    else if (kind === 'wait') await sleep(a);
+    else throw new Error(`unknown step ${kind}`);
+    if (banner()) break;
+  }
+  keys(false, false, false);
+  const deadline = Date.now() + 6000;
+  while (!banner() && Date.now() < deadline) await sleep(100);
+  return {
+    banner: banner(),
+    raceTime: scene.raceTime ?? null,
+    health: p.health,
+    alive: p.alive,
+    endPos: pos(),
+    wallMs: Date.now() - t0,
+  };
+}
+
+const manifest = JSON.parse(
+  await readFile(join(mapsDir, 'manifest.json'), 'utf8'));
+const browser = await chromium.launch({
+  args: ['--use-gl=angle', '--use-angle=swiftshader',
+    '--autoplay-policy=no-user-gesture-required'],
+});
+const results = [];
+let failures = 0;
+try {
+  for (const entry of manifest) {
+    if (only && !only.includes(entry.slug)) continue;
+    const mapJson = await readFile(join(mapsDir, entry.file), 'utf8');
+    const context = await browser.newContext({
+      viewport: { width: 800, height: 600 },
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route('**cdn.socket.io/**', async (route) => {
+      const file = route.request().url().includes('.esm.')
+        ? 'socket.io.esm.min.js' : 'socket.io.min.js';
+      const body = await readFile(
+        join(REPO, 'node_modules/socket.io-client/dist', file));
+      await route.fulfill({ contentType: 'text/javascript', body });
+    });
+    await page.addInitScript((stash) => {
+      localStorage.setItem('conduit-editor-playmap', stash);
+    }, mapJson);
+    const started = Date.now();
+    try {
+      await page.goto(`${base}/?scene=EditorLevel#editor-play`,
+        { waitUntil: 'load', timeout: 30000 });
+      await page.waitForFunction(() => {
+        const g = window.__conduitGame;
+        return g && g.scene.isActive('EditorLevel')
+          && g.scene.getScene('EditorLevel').player;
+      }, null, { timeout: 30000 });
+      await page.waitForTimeout(800);
+      const r = await page.evaluate(botInPage, entry.route);
+      const m = /Clear recorded: ([\d.]+)s/.exec(r.banner || '');
+      if (!m) throw new Error(`no clean clear: ${r.banner}`);
+      const clearTime = Number(m[1]);
+      results.push({
+        slug: entry.slug, title: entry.title, clearTime,
+        health: r.health, endPos: r.endPos, errors,
+      });
+      console.log(`ok ${entry.slug}: clean clear ${clearTime}s `
+        + `(health ${r.health}, ${Math.round((Date.now() - started) / 1000)}s wall)`);
+      if (shotsDir) {
+        await mkdir(shotsDir, { recursive: true });
+        await page.screenshot({ path: join(shotsDir, `${entry.slug}-finish.png`) });
+      }
+    } catch (e) {
+      failures++;
+      console.log(`FAIL ${entry.slug}: ${e.message.split('\n')[0]}`);
+      results.push({ slug: entry.slug, error: e.message, errors });
+      if (shotsDir) {
+        await mkdir(shotsDir, { recursive: true });
+        await page.screenshot({ path: join(shotsDir, `${entry.slug}-fail.png`) })
+          .catch(() => {});
+      }
+    } finally {
+      await context.close();
+    }
+  }
+} finally {
+  await browser.close();
+  server.close();
+}
+// Merge with prior runs so --only runs accumulate clears.
+let prior = [];
+try {
+  prior = JSON.parse(await readFile(
+    join(mapsDir, 'playtest-results.json'), 'utf8'));
+} catch { /* first run */ }
+const merged = [...prior.filter(
+  (r) => !results.some((n) => n.slug === r.slug)), ...results];
+await writeFile(join(mapsDir, 'playtest-results.json'),
+  JSON.stringify(merged, null, 1));
+console.log(failures
+  ? `playtest: ${failures} failure(s)`
+  : `playtest: all ${results.length} maps clean-cleared`);
+process.exit(failures ? 1 : 0);

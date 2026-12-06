@@ -69,6 +69,9 @@ export default class Boss3 extends BaseEnemy {
         this.wasAirborne = false;
         this.gen = 0;           // generation guard for delayed volleys
         this.bossShots = [];    // own projectile refs, for the MAX_SHOTS cap
+        this.lastHop = 0;       // step-up hop cooldown (patrol)
+        this._wedgeX = null;    // anti-wedge watchdog sample
+        this._wedgeFrames = 0;
         this.arenaWallColor = 0xff2d78; // energy wall tint
         this.arenaLeft = 0;     // computed in activate() from the walls layer
         this.arenaRight = 0;
@@ -219,11 +222,80 @@ export default class Boss3 extends BaseEnemy {
         }
     }
 
+    // Patrol override: BaseEnemy.patrol probes tiles relative to the
+    // sprite CENTRE (y+32/y+64), which for this 286px-tall sprite is
+    // ~80-110px above the floor — it always read "ledge/wall", and
+    // facePlayer flipped direction back every frame, so the Sentinel
+    // just pushed into geometry (the dais face, platform edges) and
+    // wedged there. This version probes at FEET level and hops over
+    // low geometry (the 2-tile dais, steps) like a platformer boss,
+    // walks off platform edges back to the arena floor, and has an
+    // anti-wedge watchdog: grounded, trying to move, but x barely
+    // changed for 45 frames -> hop toward the arena centre. Summoned
+    // arena walls are player-only colliders, so the boss still
+    // passes through its own walls exactly as before.
+    patrol(time) {
+        if (this.stunned || !this.body) return;
+        const onGround = this.body.blocked.down || this.body.touching.down;
+        if (!onGround) return; // airborne: keep leap/hop momentum
+        const dir = this.direction || 1;
+        const feet = this.body.bottom;
+        // Probe well ahead so the hop starts before contact: hopping
+        // at the wall face just bonks it and falls back.
+        const aheadX = this.x + dir * (this.body.halfWidth + 44);
+        const wallAhead = this.solidAt(aheadX, feet - 16)
+            || this.solidAt(aheadX, feet - 48);
+        const blocked = dir > 0
+            ? (this.body.blocked.right || this.body.touching.right)
+            : (this.body.blocked.left || this.body.touching.left);
+        if ((wallAhead || blocked) && time > this.lastHop + 700) {
+            this.lastHop = time;
+            this.setVelocity(dir * this.speed * 1.5, -460);
+            this._wedgeX = null;
+            this._wedgeFrames = 0;
+            return;
+        }
+        // Anti-wedge watchdog (corners, platform undersides, knockback
+        // into a step): grounded and trying to move, but x has not
+        // changed for 45 consecutive frames -> hop toward the arena
+        // centre. Frame-counted, not timed: at low fps a time window
+        // fires while the boss is legitimately still moving.
+        if (this._wedgeX !== null && Math.abs(this.x - this._wedgeX) < 0.05) {
+            this._wedgeFrames++;
+            if (this._wedgeFrames > 45 && time > this.lastHop + 700) {
+                const centre = (this.arenaLeft + this.arenaRight) / 2;
+                const escape = centre && Math.abs(centre - this.x) > 40
+                    ? Math.sign(centre - this.x) : dir;
+                this.lastHop = time;
+                this.setVelocity(escape * this.speed, -460);
+                this._wedgeX = null;
+                this._wedgeFrames = 0;
+                return;
+            }
+        } else {
+            this._wedgeFrames = 0;
+        }
+        this._wedgeX = this.x;
+        this.setVelocityX(dir * this.speed);
+        this.flipX = dir > 0;
+    }
+
+    solidAt(x, y) {
+        for (const layer of [this.scene.walls, this.scene.walls2]) {
+            const tile = layer?.getTileAtWorldXY(x, y);
+            if (tile && tile.index !== -1) return true;
+        }
+        return false;
+    }
+
     activate(x, y, health = Boss3.MAX_HEALTH, rematch = false) {
         super.activate(x, y, health);
         this.setHomePosition(x, y);
         this.setScale(.8);
-        this.scaleCollision(64, 64, 356); // opaque bottom of 357px frame // body exists now (in the physics world)
+        // Body well under the 357px frame (56 source px = ~45px on
+        // screen): the old 64px body wedged on the dais face and
+        // platform edges. Feet stay on the opaque bottom (356).
+        this.scaleCollision(56, 56, 356); // body exists now (in the physics world)
         // Rematch (hard mode): faster volleys and faster bullets. HP and
         // patrol speeds are deliberately unchanged — the fight gets
         // denser, not tankier or quicker on foot.

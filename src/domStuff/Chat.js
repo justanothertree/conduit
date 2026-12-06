@@ -1,6 +1,7 @@
 import GameManager from "../things/GameManager";
 import NetworkManager from "../things/NetworkManager";
 import { sendDiscordMessage } from "./DiscordStuff";
+import { isDomPanelOpen } from "./domPanels.js";
 
 const sect = document.getElementById('chat-section');
 const messages = document.getElementById('chatMessages');
@@ -106,6 +107,18 @@ export default function setupChat() {
             // The touch menu's synthetic Enter has no repeat flag, so it
             // still opens chat.
             if (e.repeat) return;
+            // Enter belongs to the focused control first: a DOM panel
+            // (community maps, inventory, shop, pick) or any focused
+            // button/field (Home's Community Maps button, the map-code
+            // search, the finish-panel name box) must get its Enter
+            // instead of chat stealing focus behind it. The touch
+            // menu's synthetic Enter targets the document, not a
+            // control, so it still opens chat.
+            if (isDomPanelOpen()) return;
+            const target = e.target;
+            if (target !== textInput && target?.closest?.(
+                'button, input, select, textarea, a, '
+                + '[contenteditable="true"], [role="button"]')) return;
             e.preventDefault(); // prevents default behavior like newline
             if (!isChatting) {
                 textInput.focus();

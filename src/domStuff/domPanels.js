@@ -3,8 +3,10 @@
 //
 // While any of these is open, game input pauses: per-frame input
 // (playerInput), the touch overlay (TouchControls), the Esc-menu
-// toggle (EscMenu), and the discrete action keys (F/T/R in Player,
-// C in _basegame) all check here instead of hand-listing the ids —
+// toggle (EscMenu), the discrete action keys (F/T/R in Player,
+// C in _basegame), chat's Enter (Chat), the key-bar mirrors
+// (KeyBinds), and the minimap's M (minimap) all check here instead
+// of hand-listing the ids —
 // the hand-listed copies drifted (the pick panel was missing from
 // two of them, and the discrete keys were never gated at all, so
 // T/R could transition the scene and strand a panel over the next

@@ -39,6 +39,19 @@
   box-sizing: border-box;
 }
 
+/* Keyboard focus must be visible inside the modal panels (and on
+   the Home entry buttons that open them). */
+#community-maps button:focus-visible,
+#community-maps input:focus-visible,
+#community-maps .cm-panel:focus-visible,
+#community-finish button:focus-visible,
+#community-finish input:focus-visible,
+#community-finish .cm-panel:focus-visible,
+.cm-home-btn:focus-visible {
+  outline: 3px solid #66ffee;
+  outline-offset: 2px;
+}
+
 .cm-head {
   display: flex;
   align-items: center;

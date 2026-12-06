@@ -209,4 +209,22 @@ ok('showcase map validates fast and BFS-reachable', () => {
   console.log(`  showcase: ${ms}ms`);
 });
 
+ok('finish box is the pole, not the sprite: no through-wall finish', () => {
+  // Full-height wall; finish 2 tiles behind it. The old 256px box
+  // overlapped the spawn side (and the old atFinish radius counted
+  // standing next to the wall); the 32px pole box must not.
+  const m = blankMap(40, 30);
+  const walls = m.layers.find((l) => l.name === 'walls').data;
+  for (let y = 0; y < 28; y++) walls[y * 40 + 20] = 157;
+  objectsOf(m)[1].x = 22 * 32;
+  objectsOf(m)[1].y = 26 * 32;
+  const checked = validateMapStructure(m);
+  assert.ok(!checked.error, checked.error);
+  assert.equal(checkFinishReachable(checked).reachable, false);
+  // Same map without the wall: walking into the pole finishes.
+  for (let y = 0; y < 28; y++) walls[y * 40 + 20] = 0;
+  assert.equal(
+    checkFinishReachable(validateMapStructure(m)).reachable, true);
+});
+
 console.log(`\n${passed} validator tests passed`);

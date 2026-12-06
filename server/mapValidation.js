@@ -18,6 +18,11 @@ export const MAX_OBJECTS = 2000;
 export const MAX_PORTALS = 64;
 export const MAX_BOOSTERS = 128;
 export const VALIDATION_BUDGET_MS = 1500;
+// Finish trigger box, mirroring FINISH_BOX in src/things/finishLine.js:
+// 1 tile wide x 3 tall, centred on the object x, bottom 64px below
+// the object y (conventional placement: object 2 tiles above floor,
+// so the box sits on the floor). NOT the full 256x256 sprite.
+export const FINISH_BOX = { w: 32, h: 96, bottom: 64 };
 
 // Keep in sync with SPAWN_ALLOWLIST in src/scenes/_basegame.js.
 export const SPAWN_ALLOWLIST = new Set([
@@ -261,7 +266,7 @@ function clampNum(v, lo, hi, fallback) {
 }
 
 class MapSim {
-  constructor(width, height, wallsData, walls2Data, objects = []) {
+  constructor(width, height, wallsData, walls2Data, objects = [], finish = null) {
     this.W = width;
     this.H = height;
     this.solid = new Uint8Array(width * height);
@@ -275,6 +280,15 @@ class MapSim {
     // whole swept path made a vertical platform a solid wall.
     // Riding between the rests is a BFS edge in checkFinishReachable.
     this.platforms = [];
+    // Finish trigger AABB (see FINISH_BOX). Overlap is checked for
+    // grounded BFS states AND along fall/jump trajectories, matching
+    // the game's overlap: a finish over a shaft triggers mid-flight.
+    this.finishBox = finish ? {
+      x0: finish.x - FINISH_BOX.w / 2, x1: finish.x + FINISH_BOX.w / 2,
+      y0: finish.y + FINISH_BOX.bottom - FINISH_BOX.h,
+      y1: finish.y + FINISH_BOX.bottom,
+    } : null;
+    this.hitFinish = false;
     for (const o of objects) {
       if (o.name !== 'spawnMovingPlatform') continue;
       const props = objProps(o);
@@ -314,6 +328,13 @@ class MapSim {
     return false;
   }
 
+  // Player body box at top-left (x, y) overlaps the finish box?
+  overlapsFinish(x, y) {
+    const b = this.finishBox;
+    return !!b && x < b.x1 && x + BODY_W > b.x0
+      && y < b.y1 && y + BODY_H > b.y0;
+  }
+
   grounded(x, feetY) {
     if (this.boxHits(x, feetY - BODY_H)) return false;
     if (feetY % TILE > 0.5) return false;
@@ -335,6 +356,7 @@ class MapSim {
     let y = feetY;
     while (y < bottom) {
       y += 4;
+      if (this.overlapsFinish(x, y - BODY_H)) this.hitFinish = true;
       if (this.boxHits(x, y - BODY_H)) {
         const ty = Math.floor((y - 0.01) / TILE);
         const feet = ty * TILE;
@@ -364,6 +386,7 @@ class MapSim {
       } else {
         py = ny;
       }
+      if (this.overlapsFinish(px, py)) this.hitFinish = true;
       if (py > this.H * TILE) return null;
     }
     return null;
@@ -386,7 +409,7 @@ export function checkFinishReachable(
   { budgetMs = VALIDATION_BUDGET_MS } = {},
 ) {
   const deadline = Date.now() + budgetMs;
-  const sim = new MapSim(width, height, wallsData, walls2Data, objects);
+  const sim = new MapSim(width, height, wallsData, walls2Data, objects, finish);
 
   // --- traversal index, built once ---
   const portalByIndex = new Map();
@@ -438,16 +461,16 @@ export function checkFinishReachable(
   const queue = [start];
   const MAX_STATES = 250000; // 200x200 bound; real maps use far fewer
 
-  const atFinish = (x, feet) =>
-    Math.abs(x + BODY_W / 2 - (finish.x + TILE / 2)) < 2 * TILE
-    && feet - finish.y >= 0 && feet - finish.y <= 5 * TILE;
+  const atFinish = (x, feet) => sim.overlapsFinish(x, feet - BODY_H);
 
   for (let qi = 0; qi < queue.length; qi++) {
     if ((qi & 255) === 0 && Date.now() > deadline) {
       return { reachable: false, timedOut: true };
     }
     const [x, feet] = queue[qi];
-    if (atFinish(x, feet)) return { reachable: true, timedOut: false };
+    if (atFinish(x, feet) || sim.hitFinish) {
+      return { reachable: true, timedOut: false };
+    }
     if (seen.size > MAX_STATES) return { reachable: false, timedOut: true };
     const moves = [];
     for (const dx of [-8, 8]) {
@@ -504,7 +527,7 @@ export function checkFinishReachable(
       queue.push([nx, nfeet]);
     }
   }
-  return { reachable: false, timedOut: false };
+  return { reachable: sim.hitFinish, timedOut: false };
 }
 
 // Boolean convenience wrapper (timeout reads as unreachable here;

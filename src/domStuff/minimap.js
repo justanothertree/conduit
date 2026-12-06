@@ -209,6 +209,9 @@ export function initMinimap() {
     root.addEventListener('mousedown', toggle);
     window.addEventListener('keydown', (e) => {
         if (e.code !== 'KeyM' || e.repeat) return;
+        // The minimap hides behind a DOM panel; M must not toggle its
+        // full view back there either.
+        if (isDomPanelOpen()) return;
         // Typing in chat / the name box must not toggle the map.
         const el = document.activeElement;
         if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'

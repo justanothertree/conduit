@@ -1,4 +1,5 @@
 import './keyBindsStyle.css';
+import { isDomPanelOpen } from './domPanels.js';
 
 let kbGrid = null;
 let hidden = false;
@@ -96,6 +97,11 @@ export function addButton(imgSrc, key, action = 'Interact', row = 1, col = 1, wi
         // per frame, so repeat adds nothing there either (same class as
         // the chat Enter fix and the Phaser keydown-repeat guards).
         if (e.repeat) return;
+        // A DOM panel pauses game input — mirrored keys must not fire
+        // behind it either ('/' toggling the key bar, movement flags
+        // latching while the panel is up). Keyup stays unguarded so a
+        // key held from before the panel opened still releases.
+        if (isDomPanelOpen()) return;
         // Typing in chat / the name box / a search field must not fire the
         // mirrored buttons — '/' would toggle the whole bar mid-message.
         // Same guard as the minimap's M key. Keyup stays unguarded so a
