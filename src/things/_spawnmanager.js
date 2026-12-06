@@ -3,6 +3,7 @@ import Bat from "./enemyBat.js"
 import Boss from "./enemyBoss.js"
 import Boss2 from "./enemyBoss2.js"
 import Boss3 from "./enemyBoss3.js"
+import Boss4 from "./enemyBoss4.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
 import Charger from "./enemyCharger.js"
@@ -42,6 +43,10 @@ const GROUP_DEFS = [
     ['bossGroup', Boss, {}, 'enemyHit', true, true],
     ['boss2Group', Boss2, {}, 'enemyHit', true, true],
     ['boss3Group', Boss3, {}, 'enemyHit', true, true],
+    // The Architect floats: no gravity and walls=false (no tilemap /
+    // walkable collision), so it can't snag on terrain and passes
+    // through its own pylons (which live in walkableGroup).
+    ['boss4Group', Boss4, { allowGravity: false }, 'enemyHit', true, false],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
     ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
@@ -80,6 +85,7 @@ const REMOTE_SPAWNS = [
     ['boss', 'spawnBoss', false],
     ['boss2', 'spawnBoss2', false],
     ['boss3', 'spawnBoss3', false],
+    ['boss4', 'spawnBoss4', false],
     ['miniboss', 'spawnMiniboss', false],
 ];
 
@@ -298,6 +304,13 @@ export default class SpawnManager {
     // respawn.
     spawnBoss3(x, y, obj, isRemote = false, id = null) {
         return this._spawnBoss(this.boss3Group, 'boss3', x, y, obj, Boss3.MAX_HEALTH, 'boss3RewardPaid', isRemote, id);
+    }
+
+    // The Architect (Boss4 class, 3 phases — pylons it phases through
+    // but the player can climb, ground surge, phase dive). Editor /
+    // community-map boss; a per-run set piece like the others.
+    spawnBoss4(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss4Group, 'boss4', x, y, obj, Boss4.MAX_HEALTH, 'boss4RewardPaid', isRemote, id);
     }
 
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —

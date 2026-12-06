@@ -27,7 +27,7 @@ export const FINISH_BOX = { w: 32, h: 96, bottom: 64 };
 // Keep in sync with SPAWN_ALLOWLIST in src/scenes/_basegame.js.
 export const SPAWN_ALLOWLIST = new Set([
   'spawnAegis', 'spawnBat', 'spawnBomber', 'spawnBooster', 'spawnBoss',
-  'spawnBoss2', 'spawnBoss3', 'spawnCard', 'spawnCharger',
+  'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnCard', 'spawnCharger',
   'spawnCheckpoint', 'spawnCoin', 'spawnDashBuff', 'spawnDuck',
   'spawnFinishLine', 'spawnHarrier', 'spawnLaser', 'spawnMiniboss',
   'spawnNeedler', 'spawnPlayer', 'spawnPortal', 'spawnShard',

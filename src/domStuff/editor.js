@@ -75,6 +75,7 @@ const OBJECT_TYPES = [
     ['spawnBoss2', 'Warden', '#ef4444', 'B2', '🤖', 'Iron Warden boss'],
     ['spawnMiniboss', 'Bombardier', '#f97316', 'MB', '✈', 'Bombardier miniboss'],
     ['spawnBoss3', 'Sentinel', '#ef4444', 'B3', '🕰', 'Sentinel boss'],
+    ['spawnBoss4', 'Architect', '#2dd4bf', 'B4', '🏛', 'Architect boss — floats, builds climbable pylons'],
     ['spawnSourceBlock', 'Source block', '#cbd5e1', 'SB', '▦', 'Source block'],
     ['spawnSwitch', 'Switch', '#facc15', 'LV', '🕹', 'Lever switch — link id matches its door; duration>0 = timed'],
     ['spawnPressurePlate', 'Pressure plate', '#fb923c', 'PP', '▬', 'Plate: on while stood on — link id matches its door'],
@@ -103,7 +104,7 @@ const OBJECT_CATEGORIES = [
     ['Enemies', ['spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
         'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
         'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler']],
-    ['Bosses', ['spawnBoss', 'spawnBoss2', 'spawnMiniboss', 'spawnBoss3']],
+    ['Bosses', ['spawnBoss', 'spawnBoss2', 'spawnMiniboss', 'spawnBoss3', 'spawnBoss4']],
 ];
 
 // Directional objects store aim in the Tiled `rotation` field,

@@ -657,7 +657,7 @@ io.on('connection', (socket) => {
   // non-host. Deep validation (allowlisted types, capped arrays)
   // still lives on the receiving client.
   const ENEMY_STATE_FIELDS = ['netId', 'type', 'x', 'y', 'vx', 'vy', 'hp', 'alive',
-    'dir', 'flip', 'solid', 'shieldDown'];
+    'dir', 'flip', 'solid', 'shieldDown', 'constructs'];
   socket.on('enemyStateRequest', (payload) => {
     if (!players[socket.id]) return;
     if (!checkRate(socket, 'enemyStateRequest')) return;
@@ -713,6 +713,27 @@ io.on('connection', (socket) => {
       for (const field of ['flip', 'solid', 'shieldDown']) {
         if (field in validated && typeof validated[field] !== 'boolean') {
           delete validated[field];
+        }
+      }
+      // Architect pylons: boss4-only [x, groundY, h, state] rows,
+      // capped and range-checked; anything malformed is stripped
+      // (the boss entry itself still flows).
+      if ('constructs' in validated) {
+        if (validated.type !== 'boss4' || !Array.isArray(validated.constructs)) {
+          delete validated.constructs;
+        } else {
+          const rows = [];
+          for (const c of validated.constructs.slice(0, 8)) {
+            if (!Array.isArray(c) || c.length !== 4) continue;
+            const [cx, cy, ch, cs] = c;
+            if (!Number.isFinite(cx) || !Number.isFinite(cy)
+              || !Number.isFinite(ch)) continue;
+            if (Math.abs(cx) > 100000 || Math.abs(cy) > 100000) continue;
+            if (ch < 32 || ch > 640) continue;
+            if (cs !== 0 && cs !== 1 && cs !== 2) continue;
+            rows.push([cx, cy, ch, cs]);
+          }
+          validated.constructs = rows;
         }
       }
       enemies.push(validated);

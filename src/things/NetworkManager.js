@@ -9,7 +9,7 @@ import Bullet from './bullet.js';
 // else in a state packet is dropped, never spawned.
 const ENEMY_TYPES = new Set([
   'duck', 'bat', 'sunman', 'turret', 'charger', 'bomber',
-  'miniboss', 'boss', 'boss2', 'boss3', 'swarmer', 'spitter',
+  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'swarmer', 'spitter',
   // Review fix for 77a17a23: World 2's splitter + harrier were missing
   // here, so non-hosts dropped their state packets and World 2
   // multiplayer desynced (host saw them, everyone else saw nothing).
@@ -624,7 +624,7 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     const next = new Map(last);
     const entries = [];
     const isBoss = (e) => e.netType === 'boss' || e.netType === 'boss2'
-      || e.netType === 'boss3' || e.netType === 'miniboss';
+      || e.netType === 'boss3' || e.netType === 'boss4' || e.netType === 'miniboss';
     // Three passes, in priority order: deaths first (a death must
     // never be dropped by the cap), then bosses (their HP drives
     // phases and the boss bar), then everything else.
@@ -757,7 +757,7 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
             enemy.maxHealth ?? 20, sm.spawnDuck.bind(sm));
         }
       } else if (enemy.netType === 'boss' || enemy.netType === 'boss2'
-        || enemy.netType === 'boss3' || enemy.netType === 'miniboss') {
+        || enemy.netType === 'boss3' || enemy.netType === 'boss4' || enemy.netType === 'miniboss') {
         rearmBosses = true;
       }
     }
@@ -806,6 +806,12 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     // as permanently intangible / permanently shielded.
     if (typeof enemy.solid === 'boolean') entry.solid = enemy.solid;
     if (typeof enemy.shieldDown === 'boolean') entry.shieldDown = enemy.shieldDown;
+    // Boss constructs (Architect pylons): [x, groundY, h, state]
+    // rows from the enemy itself, capped — puppets reconcile the
+    // same solid bodies the host has (syncRemoteConstructs).
+    if (typeof enemy.netConstructs === 'function') {
+      entry.constructs = enemy.netConstructs().slice(0, 8);
+    }
     return entry;
   }
 
@@ -820,6 +826,7 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       || entry.type !== prev.type
       || entry.dir !== prev.dir || entry.flip !== prev.flip
       || entry.solid !== prev.solid || entry.shieldDown !== prev.shieldDown
+      || JSON.stringify(entry.constructs ?? null) !== JSON.stringify(prev.constructs ?? null)
       || Math.abs(entry.x - prev.x) > 1 || Math.abs(entry.y - prev.y) > 1
       || Math.abs(entry.vx - prev.vx) > 5 || Math.abs(entry.vy - prev.vy) > 5;
   }
@@ -961,6 +968,22 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       if (typeof e.shieldDown === 'boolean'
         && typeof enemy.shieldDown === 'boolean') {
         enemy.shieldDown = e.shieldDown;
+      }
+      // Boss constructs: validated rows only, and only handed to an
+      // enemy that knows how to reconcile them.
+      if (Array.isArray(e.constructs)
+        && typeof enemy.syncRemoteConstructs === 'function') {
+        const rows = [];
+        for (const c of e.constructs.slice(0, 8)) {
+          if (!Array.isArray(c) || c.length !== 4) continue;
+          const [cx, cy, ch, cs] = c;
+          if (![cx, cy, ch].every(Number.isFinite)) continue;
+          if (Math.abs(cx) > 100000 || Math.abs(cy) > 100000) continue;
+          if (ch < 32 || ch > 640) continue;
+          if (cs !== 0 && cs !== 1 && cs !== 2) continue;
+          rows.push([cx, cy, ch, cs]);
+        }
+        enemy.syncRemoteConstructs(rows);
       }
       if (!enemy.createdHealthBar) enemy.createHealthBar();
       if (e.hp <= 0 || !e.alive) {
@@ -1135,6 +1158,9 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       } else if (enemy.netType === 'boss3') {
         flag = !!GameManager.flags.boss3RewardPaid;
         spawnFn = () => sm.spawnBoss3(enemy.homeX, enemy.homeY);
+      } else if (enemy.netType === 'boss4') {
+        flag = !!GameManager.flags.boss4RewardPaid;
+        spawnFn = () => sm.spawnBoss4(enemy.homeX, enemy.homeY);
       } else if (enemy.netType === 'miniboss') {
         flag = !!GameManager.flags.minibossRewardPaid;
         spawnFn = () => sm.spawnMiniboss(enemy.homeX, enemy.homeY);
