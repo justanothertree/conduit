@@ -309,8 +309,8 @@ export function initEditor() {
       <div class="ed-bar">
         <span class="ed-title">Level editor</span>
         <button class="ed-play" data-act="play">▶ Play</button>
-        <button data-act="undo" title="Undo (Ctrl+Z)">↩</button>
-        <button data-act="redo" title="Redo (Ctrl+Shift+Z)">↪</button>
+        <button data-act="undo" title="Undo (Ctrl+Z)" aria-label="Undo">↩</button>
+        <button data-act="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↪</button>
         <span class="ed-spacer"></span>
         <button data-act="new">New</button>
         <select data-act="load" aria-label="Load shipped level">
@@ -341,7 +341,7 @@ export function initEditor() {
         <div class="ed-picker-scroll"><canvas width="960" height="960"></canvas></div>
       </div>
       <div class="ed-publish-modal" hidden>
-        <div class="ed-publish-card" role="dialog" aria-label="Publish map">
+        <div class="ed-publish-card" role="dialog" aria-modal="true" aria-label="Publish map">
           <strong>Publish map</strong>
           <label>Title
             <input data-pub="title" type="text" maxlength="60" placeholder="My map">
@@ -350,7 +350,7 @@ export function initEditor() {
             <input data-pub="author" type="text" maxlength="24" placeholder="Your name">
           </label>
           <div class="ed-publish-clear"></div>
-          <div class="ed-publish-status"></div>
+          <div class="ed-publish-status" aria-live="polite"></div>
           <div class="ed-publish-result" hidden>
             <div>Map code: <strong data-pub="code"></strong></div>
             <input data-pub="link" type="text" readonly aria-label="Share link">
@@ -1003,6 +1003,12 @@ export function initEditor() {
         btn.type = 'button';
         btn.textContent = label;
         if (title) btn.title = title;
+        // Glyph-only buttons (zoom −/+, direction arrows) get
+        // their title as the accessible name; title alone is not
+        // reliably announced.
+        if (title && label && !/[\p{L}\p{N}]/u.test(label)) {
+            btn.setAttribute('aria-label', title);
+        }
         btn.addEventListener('click', onClick);
         row.appendChild(btn);
         return btn;
@@ -1078,6 +1084,11 @@ export function initEditor() {
                 refreshCategory();
             });
     }
+    // Visual active state and aria-pressed always move together.
+    function setActive(btn, on) {
+        btn.classList.toggle('ed-active', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
     function refreshCategory() {
         const inCategory = new Set(
             OBJECT_CATEGORIES.find(([c]) => c === activeCategory)?.[1] ?? []);
@@ -1085,7 +1096,7 @@ export function initEditor() {
             btn.hidden = !inCategory.has(name);
         }
         for (const [category, btn] of Object.entries(categoryButtons)) {
-            btn.classList.toggle('ed-active', category === activeCategory);
+            setActive(btn, category === activeCategory);
         }
     }
     const objectButtons = {};
@@ -1126,7 +1137,7 @@ export function initEditor() {
             const btn = addButton(dirRow, glyph,
                 `Aim ${DIR_NAMES[Math.round(((deg % 360) + 360) % 360 / 45) % 8]}`,
                 () => setSelectedDir(deg));
-            btn.classList.toggle('ed-active',
+            setActive(btn,
                 Math.abs(((dirAngleRad(selected) * 180 / Math.PI - deg) % 360 + 540) % 360 - 180) < 1);
         }
         addButton(dirRow, '⟳ Rotate', 'Rotate 45 degrees (R)', () => {
@@ -1150,21 +1161,21 @@ export function initEditor() {
 
     function refreshButtons() {
         for (const [name, btn] of Object.entries(toolButtons)) {
-            btn.classList.toggle('ed-active', tool === name);
+            setActive(btn, tool === name);
         }
         for (const [name, btn] of Object.entries(objectButtons)) {
-            btn.classList.toggle('ed-active', tool === 'object' && objectType === name);
+            setActive(btn, tool === 'object' && objectType === name);
         }
         for (const [name, btn] of Object.entries(layerButtons)) {
-            btn.classList.toggle('ed-active', paintLayer === name);
+            setActive(btn, paintLayer === name);
         }
-        stoneBtn.classList.toggle('ed-active',
+        setActive(stoneBtn,
             paintLayer === 'walls' && brushGid === STONE_GID);
-        lavaBtn.classList.toggle('ed-active',
+        setActive(lavaBtn,
             paintLayer === 'walls2' && brushGid === LAVA_GID);
         tilesBtn.textContent = `Tiles… (${brushGid})`;
-        gridBtn.classList.toggle('ed-active', showGrid);
-        clearanceBtn.classList.toggle('ed-active', showClearance);
+        setActive(gridBtn, showGrid);
+        setActive(clearanceBtn, showClearance);
         deleteBtn.disabled = !selected;
         root.querySelector('[data-act="undo"]').disabled = !undoStack.length;
         root.querySelector('[data-act="redo"]').disabled = !redoStack.length;
@@ -1300,6 +1311,13 @@ export function initEditor() {
         pubSend.disabled = false;
     }
 
+    // Every close path (Cancel, backdrop, Done, Escape) returns
+    // focus to the Publish button that opened the modal.
+    function closePublish() {
+        publishModal.hidden = true;
+        root.querySelector('[data-act="publish"]')?.focus();
+    }
+
     function openPublish() {
         if (!pubAuthor.value) pubAuthor.value = savedPlayerName();
         pubStatus.textContent = '';
@@ -1313,6 +1331,7 @@ export function initEditor() {
                 'This version of the map is already published.';
             setPublishDone(already.code);
             publishModal.hidden = false;
+            pubSend.focus();
             return;
         }
         pubSend.textContent = 'Publish';
@@ -1369,10 +1388,10 @@ export function initEditor() {
     publishModal.addEventListener('click', (e) => {
         const act = e.target.closest('[data-act]')?.dataset.act;
         if (act === 'publish-cancel' || e.target === publishModal) {
-            publishModal.hidden = true;
+            closePublish();
         } else if (act === 'publish-send') {
             if (pubSend.dataset.mode === 'done') {
-                publishModal.hidden = true;
+                closePublish();
             } else {
                 sendPublish();
             }
@@ -1401,6 +1420,13 @@ export function initEditor() {
 
     // ----- keyboard -----
     window.addEventListener('keydown', (e) => {
+        // Escape closes the publish modal even from its text
+        // inputs, so it is checked before the input guard below.
+        if (e.code === 'Escape' && !publishModal.hidden) {
+            e.preventDefault();
+            closePublish();
+            return;
+        }
         if (e.target.matches?.('input, select, textarea')) return;
         if (e.code === 'Space') { spaceDown = true; e.preventDefault(); }
         else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {
