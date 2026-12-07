@@ -197,15 +197,25 @@ export function initMinimap() {
     started = true;
     root = document.createElement('div');
     root.id = 'minimap';
+    // Tap/click toggles full view — expose that to screen readers.
+    // (Keyboard path is M; the canvas itself is decorative pixels.)
+    root.setAttribute('role', 'button');
+    root.setAttribute('aria-label', 'Minimap, toggle full view');
+    root.setAttribute('aria-pressed', 'false');
     canvas = document.createElement('canvas');
+    canvas.setAttribute('aria-hidden', 'true');
     root.appendChild(canvas);
     document.body.appendChild(root);
     ctx = canvas.getContext('2d');
+    const setFullView = (v) => {
+        fullView = v;
+        root.classList.toggle('full', fullView);
+        root.setAttribute('aria-pressed', String(fullView));
+    };
     const toggle = (e) => {
         e.preventDefault();
         e.stopPropagation();
-        fullView = !fullView;
-        root.classList.toggle('full', fullView);
+        setFullView(!fullView);
     };
     root.addEventListener('touchstart', toggle, { passive: false });
     root.addEventListener('mousedown', toggle);
@@ -218,8 +228,7 @@ export function initMinimap() {
         const el = document.activeElement;
         if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'
             || el.tagName === 'SELECT' || el.isContentEditable)) return;
-        fullView = !fullView;
-        root.classList.toggle('full', fullView);
+        setFullView(!fullView);
     });
     // ~10fps is plenty for a minimap and keeps it off the frame budget.
     setInterval(draw, 100);

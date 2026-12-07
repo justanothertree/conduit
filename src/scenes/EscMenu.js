@@ -462,6 +462,7 @@ export default class EscMenu extends Phaser.Scene {
     openColorInput() {
         this.colorInput = this.add.dom(600, 350).createFromHTML(`
             <input type="color" id="nameColor" value="${GameManager.name.color || '#ffffff'}"
+                   aria-label="Player name color"
                    style="width: 80px; height: 40px; border: none;" />
         `).setOrigin(0.5);
         this.menuPanel.add(this.colorInput);

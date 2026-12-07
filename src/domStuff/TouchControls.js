@@ -249,6 +249,9 @@ export function setupTouchControls() {
     pauseBtn.id = 'tc-pause';
     pauseBtn.setAttribute('role', 'button');
     pauseBtn.setAttribute('aria-label', 'Menu');
+    pauseBtn.setAttribute('aria-haspopup', 'true');
+    pauseBtn.setAttribute('aria-expanded', 'false');
+    pauseBtn.setAttribute('aria-controls', 'tc-menu');
     pauseBtn.innerHTML = '<span>☰</span>';
     root.appendChild(pauseBtn);
 
@@ -262,6 +265,7 @@ export function setupTouchControls() {
         menuOpen = open ?? !menuOpen;
         menu.classList.toggle('open', menuOpen);
         pauseBtn.classList.toggle('active', menuOpen);
+        pauseBtn.setAttribute('aria-expanded', String(menuOpen));
         buzz();
     };
     pauseBtn.addEventListener('touchstart', (e) => {
