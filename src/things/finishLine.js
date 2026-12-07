@@ -51,7 +51,7 @@ export default class FinishLine extends Pickup {
     }
 
     markFinished() {
-        this.markFinished();
+        this.setTint(0x00FF00);
         this.setAlpha(1);
         this.poleFill?.setFillStyle(0x00ff00, 0.45);
     }
