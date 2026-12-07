@@ -20,7 +20,8 @@ import { changeCollision } from '../myFunctions.js';
 // maps use. Anything else is skipped silently.
 const SPAWN_ALLOWLIST = new Set([
   'spawnAegis', 'spawnBat', 'spawnBomber', 'spawnBooster', 'spawnBoss',
-  'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnCard', 'spawnCharger',
+  'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5', 'spawnBoss6',
+  'spawnBoss7', 'spawnCard', 'spawnCharger',
   'spawnCheckpoint', 'spawnCoin', 'spawnDashBuff', 'spawnDuck',
   'spawnFinishLine', 'spawnHarrier', 'spawnLaser', 'spawnMiniboss',
   'spawnNeedler', 'spawnPlayer', 'spawnPortal', 'spawnShard',

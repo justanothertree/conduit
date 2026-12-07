@@ -4,6 +4,9 @@ import Boss from "./enemyBoss.js"
 import Boss2 from "./enemyBoss2.js"
 import Boss3 from "./enemyBoss3.js"
 import Boss4 from "./enemyBoss4.js"
+import Boss5 from "./enemyBoss5.js"
+import Boss6 from "./enemyBoss6.js"
+import Boss7 from "./enemyBoss7.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
 import Charger from "./enemyCharger.js"
@@ -47,6 +50,13 @@ const GROUP_DEFS = [
     // walkable collision), so it can't snag on terrain and passes
     // through its own pylons (which live in walkableGroup).
     ['boss4Group', Boss4, { allowGravity: false }, 'enemyHit', true, false],
+    // The Choreographer and the Ritualist float the same way (their
+    // sliding walls / node ledges live in walkableGroup and they pass
+    // through them). The Duelist walks: gravity + tile collision, with
+    // a small 56x100 body so it can't wedge.
+    ['boss5Group', Boss5, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss6Group', Boss6, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss7Group', Boss7, {}, 'enemyHit', true, true],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
     ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
@@ -86,6 +96,9 @@ const REMOTE_SPAWNS = [
     ['boss2', 'spawnBoss2', false],
     ['boss3', 'spawnBoss3', false],
     ['boss4', 'spawnBoss4', false],
+    ['boss5', 'spawnBoss5', false],
+    ['boss6', 'spawnBoss6', false],
+    ['boss7', 'spawnBoss7', false],
     ['miniboss', 'spawnMiniboss', false],
 ];
 
@@ -311,6 +324,25 @@ export default class SpawnManager {
     // community-map boss; a per-run set piece like the others.
     spawnBoss4(x, y, obj, isRemote = false, id = null) {
         return this._spawnBoss(this.boss4Group, 'boss4', x, y, obj, Boss4.MAX_HEALTH, 'boss4RewardPaid', isRemote, id);
+    }
+
+    // The Choreographer (Boss5 — sliding hurdle/gate walls it phases
+    // through, spike strips at the arena edges, exposed after each
+    // pattern). Editor / community-map boss.
+    spawnBoss5(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss5Group, 'boss5', x, y, obj, Boss5.MAX_HEALTH, 'boss5RewardPaid', isRemote, id);
+    }
+
+    // The Ritualist (Boss6 — shielded until four nodes are tripped in
+    // order; floor shockwaves between trips). Editor / community boss.
+    spawnBoss6(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss6Group, 'boss6', x, y, obj, Boss6.MAX_HEALTH, 'boss6RewardPaid', isRemote, id);
+    }
+
+    // The Duelist (Boss7 — telegraphed melee strings, punish window
+    // only after a full string). Editor / community-map boss.
+    spawnBoss7(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss7Group, 'boss7', x, y, obj, Boss7.MAX_HEALTH, 'boss7RewardPaid', isRemote, id);
     }
 
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —

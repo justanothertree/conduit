@@ -76,6 +76,9 @@ const OBJECT_TYPES = [
     ['spawnMiniboss', 'Bombardier', '#f97316', 'MB', '✈', 'Bombardier miniboss'],
     ['spawnBoss3', 'Sentinel', '#ef4444', 'B3', '🕰', 'Sentinel boss'],
     ['spawnBoss4', 'Architect', '#2dd4bf', 'B4', '🏛', 'Architect boss — floats, builds climbable pylons'],
+    ['spawnBoss5', 'Choreographer', '#c084fc', 'B5', '🎼', 'Choreographer boss — sliding walls: jump cyan, stay low under pink'],
+    ['spawnBoss6', 'Ritualist', '#f59e0b', 'B6', '🕯', 'Ritualist boss — trip 4 nodes in order to drop its shield; jump the shockwaves'],
+    ['spawnBoss7', 'Duelist', '#ef4444', 'B7', '⚔', 'Duelist boss — survive the whole sword string, then punish'],
     ['spawnSourceBlock', 'Source block', '#cbd5e1', 'SB', '▦', 'Source block'],
     ['spawnSwitch', 'Switch', '#facc15', 'LV', '🕹', 'Lever switch — link id matches its door; duration>0 = timed'],
     ['spawnPressurePlate', 'Pressure plate', '#fb923c', 'PP', '▬', 'Plate: on while stood on — link id matches its door'],
@@ -104,7 +107,8 @@ const OBJECT_CATEGORIES = [
     ['Enemies', ['spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
         'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
         'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler']],
-    ['Bosses', ['spawnBoss', 'spawnBoss2', 'spawnMiniboss', 'spawnBoss3', 'spawnBoss4']],
+    ['Bosses', ['spawnBoss', 'spawnBoss2', 'spawnMiniboss', 'spawnBoss3', 'spawnBoss4',
+        'spawnBoss5', 'spawnBoss6', 'spawnBoss7']],
 ];
 
 // Directional objects store aim in the Tiled `rotation` field,

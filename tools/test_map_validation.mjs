@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   validateMapStructure, checkFinishReachable, containsProfanity,
-  FINISH_BOX,
+  FINISH_BOX, SPAWN_ALLOWLIST,
 } from '../server/mapValidation.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -254,6 +254,20 @@ ok('jump arc through the pole counts as finishing', () => {
   const checked = validateMapStructure(m);
   assert.ok(!checked.error, checked.error);
   assert.equal(checkFinishReachable(checked).reachable, true);
+});
+
+ok('new bosses 5-7: allowlisted both sides, test arenas publish-valid', () => {
+  const client = readFileSync(join(here, '..', 'src', 'scenes', '_basegame.js'), 'utf8');
+  for (const name of ['spawnBoss5', 'spawnBoss6', 'spawnBoss7']) {
+    assert.ok(SPAWN_ALLOWLIST.has(name), `${name} missing from server allowlist`);
+    assert.ok(client.includes(`'${name}'`), `${name} missing from client allowlist`);
+  }
+  for (const f of ['boss5-choreographer', 'boss6-ritualist', 'boss7-duelist']) {
+    const m = JSON.parse(readFileSync(join(here, 'boss_arenas', `${f}.json`), 'utf8'));
+    const checked = validateMapStructure(m);
+    assert.ok(!checked.error, `${f}: ${checked.error}`);
+    assert.equal(checkFinishReachable(checked).reachable, true, `${f}: finish unreachable`);
+  }
 });
 
 console.log(`\n${passed} validator tests passed`);

@@ -111,6 +111,9 @@ const DEFAULT_FLAGS = {
     boss3RewardPaid: false,
     boss3LootDropped: false,
     boss4RewardPaid: false,
+    boss5RewardPaid: false,
+    boss6RewardPaid: false,
+    boss7RewardPaid: false,
     bonusCard: 0,
 };
 
@@ -334,6 +337,9 @@ function sanitizeFlags(v) {
         boss3RewardPaid: v.boss3RewardPaid === true,
         boss3LootDropped: v.boss3LootDropped === true,
         boss4RewardPaid: v.boss4RewardPaid === true,
+        boss5RewardPaid: v.boss5RewardPaid === true,
+        boss6RewardPaid: v.boss6RewardPaid === true,
+        boss7RewardPaid: v.boss7RewardPaid === true,
         // Daily bonus card claim stamp (a midnight timestamp, Home.js
         // spawnBonusCard): without it the daily CardDaily respawned on
         // every reload and could be claimed once per boot. A finite

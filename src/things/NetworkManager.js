@@ -9,7 +9,8 @@ import Bullet from './bullet.js';
 // else in a state packet is dropped, never spawned.
 const ENEMY_TYPES = new Set([
   'duck', 'bat', 'sunman', 'turret', 'charger', 'bomber',
-  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'swarmer', 'spitter',
+  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7',
+  'swarmer', 'spitter',
   // Review fix for 77a17a23: World 2's splitter + harrier were missing
   // here, so non-hosts dropped their state packets and World 2
   // multiplayer desynced (host saw them, everyone else saw nothing).
@@ -624,7 +625,8 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     const next = new Map(last);
     const entries = [];
     const isBoss = (e) => e.netType === 'boss' || e.netType === 'boss2'
-      || e.netType === 'boss3' || e.netType === 'boss4' || e.netType === 'miniboss';
+      || e.netType === 'boss3' || e.netType === 'boss4' || e.netType === 'boss5'
+      || e.netType === 'boss6' || e.netType === 'boss7' || e.netType === 'miniboss';
     // Three passes, in priority order: deaths first (a death must
     // never be dropped by the cap), then bosses (their HP drives
     // phases and the boss bar), then everything else.
@@ -757,7 +759,8 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
             enemy.maxHealth ?? 20, sm.spawnDuck.bind(sm));
         }
       } else if (enemy.netType === 'boss' || enemy.netType === 'boss2'
-        || enemy.netType === 'boss3' || enemy.netType === 'boss4' || enemy.netType === 'miniboss') {
+        || enemy.netType === 'boss3' || enemy.netType === 'boss4' || enemy.netType === 'boss5'
+        || enemy.netType === 'boss6' || enemy.netType === 'boss7' || enemy.netType === 'miniboss') {
         rearmBosses = true;
       }
     }
@@ -987,7 +990,10 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
           if (![cx, cy, ch].every(Number.isFinite)) continue;
           if (Math.abs(cx) > 100000 || Math.abs(cy) > 100000) continue;
           if (ch < 32 || ch > 640) continue;
-          if (cs !== 0 && cs !== 1 && cs !== 2) continue;
+          // States 0-2 for every construct boss; the Duelist's strike
+          // areas use 0-3 (low/high x telegraph/live).
+          const maxState = e.type === 'boss7' ? 3 : 2;
+          if (!Number.isInteger(cs) || cs < 0 || cs > maxState) continue;
           rows.push([cx, cy, ch, cs]);
         }
         enemy.syncRemoteConstructs(rows);
@@ -1178,6 +1184,15 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       } else if (enemy.netType === 'boss4') {
         flag = !!GameManager.flags.boss4RewardPaid;
         spawnFn = () => sm.spawnBoss4(enemy.homeX, enemy.homeY);
+      } else if (enemy.netType === 'boss5') {
+        flag = !!GameManager.flags.boss5RewardPaid;
+        spawnFn = () => sm.spawnBoss5(enemy.homeX, enemy.homeY);
+      } else if (enemy.netType === 'boss6') {
+        flag = !!GameManager.flags.boss6RewardPaid;
+        spawnFn = () => sm.spawnBoss6(enemy.homeX, enemy.homeY);
+      } else if (enemy.netType === 'boss7') {
+        flag = !!GameManager.flags.boss7RewardPaid;
+        spawnFn = () => sm.spawnBoss7(enemy.homeX, enemy.homeY);
       } else if (enemy.netType === 'miniboss') {
         flag = !!GameManager.flags.minibossRewardPaid;
         spawnFn = () => sm.spawnMiniboss(enemy.homeX, enemy.homeY);
