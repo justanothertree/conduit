@@ -281,10 +281,25 @@ class MapSim {
   constructor(width, height, wallsData, walls2Data, objects = [], finish = null) {
     this.W = width;
     this.H = height;
+    if (!wallsData) wallsData = new Uint8Array(width * height);
     this.solid = new Uint8Array(width * height);
-    for (const data of [wallsData, walls2Data]) {
-      if (!data) continue;
-      for (let i = 0; i < data.length; i++) if (data[i]) this.solid[i] = 1;
+    // Row bit-chunks (32 tiles per word, one pad word each side)
+    // so a 24-wide geometry window row is two word ops instead of
+    // 24 tile reads. Bit tx+32 of a row = tile tx; out-of-map
+    // tiles read 0, matching jumpSim's empty out-of-bounds.
+    // Filled in the same pass as `solid`.
+    this.chunksPerRow = Math.ceil(width / 32) + 2;
+    this.rowChunks = new Uint32Array(height * this.chunksPerRow);
+    for (let ty = 0; ty < height; ty++) {
+      const base = ty * width;
+      const cbase = ty * this.chunksPerRow;
+      for (let tx = 0; tx < width; tx++) {
+        if (wallsData[base + tx]
+            || (walls2Data && walls2Data[base + tx])) {
+          this.solid[base + tx] = 1;
+          this.rowChunks[cbase + (tx >> 5) + 1] |= 1 << (tx & 31);
+        }
+      }
     }
     // Interaction pieces: doors/switches/keys are passable (gating
     // is a puzzle, not geometry). A moving platform contributes
@@ -320,6 +335,8 @@ class MapSim {
         for (let tx = tx0; tx <= tx1; tx++) {
           if (tx >= 0 && tx < width && ty >= 0 && ty < height) {
             this.solid[ty * width + tx] = 1;
+            this.rowChunks[ty * this.chunksPerRow + (tx >> 5) + 1]
+              |= 1 << (tx & 31);
           }
         }
       }
@@ -336,33 +353,60 @@ class MapSim {
     }
     // Jump-outcome memo, keyed by local geometry signature (see
     // jump()). Corridor states repeat the same signature for long
-    // stretches, so most of the 14 jumps per state become lookups.
-    this.jumpCache = new Map();
-    this._sigFor = null;
-    this._sig = null;
+    // stretches, so most jumps per state become lookups. The
+    // window reaches 18 rows below the feet: tall towers repeat
+    // every ~14 rows, so a jump that falls to the tier below
+    // stays inside the window and its outcome is cacheable —
+    // with the old +2-row window those long falls (the expensive
+    // sims) exited and re-simulated at every tier.
+    this.jumpCache = new Map(); // hash -> [{masks, bySub}]
+    this._cacheCount = 0;
+    this._winX = null;
+    this._winFeet = null;
+    this._masks = new Int32Array(27);
+    this._sigHash = 0;
+    this._cacheEntry = null;
+    this._extended = false;
+    this._subBase = 0;
     this._jumpExited = false;
   }
 
   boxHits(x, y) {
-    const x0 = Math.floor(x / TILE);
-    const x1 = Math.floor((x + BODY_W - 0.01) / TILE);
-    const y0 = Math.floor(y / TILE);
-    const y1 = Math.floor((y + BODY_H - 0.01) / TILE);
+    // Shifted-int tile range (see jumpSim hits).
+    let x0 = ((x + 8192) >> 5) - 256;
+    let x1 = ((x + 8232.24) >> 5) - 256;
+    let y0 = ((y + 8192) >> 5) - 256;
+    let y1 = ((y + 8279.49) >> 5) - 256;
     const { solid, W, H } = this;
-    if (x0 >= 0 && x1 < W && y0 >= 0 && y1 < H) {
-      for (let ty = y0; ty <= y1; ty++) {
-        const base = ty * W;
-        for (let tx = x0; tx <= x1; tx++) {
-          if (solid[base + tx]) return true;
-        }
-      }
-      return false;
-    }
+    if (x1 < 0 || x0 >= W || y1 < 0 || y0 >= H) return false;
+    if (x0 < 0) x0 = 0;
+    if (x1 >= W) x1 = W - 1;
+    if (y0 < 0) y0 = 0;
+    if (y1 >= H) y1 = H - 1;
     for (let ty = y0; ty <= y1; ty++) {
+      const base = ty * W;
       for (let tx = x0; tx <= x1; tx++) {
-        if (tx >= 0 && tx < W && ty >= 0 && ty < H
-            && solid[ty * W + tx]) return true;
+        if (solid[base + tx]) return true;
       }
+    }
+    return false;
+  }
+
+  // Solid tile directly under the body at feetY (the floor half
+  // of grounded(), split out so the BFS walk can reuse its
+  // boxHits result instead of checking the body twice).
+  floorSolid(x, feetY) {
+    if (feetY % TILE > 0.5) return false;
+    const ty = Math.floor(feetY / TILE);
+    if (ty < 0 || ty >= this.H) return false;
+    let x0 = ((x + 8192) >> 5) - 256;
+    let x1 = ((x + 8232.24) >> 5) - 256;
+    if (x1 < 0 || x0 >= this.W) return false;
+    if (x0 < 0) x0 = 0;
+    if (x1 >= this.W) x1 = this.W - 1;
+    const base = ty * this.W;
+    for (let tx = x0; tx <= x1; tx++) {
+      if (this.solid[base + tx]) return true;
     }
     return false;
   }
@@ -375,19 +419,11 @@ class MapSim {
   }
 
   grounded(x, feetY) {
-    if (this.boxHits(x, feetY - BODY_H)) return false;
-    if (feetY % TILE > 0.5) return false;
-    const ty = Math.floor(feetY / TILE);
-    const x0 = Math.floor(x / TILE);
-    const x1 = Math.floor((x + BODY_W - 0.01) / TILE);
-    for (let tx = x0; tx <= x1; tx++) {
-      if (tx >= 0 && tx < this.W && ty >= 0 && ty < this.H
-          && this.solid[ty * this.W + tx]) return true;
-    }
-    return false;
+    return !this.boxHits(x, feetY - BODY_H)
+      && this.floorSolid(x, feetY);
   }
 
-  fall(x, feetY) {
+  fall(x, feetY, knownClear = false) {
     // Analytic fast path: with the body initially clear and no
     // finish overlap possible, the first contact is the body bottom
     // meeting the highest solid tile top at-or-below feetY in the
@@ -396,7 +432,8 @@ class MapSim {
     // column) keeps the stepping loop.
     const b = this.finishBox;
     const finishInColumn = b && x < b.x1 && x + BODY_W > b.x0;
-    if (!finishInColumn && !this.boxHits(x, feetY - BODY_H)) {
+    if (!finishInColumn
+        && (knownClear || !this.boxHits(x, feetY - BODY_H))) {
       const startRow = Math.max(0, Math.ceil(feetY / TILE));
       if (startRow > this.H) return null;
       const x0 = Math.max(0, Math.floor(x / TILE));
@@ -444,22 +481,82 @@ class MapSim {
     }
     const feetRow = feetY / TILE;
     if (feetRow + 3 > this.H || feetRow < 3) return false;
+    // Window masks (prepareWindow): floor row index 8 must be
+    // solid across all 24 columns (out-of-map bits are 0, so an
+    // edge state never counts), standing rows 5..7 clear.
+    this.prepareWindow(x, feetY);
+    const masks = this._masks;
+    return masks[8] === 0xffffff
+      && masks[5] === 0 && masks[6] === 0 && masks[7] === 0;
+  }
+
+  // Geometry window around a takeoff: cols cx-11..cx+12, rows
+  // feetRow-8..feetRow+18, one 24-bit mask per row (bit i =
+  // column cx-11+i; floor row index 8, standing rows 5..7).
+  // Built once per BFS state and shared by isFlatCorridor and
+  // every jump variant; also resolves the jump-cache entry for
+  // this signature (hash bucket + exact mask compare, so a hash
+  // collision can never return another geometry's outcome).
+  prepareWindow(x, feetY) {
+    if (this._winX === x && this._winFeet === feetY) return;
+    this._winX = x;
+    this._winFeet = feetY;
+    this._extended = false;
+    this._cacheEntry = null;
+    const feetRow = Math.floor(feetY / TILE);
     const cx = Math.floor(x / TILE);
-    for (let tx = cx - 11; tx <= cx + 12; tx++) {
-      if (tx < 0 || tx >= this.W) return false;
-      if (!this.solid[feetRow * this.W + tx]) return false;
-      for (let r = feetRow - 3; r < feetRow; r++) {
-        if (this.solid[r * this.W + tx]) return false;
+    this._subBase = ((x - cx * TILE) * 64
+      + Math.round((feetY - feetRow * TILE) * 2)) * 131072;
+    // Top 11 rows only (flat/prune checks); the 16 rows below
+    // are built lazily by ensureExtended() when a jump actually
+    // needs the cache — flat and fully-pruned states never pay.
+    this._sigHash = this._buildMasks(cx, feetRow, 0, 11, 2166136261);
+  }
+
+  _buildMasks(cx, feetRow, from, to, hash) {
+    const bitpos = cx + 21; // (cx-11) + 32 pad bits
+    const chunk = bitpos >> 5;
+    const shift = bitpos & 31;
+    const { rowChunks, chunksPerRow, H } = this;
+    const masks = this._masks;
+    for (let i = from; i < to; i++) {
+      const ty = feetRow - 8 + i;
+      let mask = 0;
+      if (ty >= 0 && ty < H) {
+        const cbase = ty * chunksPerRow + chunk;
+        mask = (rowChunks[cbase] >>> shift)
+          | (shift ? rowChunks[cbase + 1] << (32 - shift) : 0);
+        mask &= 0xffffff;
+      }
+      masks[i] = mask;
+      hash = Math.imul(hash ^ mask, 16777619);
+    }
+    return hash;
+  }
+
+  ensureExtended(x, feetY) {
+    if (this._extended) return;
+    this._extended = true;
+    const feetRow = Math.floor(feetY / TILE);
+    const cx = Math.floor(x / TILE);
+    this._sigHash = this._buildMasks(cx, feetRow, 11, 27, this._sigHash);
+    const bucket = this.jumpCache.get(this._sigHash);
+    if (bucket) {
+      const masks = this._masks;
+      for (const entry of bucket) {
+        let same = true;
+        for (let i = 0; i < 27; i++) {
+          if (entry.masks[i] !== masks[i]) { same = false; break; }
+        }
+        if (same) { this._cacheEntry = entry; break; }
       }
     }
-    return true;
   }
 
   // Memoized jump: the outcome depends only on the solid tiles in
-  // a window around the takeoff (cols cx-11..cx+12, rows
-  // feetRow-8..feetRow+2 — a full jump travels <=10 tiles across
-  // and <=5 up) plus the
-  // sub-tile takeoff offset. Identical signature => identical
+  // the window above (a full jump travels <=10 tiles across and
+  // <=5 up; the 18 rows below cover falls to the next tier) plus
+  // the sub-tile takeoff offset. Identical signature => identical
   // trajectory, so cache [dx, dFeet]. A trajectory that leaves the
   // window (long fall off a cliff, ceiling-bonk drift) is never
   // cached. Near the finish box the hitFinish side effect matters,
@@ -472,27 +569,7 @@ class MapSim {
           && Math.abs(feetY - b.y1) < 512)) {
       return this.jumpSim(x, feetY, vx, rise, false);
     }
-    const sigFor = `${x},${feetY}`;
-    if (this._sigFor !== sigFor) {
-      const cx = Math.floor(x / TILE);
-      const parts = [];
-      for (let ty = feetRow - 8; ty <= feetRow + 2; ty++) {
-        let mask = 0;
-        if (ty >= 0 && ty < this.H) {
-          const base = ty * this.W;
-          for (let i = 0; i < 24; i++) {
-            const tx = cx - 11 + i;
-            if (tx >= 0 && tx < this.W && this.solid[base + tx]) {
-              mask |= 1 << i;
-            }
-          }
-        }
-        parts.push(mask);
-      }
-      this._sigFor = sigFor;
-      this._sig = parts.join(',');
-      this._sigMasks = parts;
-    }
+    this.prepareWindow(x, feetY);
     // Flat-corridor prune: floor continuous and standing-height
     // rows clear across the jump's range => it lands on the same
     // floor at a walk-reachable spot, so simulating it cannot add
@@ -500,37 +577,36 @@ class MapSim {
     // that floor, or get landed on at rise >= 128px, which the BFS
     // filters out anyway (MAX_STAIR_RISE). (Near the finish we
     // already bypassed above, so no finish trajectory is lost.)
-    // Masks rows are feetRow-8..feetRow+2; bit i is column
-    // cx-11+i. Floor row is index 8, standing rows are 5..7.
     if (feetY % TILE === 0) {
-      const range = vx > 0 ? [11, 22] : vx < 0 ? [0, 12] : [11, 12];
-      const rangeMask = ((1 << (range[1] - range[0] + 1)) - 1) << range[0];
-      const masks = this._sigMasks;
-      if ((masks[8] & rangeMask) === rangeMask) {
-        let clear = true;
-        for (let r = 5; r < 8; r++) {
-          if (masks[r] & rangeMask) { clear = false; break; }
-        }
-        if (clear) return null;
+      const rangeMask = vx > 0 ? 0x7ff800 : vx < 0 ? 0x1fff : 0x1800;
+      const masks = this._masks;
+      if ((masks[8] & rangeMask) === rangeMask
+          && !(masks[5] & rangeMask) && !(masks[6] & rangeMask)
+          && !(masks[7] & rangeMask)) {
+        return null;
       }
     }
-    let bySig = this.jumpCache.get(this._sig);
-    const subKey = ((x - Math.floor(x / TILE) * TILE) * 64
-      + Math.round((feetY - feetRow * TILE) * 2)) * 131072
-      + (vx + 250) * 256 + Math.round(rise);
-    if (bySig) {
-      const cached = bySig.get(subKey);
+    this.ensureExtended(x, feetY);
+    const subKey = this._subBase + (vx + 250) * 256 + Math.round(rise);
+    const entry = this._cacheEntry;
+    if (entry) {
+      const cached = entry.bySub.get(subKey);
       if (cached !== undefined) {
         return cached ? [x + cached[0], feetY + cached[1]] : null;
       }
     }
     const r = this.jumpSim(x, feetY, vx, rise, true);
-    if (!this._jumpExited && this.jumpCache.size < 60000) {
-      if (!bySig) {
-        bySig = new Map();
-        this.jumpCache.set(this._sig, bySig);
+    if (!this._jumpExited && this._cacheCount < 60000) {
+      let e = entry;
+      if (!e) {
+        e = { masks: Array.from(this._masks), bySub: new Map() };
+        const bucket = this.jumpCache.get(this._sigHash);
+        if (bucket) bucket.push(e);
+        else this.jumpCache.set(this._sigHash, [e]);
+        this._cacheEntry = e;
+        this._cacheCount++;
       }
-      bySig.set(subKey, r ? [r[0] - x, r[1] - feetY] : null);
+      e.bySub.set(subKey, r ? [r[0] - x, r[1] - feetY] : null);
     }
     return r;
   }
@@ -542,43 +618,54 @@ class MapSim {
     const cx = Math.floor(x / TILE);
     const minX = (cx - 11) * TILE;
     const maxX = (cx + 13) * TILE;
-    const maxBottom = (Math.floor(feetY / TILE) + 3) * TILE;
+    const maxBottom = (Math.floor(feetY / TILE) + 19) * TILE;
     this._jumpExited = false;
     // dt 1/40: max step ~11.4px vertical / 6.3px horizontal, far
-    // below tile size, so landing tiles are unchanged (fuzz-verified
-    // against dt 1/100) — BFS speed matters on the live server's
-    // slower CPU (196-wide maps timed out at 1/240 despite ~450ms
-    // local; tall stair towers are jump-sim bound).
+    // below tile size, so landing tiles are unchanged — BFS speed
+    // matters on the live server's slower CPU (tall stair towers
+    // are jump-sim bound and timed out live at ~100ms local;
+    // dt 1/20 was tried and broke World 3 reachability).
     const dt = 1 / 40;
+    const dxStep = vx * dt;
     const { solid, W, H, finishBox: b } = this;
+    // Tile range via shifted ints: (v+8192)>>5 == floor(v/32)+256
+    // for the coordinate range a jump can reach (|v| << 8192).
     const hits = (hx, hy) => {
-      const x0 = Math.floor(hx / TILE);
-      const x1 = Math.floor((hx + BODY_W - 0.01) / TILE);
-      const y0 = Math.floor(hy / TILE);
-      const y1 = Math.floor((hy + BODY_H - 0.01) / TILE);
+      let x0 = ((hx + 8192) >> 5) - 256;
+      let x1 = ((hx + 8232.24) >> 5) - 256; // +BODY_W-0.01
+      let y0 = ((hy + 8192) >> 5) - 256;
+      let y1 = ((hy + 8279.49) >> 5) - 256; // +BODY_H-0.01
+      if (x1 < 0 || x0 >= W || y1 < 0 || y0 >= H) return false;
+      if (x0 < 0) x0 = 0;
+      if (x1 >= W) x1 = W - 1;
+      if (y0 < 0) y0 = 0;
+      if (y1 >= H) y1 = H - 1;
       for (let ty = y0; ty <= y1; ty++) {
-        if (ty < 0 || ty >= H) continue;
         const base = ty * W;
         for (let tx = x0; tx <= x1; tx++) {
-          if (tx >= 0 && tx < W && solid[base + tx]) return true;
+          if (solid[base + tx]) return true;
         }
       }
       return false;
     };
-    for (let i = 0; i < 100 * 3; i++) {
-      const nx = px + vx * dt;
-      if (trackExit && (nx < minX || nx + BODY_W > maxX)) {
-        this._jumpExited = true;
+    for (let i = 0; i < 300; i++) {
+      if (vx !== 0) {
+        const nx = px + dxStep;
+        if (trackExit && !this._jumpExited
+            && (nx < minX || nx + BODY_W > maxX)) {
+          this._jumpExited = true;
+        }
+        if (hits(nx, py)) vx = 0; else px = nx;
       }
-      if (hits(nx, py)) vx = 0; else px = nx;
-      vy += GRAVITY * dt;
+      vy += 18; // GRAVITY * dt
       const ny = py + vy * dt;
       if (hits(px, ny)) {
         if (vy > 0) {
           const ty = Math.floor((ny + BODY_H - 0.01) / TILE);
           const feet = ty * TILE;
-          if (trackExit && (px < minX || px + BODY_W > maxX
-              || feet >= maxBottom)) this._jumpExited = true;
+          if (trackExit && !this._jumpExited
+              && (px < minX || px + BODY_W > maxX
+                || feet >= maxBottom)) this._jumpExited = true;
           return this.grounded(px, feet) ? [px, feet] : null;
         }
         vy = 0;
@@ -587,8 +674,9 @@ class MapSim {
       }
       if (b && px < b.x1 && px + BODY_W > b.x0
           && py < b.y1 && py + BODY_H > b.y0) this.hitFinish = true;
-      if (trackExit && (px < minX || px + BODY_W > maxX
-          || py + BODY_H > maxBottom)) this._jumpExited = true;
+      if (trackExit && !this._jumpExited
+          && (px < minX || px + BODY_W > maxX
+            || py + BODY_H > maxBottom)) this._jumpExited = true;
       if (py > H * TILE) return null;
     }
     return null;
@@ -621,11 +709,14 @@ export function checkFinishReachable(
     if (!portalByIndex.has(idx)) portalByIndex.set(idx, o);
   }
   // Bucket by tile column: portals, upward boosters, platforms.
-  const buckets = new Map(); // column -> [{kind, ...}]
+  // Plain array indexed col+4 (cols -4..width+3) — a Map get per
+  // column per state was measurable on tall maps.
+  const buckets = new Array(width + 8).fill(null);
   const bucketAdd = (x, entry) => {
-    const col = Math.floor(x / TILE);
-    if (!buckets.has(col)) buckets.set(col, []);
-    buckets.get(col).push(entry);
+    const col = Math.floor(x / TILE) + 4;
+    if (col < 0 || col >= buckets.length) return;
+    if (!buckets[col]) buckets[col] = [];
+    buckets[col].push(entry);
   };
   for (const o of objects) {
     if (o.name === 'spawnPortal') {
@@ -647,45 +738,69 @@ export function checkFinishReachable(
   const sx = spawn.x + TILE / 2 - BODY_W / 2;
   const startFeet = sim.fall(sx, spawn.y + TILE);
   if (startFeet === null) return { reachable: false, timedOut: false };
-  const start = [Math.round(sx / 8) * 8, startFeet];
-  const key = (x, feet) => `${x},${feet}`;
-  const seen = new Set([key(start[0], start[1])]);
-  const queue = [start];
+  const startX = Math.round(sx / 8) * 8;
+  // Numeric seen key for the common case (x on the 8px grid, feet
+  // a whole pixel); platform rests can give fractional feet, which
+  // fall back to a string key in the same set.
+  const key = (x, feet) => (Number.isInteger(feet) && x % 8 === 0
+    && feet > -8192 && x > -8192 && x < 8192
+    ? (feet + 8192) * 2048 + (x >> 3) + 1024
+    : `${x},${feet}`);
+  const seen = new Set([key(startX, startFeet)]);
+  const queue = [startX, startFeet]; // flat [x, feet, x, feet, ...]
   const MAX_STATES = 250000; // 200x200 bound; real maps use far fewer
 
   const atFinish = (x, feet) => sim.overlapsFinish(x, feet - BODY_H);
+  // Enqueue a move in generation order (walk, jump, traversal —
+  // same BFS order as collecting tuples first, without the
+  // per-state tuple allocations). Walk/fall/portal/booster
+  // landings are already grounded-verified where produced; jump
+  // landings are re-checked because the landing x is rounded to
+  // the 8px grid, platform rides because the far rest may not
+  // support the carried offset.
+  let foundFinish = false;
+  const addMove = (nx, nfeet, rise, checkGround) => {
+    if (rise > MAX_STAIR_RISE) return; // required route: no big hops
+    const k = key(nx, nfeet);
+    if (seen.has(k)) return;
+    if (checkGround && !sim.grounded(nx, nfeet)) return;
+    if (atFinish(nx, nfeet)) { foundFinish = true; return; }
+    seen.add(k);
+    queue.push(nx, nfeet);
+  };
+  const JUMP_VARIANTS = [];
+  for (const vx of [-RUN_SPEED, -120, 0, 120, RUN_SPEED]) {
+    for (const rise of [JUMP_RISE, 80]) JUMP_VARIANTS.push([vx, rise]);
+  }
 
-  for (let qi = 0; qi < queue.length; qi++) {
-    if ((qi & 255) === 0 && Date.now() > deadline) {
+  for (let qi = 0; qi < queue.length; qi += 2) {
+    if ((qi & 511) === 0 && Date.now() > deadline) {
       return { reachable: false, timedOut: true };
     }
-    const [x, feet] = queue[qi];
+    const x = queue[qi];
+    const feet = queue[qi + 1];
     if (atFinish(x, feet) || sim.hitFinish) {
       return { reachable: true, timedOut: false };
     }
     if (seen.size > MAX_STATES) return { reachable: false, timedOut: true };
-    // Move tuple: [x, feet, rise, needsGroundCheck]. Walk/fall/
-    // portal/booster landings are already grounded-verified where
-    // produced; jump landings are re-checked because the landing x
-    // is rounded to the 8px grid, platform rides because the far
-    // rest may not support the carried offset.
-    const moves = [];
     for (const dx of [-8, 8]) {
       const nx = x + dx;
-      if (sim.grounded(nx, feet)) moves.push([nx, feet, 0, false]);
-      else if (!sim.boxHits(nx, feet - BODY_H)) {
-        const land = sim.fall(nx, feet);
-        if (land !== null) moves.push([Math.round(nx / 8) * 8, land, 0, false]);
+      if (sim.boxHits(nx, feet - BODY_H)) continue;
+      if (sim.floorSolid(nx, feet)) addMove(nx, feet, 0, false);
+      else {
+        const land = sim.fall(nx, feet, true);
+        if (land !== null) addMove(nx, land, 0, false);
       }
     }
-    if (sim.hitFinish) return { reachable: true, timedOut: false };
+    if (foundFinish || sim.hitFinish) {
+      return { reachable: true, timedOut: false };
+    }
     if (!sim.isFlatCorridor(x, feet)) {
-      for (const vx of [-RUN_SPEED, -120, 0, 120, RUN_SPEED]) {
-        for (const rise of [JUMP_RISE, 80]) {
-          const r = sim.jump(x, feet, vx, rise);
-          if (sim.hitFinish) return { reachable: true, timedOut: false };
-          if (r) moves.push([Math.round(r[0] / 8) * 8, r[1], feet - r[1], true]);
-        }
+      for (const [vx, rise] of JUMP_VARIANTS) {
+        const r = sim.jump(x, feet, vx, rise);
+        if (sim.hitFinish) return { reachable: true, timedOut: false };
+        if (r) addMove(Math.round(r[0] / 8) * 8, r[1], feet - r[1], true);
+        if (foundFinish) return { reachable: true, timedOut: false };
       }
     }
     // Puzzle traversal from nearby objects only: linked portals
@@ -693,7 +808,7 @@ export function checkFinishReachable(
     // as in game); standing on a platform rest rides to the other.
     const col = Math.floor((x + BODY_W / 2) / TILE);
     for (let c = col - 3; c <= col + 3; c++) {
-      const list = buckets.get(c);
+      const list = buckets[c + 4];
       if (!list) continue;
       for (const entry of list) {
       const o = entry.o;
@@ -702,7 +817,7 @@ export function checkFinishReachable(
             || Math.abs(feet - o.y) > 3 * TILE) continue;
         const lx = Math.round((entry.other.x - BODY_W / 2) / 8) * 8;
         const land = sim.fall(lx, entry.other.y + TILE);
-        if (land !== null) moves.push([lx, land, 0, false]);
+        if (land !== null) addMove(lx, land, 0, false);
       } else if (entry.kind === 'booster') {
         if (Math.abs(x + BODY_W / 2 - o.x) > 2 * TILE
             || Math.abs(feet - o.y) > 3 * TILE) continue;
@@ -710,7 +825,7 @@ export function checkFinishReachable(
         for (let dtx = -6; dtx <= 6; dtx++) {
           const lx = Math.round((o.x + dtx * TILE - BODY_W / 2) / 8) * 8;
           const land = sim.fall(lx, o.y - risePx);
-          if (land !== null && land < feet) moves.push([lx, land, 0, false]);
+          if (land !== null && land < feet) addMove(lx, land, 0, false);
         }
       } else if (entry.kind === 'platform') {
         const { from, to } = entry;
@@ -721,19 +836,11 @@ export function checkFinishReachable(
         if (centre < from.cx - from.halfW - TILE / 2
             || centre > from.cx + from.halfW + TILE / 2) continue;
         const lx = Math.round((x + (to.cx - from.cx)) / 8) * 8;
-        moves.push([lx, to.top, 0, true]);
+        addMove(lx, to.top, 0, true);
       }
       }
     }
-    for (const [nx, nfeet, rise, checkGround] of moves) {
-      if (rise > MAX_STAIR_RISE) continue; // required route: no big hops
-      const k = key(nx, nfeet);
-      if (seen.has(k)) continue;
-      if (checkGround && !sim.grounded(nx, nfeet)) continue;
-      if (atFinish(nx, nfeet)) return { reachable: true, timedOut: false };
-      seen.add(k);
-      queue.push([nx, nfeet]);
-    }
+    if (foundFinish) return { reachable: true, timedOut: false };
   }
   return { reachable: sim.hitFinish, timedOut: false };
 }
