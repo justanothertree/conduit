@@ -130,6 +130,20 @@ async function botInPage(route) {
         jumpedAt = true; lastJump = now;
         await jump(opts.jumpPower || 420); continue;
       }
+      // Jump spike strips the route crosses: a human sees them,
+      // the bot reads the same trap zones the game placed.
+      const spikesAhead = grounded && (scene.puzzleBus?.pieces || [])
+        .some((q) => q.zone && q.damage !== undefined
+          && Math.abs(feet() - (q.zone.y + 12)) < 40
+          && (dx > 0
+            ? q.zone.x - q.zone.width / 2 - p.x > 0
+              && q.zone.x - q.zone.width / 2 - p.x < 60
+            : p.x - (q.zone.x + q.zone.width / 2) > 0
+              && p.x - (q.zone.x + q.zone.width / 2) < 60));
+      if (spikesAhead && now - lastJump > 800) {
+        lastJump = now;
+        await jump(); continue;
+      }
       const blocked = grounded && Math.abs(dx) > 40
         && now - stillSince > 500;
       const needUp = ty && !opts.noNeedUp && grounded
@@ -189,6 +203,32 @@ async function botInPage(route) {
     }
     throw new Error(`waitPlat ${nearTx} ${mode} timeout at ${pos()}`);
   }
+  let arenaInfo = null;
+  async function arena(bossName) {
+    // Route-to-arena verification for boss maps: the bot drives the
+    // real route in, then confirms the boss woke, showed its intro
+    // and sealed the arena. It does not fake a boss kill, so no
+    // clear banner is expected on these maps.
+    const deadline = Date.now() + 90000;
+    while (Date.now() < deadline) {
+      if (!p.alive) throw new Error(`died at ${pos()}`);
+      const enemies = [...(scene.spawnManager?.netEnemies?.values() || [])];
+      const boss = enemies.find((e) => e.name === bossName);
+      if (boss?.introShown && boss._arenaLockZones?.length) {
+        arenaInfo = {
+          boss: bossName, health: boss.health,
+          locks: boss._arenaLockZones.length,
+        };
+        keys(false, false, false);
+        return;
+      }
+      keys(false, true, false);
+      await sleep(140);
+      keys(true, false, false);
+      await sleep(40);
+    }
+    throw new Error(`arena ${bossName} intro/lock timeout at ${pos()}`);
+  }
   const t0 = Date.now();
   for (const step of route) {
     const [kind, a, b, c] = step;
@@ -196,14 +236,16 @@ async function botInPage(route) {
     else if (kind === 'portal') await portal(a, b);
     else if (kind === 'waitPlat') await waitPlat(a, b, c);
     else if (kind === 'wait') await sleep(a);
+    else if (kind === 'arena') await arena(a);
     else throw new Error(`unknown step ${kind}`);
-    if (banner()) break;
+    if (banner() || arenaInfo) break;
   }
   keys(false, false, false);
   const deadline = Date.now() + 6000;
   while (!banner() && Date.now() < deadline) await sleep(100);
   return {
     banner: banner(),
+    arena: arenaInfo,
     raceTime: scene.raceTime ?? null,
     health: p.health,
     alive: p.alive,
@@ -252,14 +294,18 @@ try {
       await page.waitForTimeout(800);
       const r = await page.evaluate(botInPage, entry.route);
       const m = /Clear recorded: ([\d.]+)s/.exec(r.banner || '');
-      if (!m) throw new Error(`no clean clear: ${r.banner}`);
-      const clearTime = Number(m[1]);
+      if (!m && !r.arena) throw new Error(`no clean clear: ${r.banner}`);
+      const clearTime = m ? Number(m[1]) : null;
       results.push({
         slug: entry.slug, title: entry.title, clearTime,
-        health: r.health, endPos: r.endPos, errors,
+        arena: r.arena, health: r.health, endPos: r.endPos, errors,
       });
-      console.log(`ok ${entry.slug}: clean clear ${clearTime}s `
-        + `(health ${r.health}, ${Math.round((Date.now() - started) / 1000)}s wall)`);
+      console.log(m
+        ? `ok ${entry.slug}: clean clear ${clearTime}s `
+          + `(health ${r.health}, ${Math.round((Date.now() - started) / 1000)}s wall)`
+        : `ok ${entry.slug}: route to arena verified `
+          + `(${r.arena.boss} intro, ${r.arena.locks} locks, health ${r.health}, `
+          + `${Math.round((Date.now() - started) / 1000)}s wall)`);
       if (shotsDir) {
         await mkdir(shotsDir, { recursive: true });
         await page.screenshot({ path: join(shotsDir, `${entry.slug}-finish.png`) });
@@ -293,5 +339,5 @@ await writeFile(join(mapsDir, 'playtest-results.json'),
   JSON.stringify(merged, null, 1));
 console.log(failures
   ? `playtest: ${failures} failure(s)`
-  : `playtest: all ${results.length} maps clean-cleared`);
+  : `playtest: all ${results.length} maps verified`);
 process.exit(failures ? 1 : 0);

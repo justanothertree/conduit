@@ -21,7 +21,7 @@ import { changeCollision } from '../myFunctions.js';
 const SPAWN_ALLOWLIST = new Set([
   'spawnAegis', 'spawnBat', 'spawnBomber', 'spawnBooster', 'spawnBoss',
   'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5', 'spawnBoss6',
-  'spawnBoss7', 'spawnCard', 'spawnCharger',
+  'spawnBoss7', 'spawnBoss8', 'spawnCard', 'spawnCharger',
   'spawnCheckpoint', 'spawnCoin', 'spawnDashBuff', 'spawnDuck',
   'spawnFinishLine', 'spawnHarrier', 'spawnLaser', 'spawnMiniboss',
   'spawnNeedler', 'spawnPlayer', 'spawnPortal', 'spawnShard',

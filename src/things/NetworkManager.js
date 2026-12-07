@@ -9,7 +9,7 @@ import Bullet from './bullet.js';
 // else in a state packet is dropped, never spawned.
 const ENEMY_TYPES = new Set([
   'duck', 'bat', 'sunman', 'turret', 'charger', 'bomber',
-  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7',
+  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8',
   'swarmer', 'spitter',
   // Review fix for 77a17a23: World 2's splitter + harrier were missing
   // here, so non-hosts dropped their state packets and World 2
@@ -626,7 +626,7 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     const entries = [];
     const isBoss = (e) => e.netType === 'boss' || e.netType === 'boss2'
       || e.netType === 'boss3' || e.netType === 'boss4' || e.netType === 'boss5'
-      || e.netType === 'boss6' || e.netType === 'boss7' || e.netType === 'miniboss';
+      || e.netType === 'boss6' || e.netType === 'boss7' || e.netType === 'boss8' || e.netType === 'miniboss';
     // Three passes, in priority order: deaths first (a death must
     // never be dropped by the cap), then bosses (their HP drives
     // phases and the boss bar), then everything else.
@@ -760,7 +760,7 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
         }
       } else if (enemy.netType === 'boss' || enemy.netType === 'boss2'
         || enemy.netType === 'boss3' || enemy.netType === 'boss4' || enemy.netType === 'boss5'
-        || enemy.netType === 'boss6' || enemy.netType === 'boss7' || enemy.netType === 'miniboss') {
+        || enemy.netType === 'boss6' || enemy.netType === 'boss7' || enemy.netType === 'boss8' || enemy.netType === 'miniboss') {
         rearmBosses = true;
       }
     }
@@ -1193,6 +1193,9 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       } else if (enemy.netType === 'boss7') {
         flag = !!GameManager.flags.boss7RewardPaid;
         spawnFn = () => sm.spawnBoss7(enemy.homeX, enemy.homeY);
+      } else if (enemy.netType === 'boss8') {
+        flag = !!GameManager.flags.boss8RewardPaid;
+        spawnFn = () => sm.spawnBoss8(enemy.homeX, enemy.homeY);
       } else if (enemy.netType === 'miniboss') {
         flag = !!GameManager.flags.minibossRewardPaid;
         spawnFn = () => sm.spawnMiniboss(enemy.homeX, enemy.homeY);

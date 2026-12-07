@@ -29,7 +29,7 @@ export const FINISH_BOX = { w: 32, h: 192, bottom: 64 };
 export const SPAWN_ALLOWLIST = new Set([
   'spawnAegis', 'spawnBat', 'spawnBomber', 'spawnBooster', 'spawnBoss',
   'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5', 'spawnBoss6',
-  'spawnBoss7', 'spawnCard', 'spawnCharger',
+  'spawnBoss7', 'spawnBoss8', 'spawnCard', 'spawnCharger',
   'spawnCheckpoint', 'spawnCoin', 'spawnDashBuff', 'spawnDuck',
   'spawnFinishLine', 'spawnHarrier', 'spawnLaser', 'spawnMiniboss',
   'spawnNeedler', 'spawnPlayer', 'spawnPortal', 'spawnShard',
@@ -372,8 +372,12 @@ class MapSim {
     let vy = -Math.sqrt(2 * GRAVITY * rise);
     let px = x;
     let py = feetY - BODY_H;
-    const dt = 1 / 240;
-    for (let i = 0; i < 240 * 3; i++) {
+    // dt 1/100: max step ~4.6px vertical / 2.5px horizontal, far
+    // below tile size, so landing tiles are unchanged — but the BFS
+    // runs twice as fast, which matters on the live server's slower
+    // CPU (196-wide maps timed out at 1/240 despite ~450ms local).
+    const dt = 1 / 100;
+    for (let i = 0; i < 100 * 3; i++) {
       const nx = px + vx * dt;
       if (this.boxHits(nx, py)) vx = 0; else px = nx;
       vy += GRAVITY * dt;
@@ -483,7 +487,7 @@ export function checkFinishReachable(
         if (land !== null) moves.push([Math.round(nx / 8) * 8, land, 0]);
       }
     }
-    for (const vx of [-RUN_SPEED, -200, -140, -80, 0, 80, 140, 200, RUN_SPEED]) {
+    for (const vx of [-RUN_SPEED, -160, -80, 0, 80, 160, RUN_SPEED]) {
       for (const rise of [JUMP_RISE, 80]) {
         const r = sim.jump(x, feet, vx, rise);
         if (r) moves.push([Math.round(r[0] / 8) * 8, r[1], feet - r[1]]);

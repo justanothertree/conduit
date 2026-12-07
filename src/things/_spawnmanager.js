@@ -7,6 +7,7 @@ import Boss4 from "./enemyBoss4.js"
 import Boss5 from "./enemyBoss5.js"
 import Boss6 from "./enemyBoss6.js"
 import Boss7 from "./enemyBoss7.js"
+import Boss8 from "./enemyBoss8.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
 import Charger from "./enemyCharger.js"
@@ -57,6 +58,8 @@ const GROUP_DEFS = [
     ['boss5Group', Boss5, { allowGravity: false }, 'enemyHit', true, false],
     ['boss6Group', Boss6, { allowGravity: false }, 'enemyHit', true, false],
     ['boss7Group', Boss7, {}, 'enemyHit', true, true],
+    // The Rememberer floats like the Architect (no gravity/walls).
+    ['boss8Group', Boss8, { allowGravity: false }, 'enemyHit', true, false],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
     ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
@@ -99,6 +102,7 @@ const REMOTE_SPAWNS = [
     ['boss5', 'spawnBoss5', false],
     ['boss6', 'spawnBoss6', false],
     ['boss7', 'spawnBoss7', false],
+    ['boss8', 'spawnBoss8', false],
     ['miniboss', 'spawnMiniboss', false],
 ];
 
@@ -343,6 +347,12 @@ export default class SpawnManager {
     // only after a full string). Editor / community-map boss.
     spawnBoss7(x, y, obj, isRemote = false, id = null) {
         return this._spawnBoss(this.boss7Group, 'boss7', x, y, obj, Boss7.MAX_HEALTH, 'boss7RewardPaid', isRemote, id);
+    }
+
+    // The Rememberer (Boss8 — echo orbs burst where the player stood
+    // seconds ago; descends shield-down to punish). Editor/community.
+    spawnBoss8(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss8Group, 'boss8', x, y, obj, Boss8.MAX_HEALTH, 'boss8RewardPaid', isRemote, id);
     }
 
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —

@@ -258,7 +258,7 @@ ok('jump arc through the pole counts as finishing', () => {
 
 ok('new bosses 5-7: allowlisted both sides, test arenas publish-valid', () => {
   const client = readFileSync(join(here, '..', 'src', 'scenes', '_basegame.js'), 'utf8');
-  for (const name of ['spawnBoss5', 'spawnBoss6', 'spawnBoss7']) {
+  for (const name of ['spawnBoss5', 'spawnBoss6', 'spawnBoss7', 'spawnBoss8']) {
     assert.ok(SPAWN_ALLOWLIST.has(name), `${name} missing from server allowlist`);
     assert.ok(client.includes(`'${name}'`), `${name} missing from client allowlist`);
   }
