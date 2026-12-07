@@ -34,6 +34,7 @@
 import GameManager from "./GameManager.js";
 import "../domStuff/shardShop.css";
 import { WORLD3_PICKS, buyWorld3Pick, getWorld3PickLevel } from "./world3Picks.js";
+import { activateModal, closeModalById } from "../domStuff/domPanels.js";
 
 const MAX_LEVEL = 3;
 
@@ -334,8 +335,6 @@ export function openShardShop(player) {
     document.body.appendChild(root);
     root.querySelector('.ss-close').onclick = closeShardShop;
     root.querySelector('.ss-backdrop').onclick = closeShardShop;
-    // Esc closes the shop, like the inventory panel.
-    document.addEventListener('keydown', escCloseShop);
     // The panel is DOM, so it outlives the scene unless closed here:
     // a death/portal transition with the shop open would strand it
     // over the next scene, its buy closures capturing the destroyed
@@ -343,20 +342,14 @@ export function openShardShop(player) {
     // backstop for transitions the player doesn't key.)
     player?.scene?.events?.once('shutdown', closeShardShop);
     render(player);
-}
-
-function escCloseShop(e) {
-    if (e.code === 'Escape') {
-        // Stop the key here so it doesn't bubble up to Phaser's
-        // keydown-ESC listener in EscMenu and toggle Settings too.
-        e.stopPropagation();
-        closeShardShop();
-    }
+    // Modal lifecycle (domPanels.js): aria-modal, dialog focus, Tab
+    // trap, Escape closes (capture, so it never reaches Phaser's
+    // keydown-ESC in EscMenu), focus returns to the opener.
+    activateModal(root, root.querySelector('.ss-panel'));
 }
 
 export function closeShardShop() {
-    document.getElementById('shard-shop')?.remove();
-    document.removeEventListener('keydown', escCloseShop);
+    closeModalById('shard-shop');
 }
 
 // The keeper: a bobbing cyan shard crystal near the devil shop in Home.

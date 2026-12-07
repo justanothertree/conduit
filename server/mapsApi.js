@@ -209,7 +209,9 @@ function dedupeKey(req, map) {
 }
 
 export function registerMapsApi(app) {
-  const jsonBody = express.json({ limit: '512kb' });
+  // 1536kb: a max-area tall map (200x400, 4 tile layers) is ~640kb
+  // of mostly-zero tile data compacted, more when densely painted.
+  const jsonBody = express.json({ limit: '1536kb' });
   const jsonBodySmall = express.json({ limit: '16kb' });
 
   // General API cap; publish/times have tighter caps below.
@@ -419,7 +421,7 @@ export function registerMapsApi(app) {
     if (err && (err.type === 'entity.too.large' || err instanceof SyntaxError)) {
       return res.status(400).json({
         error: err.type === 'entity.too.large'
-          ? 'request body too large (max 512 KB)' : 'malformed JSON',
+          ? 'request body too large (max 1536 KB)' : 'malformed JSON',
       });
     }
     return next(err);

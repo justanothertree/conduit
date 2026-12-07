@@ -82,6 +82,12 @@ async function botInPage(route) {
   const banner = () => document.getElementById('editor-clear-banner')
     ?.textContent || null;
   const pos = () => `${Math.round(p.x / 32)},${Math.round(feet() / 32)}`;
+  // Highest point reached (smallest feet row): partial-climb
+  // evidence for tall maps the bot cannot fully clear.
+  let minFeetRow = Math.round(feet() / 32);
+  const track = () => {
+    minFeetRow = Math.min(minFeetRow, Math.round(feet() / 32));
+  };
   function keys(l, r, j) {
     p.controls.left.isDown = l;
     p.controls.right.isDown = r;
@@ -109,6 +115,7 @@ async function botInPage(route) {
     let lastX = p.x;
     const startDir = Math.sign(targetX - p.x) || 1;
     while (Date.now() < deadline) {
+      track();
       if (banner()) { keys(false, false, false); return; }
       if (!p.alive) throw new Error(`died at ${pos()}`);
       const dx = targetX - p.x;
@@ -150,7 +157,7 @@ async function botInPage(route) {
         && feet() > ty * 32 + 24 && Math.abs(dx) < 280;
       if ((blocked || needUp) && now - lastJump > 800) {
         lastJump = now;
-        await jump(); continue;
+        await jump(opts.jumpPower || 420); continue;
       }
       if (Math.abs(p.x - lastX) > 4) { lastX = p.x; stillSince = now; }
       // Knockback can throw the bot back before a jumpAt line:
@@ -230,6 +237,8 @@ async function botInPage(route) {
     throw new Error(`arena ${bossName} intro/lock timeout at ${pos()}`);
   }
   const t0 = Date.now();
+  let routeError = null;
+  try {
   for (const step of route) {
     const [kind, a, b, c] = step;
     if (kind === 'goto') await goto(a, b, c || {});
@@ -240,6 +249,10 @@ async function botInPage(route) {
     else throw new Error(`unknown step ${kind}`);
     if (banner() || arenaInfo) break;
   }
+  } catch (e) {
+    routeError = e.message;
+  }
+  track();
   keys(false, false, false);
   const deadline = Date.now() + 6000;
   while (!banner() && Date.now() < deadline) await sleep(100);
@@ -250,6 +263,8 @@ async function botInPage(route) {
     health: p.health,
     alive: p.alive,
     endPos: pos(),
+    minFeetRow,
+    error: routeError,
     wallMs: Date.now() - t0,
   };
 }
@@ -294,11 +309,26 @@ try {
       await page.waitForTimeout(800);
       const r = await page.evaluate(botInPage, entry.route);
       const m = /Clear recorded: ([\d.]+)s/.exec(r.banner || '');
-      if (!m && !r.arena) throw new Error(`no clean clear: ${r.banner}`);
+      if (!m && !r.arena) {
+        // Partial climb: record how high the bot got, still a
+        // failure for clear/arena purposes.
+        failures++;
+        results.push({
+          slug: entry.slug, title: entry.title, clearTime: null,
+          arena: null, health: r.health, endPos: r.endPos,
+          minFeetRow: r.minFeetRow, error: r.error || `no clean clear: ${r.banner}`,
+          errors,
+        });
+        console.log(`PARTIAL ${entry.slug}: reached feet row `
+          + `${r.minFeetRow}, ended ${r.endPos}, health ${r.health} `
+          + `(${r.error || 'no clear'})`);
+        continue;
+      }
       const clearTime = m ? Number(m[1]) : null;
       results.push({
         slug: entry.slug, title: entry.title, clearTime,
-        arena: r.arena, health: r.health, endPos: r.endPos, errors,
+        arena: r.arena, health: r.health, endPos: r.endPos,
+        minFeetRow: r.minFeetRow, errors,
       });
       console.log(m
         ? `ok ${entry.slug}: clean clear ${clearTime}s `

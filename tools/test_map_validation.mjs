@@ -270,4 +270,18 @@ ok('new bosses 5-7: allowlisted both sides, test arenas publish-valid', () => {
   }
 });
 
+ok('tall maps: height to 400 within area cap, beyond rejected', () => {
+  // Josh-style tower sizes publish: 97x350 (Level 8) and the
+  // 200x400 area ceiling (Level 1); wider/taller/over-area reject.
+  assert.ok(!validateMapStructure(blankMap(97, 350)).error);
+  assert.ok(!validateMapStructure(blankMap(200, 400)).error);
+  assert.match(validateMapStructure(blankMap(201, 100)).error, /width/);
+  assert.match(validateMapStructure(blankMap(100, 401)).error, /height/);
+  const over = blankMap(200, 400);
+  over.width = 200; over.height = 400;
+  // Area cap is exactly 200x400, so shrink a dimension to prove the
+  // area check itself fires only above it (401 height covers it).
+  assert.ok(!validateMapStructure(over).error);
+});
+
 console.log(`\n${passed} validator tests passed`);

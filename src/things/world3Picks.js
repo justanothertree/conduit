@@ -1,5 +1,6 @@
 import GameManager from "./GameManager.js";
 import "../domStuff/world3Picks.css";
+import { activateModal, closeModalById } from "../domStuff/domPanels.js";
 
 // WORLD 3 progression picks — Surge / Guard / Focus.
 //
@@ -167,8 +168,6 @@ export function openWorld3PickPanel({ checkpointIndex, scene, title = '◆ CHECK
     root.querySelector('.wp-sub').textContent = subtitle;
     root.querySelector('.wp-close').onclick = closeWorld3PickPanel;
     root.querySelector('.wp-backdrop').onclick = closeWorld3PickPanel;
-    // Esc closes the panel, like the inventory panel and the shard shop.
-    document.addEventListener('keydown', escClosePickPanel);
     // The panel is DOM, so it outlives the scene unless closed here:
     // dying with it open (the world doesn't pause) then respawning
     // would strand it over the restarted scene / Home, still
@@ -176,6 +175,12 @@ export function openWorld3PickPanel({ checkpointIndex, scene, title = '◆ CHECK
     // re-entry, same as closing without picking.
     scene?.events?.once('shutdown', closeWorld3PickPanel);
     renderPickPanel(root, checkpointIndex);
+    // Modal lifecycle (domPanels.js): aria-modal, dialog focus, Tab
+    // trap, Escape closes (capture, so it never reaches Phaser's
+    // keydown-ESC in EscMenu), focus returns to the opener. onClose
+    // clears the invulnerability flag on every exit path.
+    activateModal(root, root.querySelector('.wp-panel'), null,
+        clearPickPanelInvuln);
 }
 
 function pips(level) {
@@ -204,22 +209,16 @@ function renderPickPanel(root, checkpointIndex) {
     }
 }
 
-function escClosePickPanel(e) {
-    if (e.key === 'Escape') {
-        // Stop the key here so it doesn't bubble up to Phaser's
-        // keydown-ESC listener in EscMenu and toggle Settings too
-        // (same as the shard shop's Esc handler).
-        e.stopPropagation();
-        e.preventDefault();
-        closeWorld3PickPanel();
-    }
-}
-
-export function closeWorld3PickPanel() {
-    document.getElementById('world3-pick')?.remove();
-    document.removeEventListener('keydown', escClosePickPanel);
+function clearPickPanelInvuln() {
     if (pickPanelPlayer) {
         pickPanelPlayer._pickPanelInvuln = false;
         pickPanelPlayer = null;
     }
+}
+
+export function closeWorld3PickPanel() {
+    closeModalById('world3-pick');
+    // Backstop: if the root was already gone (or had no modal
+    // entry), onClose never ran — never leave the flag set.
+    clearPickPanelInvuln();
 }

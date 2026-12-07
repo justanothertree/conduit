@@ -19,6 +19,7 @@
 // editor (#editor, game not booted) imports the publish helper too.
 
 import './communityMaps.css';
+import { activateModal, closeModalById } from './domPanels.js';
 
 export const COMMUNITY_META_KEY = 'conduit-community-map';
 // Beat-it-to-publish: editor playtest stores {fingerprint, time}
@@ -247,103 +248,6 @@ function timesList(times) {
         list.appendChild(row);
     });
     return list;
-}
-
-// ------------------------------------------------------------ modals
-//
-// The browser and finish panels are modal: while one is open, game
-// input pauses (domPanels.js) and EscMenu deliberately leaves Escape
-// to the panel's own listener. That listener used to not exist, so
-// Escape did nothing, focus stayed behind the panel, and Tab walked
-// the page underneath. activateModal is the shared lifecycle: focus
-// the dialog on open, trap Tab inside it, Escape closes, and focus
-// returns to whatever opened it. A stack (not one handler per panel
-// acting blindly) so only the topmost panel answers a key.
-
-const modalStack = [];
-
-function focusableIn(panel) {
-    return [...panel.querySelectorAll(
-        'button:not([disabled]), input:not([disabled]), '
-        + 'select:not([disabled]), textarea:not([disabled]), '
-        + 'a[href], [tabindex]:not([tabindex="-1"])',
-    )].filter((el) => !el.hidden && el.getClientRects().length > 0);
-}
-
-// Returns close(restoreFocus = true), which also hands back the
-// opener element so a panel-to-panel transition (finish -> browser)
-// can keep returning focus to the original opener.
-function activateModal(root, panel, openerOverride) {
-    panel.setAttribute('aria-modal', 'true');
-    panel.tabIndex = -1;
-    const opener = openerOverride
-        || (document.activeElement instanceof HTMLElement
-            ? document.activeElement : null);
-    const entry = { root, closed: false };
-    entry.close = (restoreFocus = true) => {
-        if (entry.closed) return opener;
-        entry.closed = true;
-        document.removeEventListener('keydown', entry.onKeyDown, true);
-        const i = modalStack.indexOf(entry);
-        if (i >= 0) modalStack.splice(i, 1);
-        root.remove();
-        if (restoreFocus && opener?.isConnected && !root.contains(opener)) {
-            opener.focus({ preventScroll: true });
-        }
-        return opener;
-    };
-    entry.onKeyDown = (e) => {
-        if (modalStack[modalStack.length - 1] !== entry) return;
-        if (e.key === 'Escape') {
-            if (e.repeat) return;
-            // Capture + stopImmediatePropagation: the key must not
-            // reach Phaser's keydown-ESC (Settings) or the chat
-            // Escape handler behind the panel. Removing the panel
-            // first would also un-gate EscMenu's isDomPanelOpen
-            // check if the event kept travelling.
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            entry.close();
-            return;
-        }
-        if (e.key !== 'Tab') return;
-        const items = focusableIn(panel);
-        if (!items.length) {
-            e.preventDefault();
-            panel.focus({ preventScroll: true });
-            return;
-        }
-        const first = items[0];
-        const last = items[items.length - 1];
-        const active = document.activeElement;
-        if (e.shiftKey && (active === first || active === panel
-            || !panel.contains(active))) {
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            last.focus({ preventScroll: true });
-        } else if (!e.shiftKey && (active === last || active === panel
-            || !panel.contains(active))) {
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            first.focus({ preventScroll: true });
-        }
-    };
-    modalStack.push(entry);
-    document.addEventListener('keydown', entry.onKeyDown, true);
-    // Focus the dialog itself, not a control: screen readers announce
-    // its label, no button is one Enter away from firing, and on
-    // phones no input grabs focus and pops the keyboard.
-    panel.focus({ preventScroll: true });
-    return entry.close;
-}
-
-function closeModalById(id, restoreFocus = true) {
-    const root = document.getElementById(id);
-    if (!root) return null;
-    const entry = modalStack.find((e) => e.root === root);
-    if (entry) return entry.close(restoreFocus);
-    root.remove();
-    return null;
 }
 
 // ------------------------------------------------------------ browser

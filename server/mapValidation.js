@@ -17,6 +17,12 @@ const MAX_TILE_GID = 900; // tilesheet tilecount
 export const MAX_OBJECTS = 2000;
 export const MAX_PORTALS = 64;
 export const MAX_BOOSTERS = 128;
+// Tall climb maps in Josh's built-in style (Level 1 is 200x400,
+// Level 8 is 97x350): width stays 200, height may reach 400, and
+// the area cap bounds tile-data size / BFS work either way.
+export const MAX_MAP_WIDTH = 200;
+export const MAX_MAP_HEIGHT = 400;
+export const MAX_MAP_AREA = 80000; // 200x400, the largest built-in
 export const VALIDATION_BUDGET_MS = 1500;
 // Finish trigger box, mirroring FINISH_BOX in src/things/finishLine.js:
 // 1 tile wide x 6 tall, centred on the object x, bottom 64px below
@@ -116,8 +122,12 @@ export function validateMapStructure(map) {
   if (!isPlainObject(map)) return { error: 'map must be an object' };
   const { width, height } = map;
   if (!Number.isInteger(width) || !Number.isInteger(height)
-      || width < 10 || width > 200 || height < 10 || height > 200) {
-    return { error: 'map width/height must be whole numbers 10..200' };
+      || width < 10 || width > MAX_MAP_WIDTH
+      || height < 10 || height > MAX_MAP_HEIGHT) {
+    return { error: `map width must be 10..${MAX_MAP_WIDTH} and height 10..${MAX_MAP_HEIGHT} whole tiles` };
+  }
+  if (width * height > MAX_MAP_AREA) {
+    return { error: `map area too large (max ${MAX_MAP_AREA} tiles)` };
   }
   if ((map.tilewidth !== undefined && map.tilewidth !== TILE)
       || (map.tileheight !== undefined && map.tileheight !== TILE)) {
@@ -418,14 +428,42 @@ class MapSim {
     return null;
   }
 
+  // Whole-state version of jump()'s flat-corridor prune: floor
+  // continuous and standing rows clear for 11 tiles both ways =>
+  // every jump lands back on walk-reachable floor (overhead landings
+  // are rise >= 128px, filtered by the BFS), so the BFS can skip
+  // all 14 jump sims for this state instead of pruning per jump.
+  // Near the finish box jump trajectories can finish mid-flight,
+  // so those states never count as flat. Tall maps are mostly flat
+  // tier floors; this is what keeps their BFS inside budget.
+  isFlatCorridor(x, feetY) {
+    if (feetY % TILE !== 0) return false;
+    const b = this.finishBox;
+    if (b && Math.abs(x - b.x0) < 512 && Math.abs(feetY - b.y1) < 512) {
+      return false;
+    }
+    const feetRow = feetY / TILE;
+    if (feetRow + 3 > this.H || feetRow < 3) return false;
+    const cx = Math.floor(x / TILE);
+    for (let tx = cx - 11; tx <= cx + 12; tx++) {
+      if (tx < 0 || tx >= this.W) return false;
+      if (!this.solid[feetRow * this.W + tx]) return false;
+      for (let r = feetRow - 3; r < feetRow; r++) {
+        if (this.solid[r * this.W + tx]) return false;
+      }
+    }
+    return true;
+  }
+
   // Memoized jump: the outcome depends only on the solid tiles in
   // a window around the takeoff (cols cx-11..cx+12, rows
   // feetRow-8..feetRow+2 — a full jump travels <=10 tiles across
-  // and <=5 up) plus the sub-tile takeoff offset. Identical
-  // signature => identical trajectory, so cache [dx, dFeet]. A
-  // trajectory that leaves the window (long fall off a cliff,
-  // ceiling-bonk drift) is never cached. Near the finish box the
-  // hitFinish side effect matters, so those jumps always simulate.
+  // and <=5 up) plus the
+  // sub-tile takeoff offset. Identical signature => identical
+  // trajectory, so cache [dx, dFeet]. A trajectory that leaves the
+  // window (long fall off a cliff, ceiling-bonk drift) is never
+  // cached. Near the finish box the hitFinish side effect matters,
+  // so those jumps always simulate.
   jump(x, feetY, vx, rise = JUMP_RISE) {
     const feetRow = Math.floor(feetY / TILE);
     const b = this.finishBox;
@@ -506,20 +544,36 @@ class MapSim {
     const maxX = (cx + 13) * TILE;
     const maxBottom = (Math.floor(feetY / TILE) + 3) * TILE;
     this._jumpExited = false;
-    // dt 1/100: max step ~4.6px vertical / 2.5px horizontal, far
-    // below tile size, so landing tiles are unchanged — but the BFS
-    // runs twice as fast, which matters on the live server's slower
-    // CPU (196-wide maps timed out at 1/240 despite ~450ms local).
-    const dt = 1 / 100;
+    // dt 1/40: max step ~11.4px vertical / 6.3px horizontal, far
+    // below tile size, so landing tiles are unchanged (fuzz-verified
+    // against dt 1/100) — BFS speed matters on the live server's
+    // slower CPU (196-wide maps timed out at 1/240 despite ~450ms
+    // local; tall stair towers are jump-sim bound).
+    const dt = 1 / 40;
+    const { solid, W, H, finishBox: b } = this;
+    const hits = (hx, hy) => {
+      const x0 = Math.floor(hx / TILE);
+      const x1 = Math.floor((hx + BODY_W - 0.01) / TILE);
+      const y0 = Math.floor(hy / TILE);
+      const y1 = Math.floor((hy + BODY_H - 0.01) / TILE);
+      for (let ty = y0; ty <= y1; ty++) {
+        if (ty < 0 || ty >= H) continue;
+        const base = ty * W;
+        for (let tx = x0; tx <= x1; tx++) {
+          if (tx >= 0 && tx < W && solid[base + tx]) return true;
+        }
+      }
+      return false;
+    };
     for (let i = 0; i < 100 * 3; i++) {
       const nx = px + vx * dt;
       if (trackExit && (nx < minX || nx + BODY_W > maxX)) {
         this._jumpExited = true;
       }
-      if (this.boxHits(nx, py)) vx = 0; else px = nx;
+      if (hits(nx, py)) vx = 0; else px = nx;
       vy += GRAVITY * dt;
       const ny = py + vy * dt;
-      if (this.boxHits(px, ny)) {
+      if (hits(px, ny)) {
         if (vy > 0) {
           const ty = Math.floor((ny + BODY_H - 0.01) / TILE);
           const feet = ty * TILE;
@@ -531,10 +585,11 @@ class MapSim {
       } else {
         py = ny;
       }
-      if (this.overlapsFinish(px, py)) this.hitFinish = true;
+      if (b && px < b.x1 && px + BODY_W > b.x0
+          && py < b.y1 && py + BODY_H > b.y0) this.hitFinish = true;
       if (trackExit && (px < minX || px + BODY_W > maxX
           || py + BODY_H > maxBottom)) this._jumpExited = true;
-      if (py > this.H * TILE) return null;
+      if (py > H * TILE) return null;
     }
     return null;
   }
@@ -624,11 +679,13 @@ export function checkFinishReachable(
       }
     }
     if (sim.hitFinish) return { reachable: true, timedOut: false };
-    for (const vx of [-RUN_SPEED, -160, -80, 0, 80, 160, RUN_SPEED]) {
-      for (const rise of [JUMP_RISE, 80]) {
-        const r = sim.jump(x, feet, vx, rise);
-        if (sim.hitFinish) return { reachable: true, timedOut: false };
-        if (r) moves.push([Math.round(r[0] / 8) * 8, r[1], feet - r[1], true]);
+    if (!sim.isFlatCorridor(x, feet)) {
+      for (const vx of [-RUN_SPEED, -120, 0, 120, RUN_SPEED]) {
+        for (const rise of [JUMP_RISE, 80]) {
+          const r = sim.jump(x, feet, vx, rise);
+          if (sim.hitFinish) return { reachable: true, timedOut: false };
+          if (r) moves.push([Math.round(r[0] / 8) * 8, r[1], feet - r[1], true]);
+        }
       }
     }
     // Puzzle traversal from nearby objects only: linked portals

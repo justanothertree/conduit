@@ -18,6 +18,7 @@
 import GameManager from "../things/GameManager.js";
 import { weaponUpgrades } from "../weapons/WeaponManager.js";
 import "./inventoryPanel.css";
+import { activateModal, closeModalById } from "./domPanels.js";
 
 const WEAPONS = [
     { key: 'shurikan', label: 'Shurikan' },
@@ -63,10 +64,17 @@ export function openInventoryPanel(invScene) {
     });
 
     render(invScene);
+    // Modal lifecycle (domPanels.js): aria-modal, dialog focus, Tab
+    // trap, Escape closes, focus returns to the opener. onClose
+    // clears the inspected talent on the Escape path too (the
+    // close-button/backdrop paths go through invScene.closePanel,
+    // which clears it and lands here via closeInventoryPanel).
+    activateModal(root, root.querySelector('.inv-panel'), null,
+        () => { invScene._selectedTalent = null; });
 }
 
 export function closeInventoryPanel() {
-    document.getElementById('inventory-panel')?.remove();
+    closeModalById('inventory-panel');
 }
 
 function costText(upgrade) {

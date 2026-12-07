@@ -206,3 +206,10 @@
     color: #6b839a;
     text-align: center;
 }
+
+/* Keyboard focus must be visible inside the modal panel. */
+#inventory-panel button:focus-visible,
+#inventory-panel .inv-panel:focus-visible {
+    outline: 3px solid #66ffee;
+    outline-offset: 2px;
+}

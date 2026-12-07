@@ -119,6 +119,24 @@ class MapSim:
 
     def fall(self, x, feet_y, max_fall=1400):
         """Drop straight down from (x, feet_y); return landing feet_y or None."""
+        # Analytic fast path (mirrors server validator): body clear
+        # at start => land on highest solid tile top at/below feet_y
+        # in the overlapped columns, if within max_fall.
+        if not self.box_hits(x, feet_y - self.bh):
+            start_row = max(0, math.ceil(feet_y / TILE))
+            x0 = max(0, int(x // TILE))
+            x1 = min(self.W - 1, int((x + self.bw - 0.01) // TILE))
+            best = None
+            for tx in range(x0, x1 + 1):
+                for ty in range(start_row, self.H):
+                    if self.solid[ty][tx]:
+                        if best is None or ty < best:
+                            best = ty
+                        break
+            if best is None or best * TILE - feet_y > max_fall:
+                return None
+            feet = best * TILE
+            return feet if self.grounded(x, feet) else None
         y = feet_y
         while y - feet_y < max_fall:
             y += 4
@@ -132,14 +150,14 @@ class MapSim:
     def jump(self, x, feet_y, vx, rise=JUMP_RISE):
         """Simulate a ground jump; return (land_x, land_feet_y) or None.
 
-        Axis-separated AABB movement, dt=1/240. No flap, no wall-run:
+        Axis-separated AABB movement, dt=1/120. No flap, no wall-run:
         hitting a wall kills horizontal velocity, hitting a ceiling
         kills upward velocity — exactly what the body does in game.
         """
         vy = -math.sqrt(2 * GRAVITY * rise)
         px, py = x, feet_y - self.bh  # top-left
-        dt = 1 / 240
-        for _ in range(240 * 3):
+        dt = 1 / 120
+        for _ in range(120 * 3):
             # horizontal
             nx = px + vx * dt
             if self.box_hits(nx, py):
@@ -232,6 +250,18 @@ def validate(tilemap, optional_rects=(), repo_root=".", label="map"):
         return [f"{label}: spawn has no floor below"]
     start = (round(sx / 8) * 8, start_feet)
 
+    # Portal/booster traversal objects bucketed by tile column so
+    # each BFS state only scans nearby ones (tall maps scatter
+    # dozens of portals; scanning all objects per state dominated).
+    portal_by_index = {}
+    traversal_buckets = {}
+    for o in sim.objects:
+        if o["name"] == "spawnPortal":
+            portal_by_index[obj_props(o).get("index")] = o
+        if o["name"] in ("spawnPortal", "spawnBooster"):
+            traversal_buckets.setdefault(int(o["x"] // TILE),
+                                         []).append(o)
+
     # BFS over grounded body positions (x sampled every 8px).
     seen = {start}
     q = deque([start])
@@ -247,9 +277,23 @@ def validate(tilemap, optional_rects=(), repo_root=".", label="map"):
                 land = sim.fall(nx, feet)
                 if land is not None:
                     moves.append((round(nx / 8) * 8, land, 0))
+        # Flat-corridor prune (mirrors server validator): floor
+        # continuous and standing rows clear 11 tiles both ways =>
+        # every jump lands on walk-reachable floor; skip the sims.
+        # Tall tier floors are mostly this; without it clearance on
+        # a 350-tall map took ~a minute of jump simulation.
+        flat = False
+        if feet % TILE == 0:
+            fr = int(feet // TILE)
+            cx = int(x // TILE)
+            flat = 3 <= fr < sim.H and all(
+                0 <= tx < sim.W and sim.solid[fr][tx]
+                and not any(sim.solid[r][tx] for r in range(fr - 3, fr))
+                for tx in range(cx - 11, cx + 13))
         # Full jump and short hop (variable jump height): stair hops
         # use the short one and clear slabs a full jump would bonk.
-        for vx in (-RUN_SPEED, -200, -140, -80, 0, 80, 140, 200, RUN_SPEED):
+        for vx in (() if flat else
+                   (-RUN_SPEED, -200, -140, -80, 0, 80, 140, 200, RUN_SPEED)):
           for rise in (JUMP_RISE, 80):
             r = sim.jump(x, feet, vx, rise)
             if r:
@@ -258,16 +302,16 @@ def validate(tilemap, optional_rects=(), repo_root=".", label="map"):
         # Puzzle traversal edges: linked portals teleport (momentum
         # in game; the sim just needs the far side reachable), and
         # an upward fan launches the body to ledges above it.
-        for o in sim.objects:
+        col = int((x + body_w / 2) // TILE)
+        nearby = [o for c in range(col - 3, col + 4)
+                  for o in traversal_buckets.get(c, ())]
+        for o in nearby:
             if o["name"] == "spawnPortal":
                 props = obj_props(o)
                 if abs(x + body_w / 2 - o["x"]) > 2.5 * TILE \
                         or abs(feet - o["y"]) > 3 * TILE:
                     continue
-                other = next((q for q in sim.objects
-                              if q["name"] == "spawnPortal"
-                              and obj_props(q).get("index")
-                              == props.get("otherPortal")), None)
+                other = portal_by_index.get(props.get("otherPortal"))
                 if other is not None:
                     lx = round((other["x"] - body_w / 2) / 8) * 8
                     land = sim.fall(lx, other["y"] + TILE)
@@ -310,11 +354,12 @@ def validate(tilemap, optional_rects=(), repo_root=".", label="map"):
     # (The edge column of a tread under the next landing may be low;
     # what matters is the step itself is usable with room to pass.)
     surfaces = {}
+    all_surfaces = sim.surfaces()  # cache: was recomputed per state
     for x, feet in seen:
         if in_optional(x, feet):
             continue
         key = None
-        for (sx0, sx1, top) in sim.surfaces():
+        for (sx0, sx1, top) in all_surfaces:
             if top == feet and sx0 - body_w < x < sx1:
                 key = (sx0, sx1, top)
                 break
@@ -338,7 +383,7 @@ def validate(tilemap, optional_rects=(), repo_root=".", label="map"):
         errors.append(f"{label}: corridor < body+1tile wide at tile {tx},{ty}")
 
     # Tread audit: reachable surfaces narrower than 3 tiles.
-    for x0, x1, top in sim.surfaces():
+    for x0, x1, top in all_surfaces:
         if x1 - x0 >= MIN_TREAD:
             continue
         if any(x0 - body_w < x < x1 and feet == top for x, feet in seen):

@@ -156,3 +156,10 @@
     70% { opacity: 1; }
     100% { opacity: 0; }
 }
+
+/* Keyboard focus must be visible inside the modal panel. */
+#shard-shop button:focus-visible,
+#shard-shop .ss-panel:focus-visible {
+    outline: 3px solid #66ffee;
+    outline-offset: 2px;
+}
