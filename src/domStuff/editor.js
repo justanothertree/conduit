@@ -80,6 +80,11 @@ const OBJECT_TYPES = [
     ['spawnBoss6', 'Ritualist', '#f59e0b', 'B6', '🕯', 'Ritualist boss — trip 4 nodes in order to drop its shield; jump the shockwaves'],
     ['spawnBoss7', 'Duelist', '#ef4444', 'B7', '⚔', 'Duelist boss — survive the whole sword string, then punish'],
     ['spawnBoss8', 'Rememberer', '#38bdf8', 'B8', '👁', 'Rememberer boss — echo orbs burst where you stood; keep moving'],
+    ['spawnBoss9', 'Sniper', '#f87171', 'SN', '🎯', 'Sniper boss — laser curtains: cyan gap stay down, orange gap jump; hit it on the reload'],
+    ['spawnBoss10', 'Flip', '#a3e635', 'FL', '🔃', 'Flip boss — the room turns over (ledges + lava mirror); hit it when dizzy'],
+    ['spawnBoss11', 'Conductor', '#818cf8', 'SC', '🐝', 'Swarm Conductor boss — growing mote pack; strike while the pack is out'],
+    ['spawnBoss12', 'Decoy', '#e879f9', 'DC', '🎭', 'Decoy boss — afterimages hurt; the real one casts a shadow'],
+    ['spawnBoss13', 'Reshuffler', '#2dd4bf', 'RS', '🧱', 'Reshuffler boss — stand on the pad to link; the route rebuilds'],
     ['spawnSourceBlock', 'Source block', '#cbd5e1', 'SB', '▦', 'Source block'],
     ['spawnSwitch', 'Switch', '#facc15', 'LV', '🕹', 'Lever switch — link id matches its door; duration>0 = timed'],
     ['spawnPressurePlate', 'Pressure plate', '#fb923c', 'PP', '▬', 'Plate: on while stood on — link id matches its door'],
@@ -109,7 +114,8 @@ const OBJECT_CATEGORIES = [
         'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
         'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler']],
     ['Bosses', ['spawnBoss', 'spawnBoss2', 'spawnMiniboss', 'spawnBoss3', 'spawnBoss4',
-        'spawnBoss5', 'spawnBoss6', 'spawnBoss7', 'spawnBoss8']],
+        'spawnBoss5', 'spawnBoss6', 'spawnBoss7', 'spawnBoss8',
+        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13']],
 ];
 
 // Directional objects store aim in the Tiled `rotation` field,

@@ -106,6 +106,7 @@ const ICON_KINDS = new Map([
     ['spawnBoss3', 'boss'], ['spawnMiniboss', 'boss'],
     ['spawnBoss4', 'boss'], ['spawnBoss5', 'boss'],
     ['spawnBoss6', 'boss'], ['spawnBoss7', 'boss'], ['spawnBoss8', 'boss'],
+    ['spawnBoss9', 'boss'], ['spawnBoss10', 'boss'], ['spawnBoss11', 'boss'], ['spawnBoss12', 'boss'], ['spawnBoss13', 'boss'],
 ]);
 
 const ICON_STYLE = {

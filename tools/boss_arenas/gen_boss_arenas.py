@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Test arenas for the Choreographer (boss5), Ritualist (boss6) and
-Duelist (boss7). Same shell as the Architect's arena: 72x30 tiles,
+"""Test arenas for the Choreographer (boss5), Ritualist (boss6),
+Duelist (boss7), and Yalo bosses 9-13 (Sniper, Flip, Swarm Conductor,
+Decoy, Reshuffler). Same shell as the Architect's arena: 72x30 tiles,
 antechamber (cols 2-11) -> 4-high doorway -> open arena (x 448..1920,
 floor top y=864, ceiling y=64) -> doorway -> finish room. The boss
 seals both doorways with energy walls at the intro.
@@ -39,7 +40,12 @@ def build(boss, label):
 
 for boss, name, label in [('spawnBoss5', 'boss5-choreographer', 'CHOREOGRAPHER TEST ARENA'),
                           ('spawnBoss6', 'boss6-ritualist', 'RITUALIST TEST ARENA'),
-                          ('spawnBoss7', 'boss7-duelist', 'DUELIST TEST ARENA')]:
+                          ('spawnBoss7', 'boss7-duelist', 'DUELIST TEST ARENA'),
+                          ('spawnBoss9', 'boss9-sniper', 'SNIPER TEST ARENA'),
+                          ('spawnBoss10', 'boss10-flip', 'FLIP TEST ARENA'),
+                          ('spawnBoss11', 'boss11-conductor', 'SWARM CONDUCTOR TEST ARENA'),
+                          ('spawnBoss12', 'boss12-decoy', 'DECOY TEST ARENA'),
+                          ('spawnBoss13', 'boss13-reshuffler', 'RESHUFFLER TEST ARENA')]:
     m = build(boss, label)
     json.dump(m, open(os.path.join(HERE, name + '.json'), 'w'), separators=(',', ':'))
     # editor variant: spawn inside the arena, no boss (placed via the editor UI)

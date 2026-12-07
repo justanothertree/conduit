@@ -165,7 +165,9 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         const lvl = GameManager.upgrades?.shardShop?.lifesteal ?? 0;
         if (lvl <= 0) return;
         if (this.name !== 'boss' && this.name !== 'boss2' && this.name !== 'boss3' && this.name !== 'boss4'
-            && this.name !== 'boss5' && this.name !== 'boss6' && this.name !== 'boss7' && this.name !== 'boss8' && this.name !== 'miniboss') return;
+            && this.name !== 'boss5' && this.name !== 'boss6' && this.name !== 'boss7' && this.name !== 'boss8'
+            && this.name !== 'boss9' && this.name !== 'boss10' && this.name !== 'boss11' && this.name !== 'boss12' && this.name !== 'boss13'
+            && this.name !== 'miniboss') return;
         const player = this.player;
         const now = this.scene?.time?.now ?? 0;
         if (!player) return;

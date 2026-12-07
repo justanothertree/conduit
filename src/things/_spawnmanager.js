@@ -8,6 +8,11 @@ import Boss5 from "./enemyBoss5.js"
 import Boss6 from "./enemyBoss6.js"
 import Boss7 from "./enemyBoss7.js"
 import Boss8 from "./enemyBoss8.js"
+import Boss9 from "./enemyBoss9.js"
+import Boss10 from "./enemyBoss10.js"
+import Boss11 from "./enemyBoss11.js"
+import Boss12 from "./enemyBoss12.js"
+import Boss13 from "./enemyBoss13.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
 import Charger from "./enemyCharger.js"
@@ -60,6 +65,14 @@ const GROUP_DEFS = [
     ['boss7Group', Boss7, {}, 'enemyHit', true, true],
     // The Rememberer floats like the Architect (no gravity/walls).
     ['boss8Group', Boss8, { allowGravity: false }, 'enemyHit', true, false],
+    // Yalo bosses 9-13 (Sniper, Flip, Swarm Conductor, Decoy,
+    // Reshuffler) all float: no gravity, walls=false, so their own
+    // walkableGroup ledges/slabs block players but never the boss.
+    ['boss9Group', Boss9, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss10Group', Boss10, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss11Group', Boss11, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss12Group', Boss12, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss13Group', Boss13, { allowGravity: false }, 'enemyHit', true, false],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
     ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
@@ -103,6 +116,11 @@ const REMOTE_SPAWNS = [
     ['boss6', 'spawnBoss6', false],
     ['boss7', 'spawnBoss7', false],
     ['boss8', 'spawnBoss8', false],
+    ['boss9', 'spawnBoss9', false],
+    ['boss10', 'spawnBoss10', false],
+    ['boss11', 'spawnBoss11', false],
+    ['boss12', 'spawnBoss12', false],
+    ['boss13', 'spawnBoss13', false],
     ['miniboss', 'spawnMiniboss', false],
 ];
 
@@ -353,6 +371,31 @@ export default class SpawnManager {
     // seconds ago; descends shield-down to punish). Editor/community.
     spawnBoss8(x, y, obj, isRemote = false, id = null) {
         return this._spawnBoss(this.boss8Group, 'boss8', x, y, obj, Boss8.MAX_HEALTH, 'boss8RewardPaid', isRemote, id);
+    }
+
+    // The Sniper (laser-curtain waves, pops out on the reset beat). Editor/community.
+    spawnBoss9(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss9Group, 'boss9', x, y, obj, Boss9.MAX_HEALTH, 'boss9RewardPaid', isRemote, id);
+    }
+
+    // The Flip (mirrors its ledges + lava line top-to-bottom). Editor/community.
+    spawnBoss10(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss10Group, 'boss10', x, y, obj, Boss10.MAX_HEALTH, 'boss10RewardPaid', isRemote, id);
+    }
+
+    // The Swarm Conductor (growing mote pack, lanes + converge). Editor/community.
+    spawnBoss11(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss11Group, 'boss11', x, y, obj, Boss11.MAX_HEALTH, 'boss11RewardPaid', isRemote, id);
+    }
+
+    // The Decoy (afterimages; the real one casts a shadow). Editor/community.
+    spawnBoss12(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss12Group, 'boss12', x, y, obj, Boss12.MAX_HEALTH, 'boss12RewardPaid', isRemote, id);
+    }
+
+    // The Reshuffler (rebuilds the route, seals the old entry). Editor/community.
+    spawnBoss13(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss13Group, 'boss13', x, y, obj, Boss13.MAX_HEALTH, 'boss13RewardPaid', isRemote, id);
     }
 
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —

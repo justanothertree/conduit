@@ -284,4 +284,20 @@ ok('tall maps: height to 400 within area cap, beyond rejected', () => {
   assert.ok(!validateMapStructure(over).error);
 });
 
+ok('Yalo bosses 9-13: allowlisted both sides, test arenas publish-valid', () => {
+  const client = readFileSync(join(here, '..', 'src', 'scenes', '_basegame.js'), 'utf8');
+  for (const name of ['spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13']) {
+    assert.ok(SPAWN_ALLOWLIST.has(name), `${name} missing from server allowlist`);
+    assert.ok(client.includes(`'${name}'`), `${name} missing from client allowlist`);
+  }
+  for (const f of ['boss9-sniper', 'boss10-flip', 'boss11-conductor', 'boss12-decoy', 'boss13-reshuffler']) {
+    for (const suffix of ['', '-editor']) {
+      const m = JSON.parse(readFileSync(join(here, 'boss_arenas', `${f}${suffix}.json`), 'utf8'));
+      const checked = validateMapStructure(m);
+      assert.ok(!checked.error, `${f}${suffix}: ${checked.error}`);
+      assert.equal(checkFinishReachable(checked).reachable, true, `${f}${suffix}: finish unreachable`);
+    }
+  }
+});
+
 console.log(`\n${passed} validator tests passed`);

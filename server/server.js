@@ -657,7 +657,10 @@ io.on('connection', (socket) => {
   // non-host. Deep validation (allowlisted types, capped arrays)
   // still lives on the receiving client.
   // Enemy types allowed to carry constructs rows (see below).
-  const CONSTRUCT_TYPES = new Set(['boss4', 'boss5', 'boss6', 'boss7', 'boss8']);
+  const CONSTRUCT_TYPES = new Set(['boss4', 'boss5', 'boss6', 'boss7', 'boss8',
+    'boss9', 'boss10', 'boss11', 'boss12', 'boss13']);
+  // Highest row state per type (default 0-2); mirrors NetworkManager.
+  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 5, boss12: 4, boss13: 8 };
   const ENEMY_STATE_FIELDS = ['netId', 'type', 'x', 'y', 'vx', 'vy', 'hp', 'alive',
     'dir', 'flip', 'solid', 'shieldDown', 'constructs', 'surge'];
   socket.on('enemyStateRequest', (payload) => {
@@ -722,9 +725,12 @@ io.on('connection', (socket) => {
       // itself still flows). boss4 Architect pylons, boss5
       // Choreographer walls, boss6 Ritualist nodes (states 0-2),
       // boss7 Duelist strike areas (states 0-3), boss8 Rememberer
-      // echo orbs (states 0-1).
+      // echo orbs (states 0-1), Yalo bosses 9-13: Sniper sweeps (0-1),
+      // Flip ledges/lava/shadow/slam (0-5), Conductor pack (0-5),
+      // Decoy afterimages/blink/slash (0-4), Reshuffler
+      // slabs/seal/pads/debris (0-8).
       if ('constructs' in validated) {
-        const maxState = validated.type === 'boss7' ? 3 : 2;
+        const maxState = CONSTRUCT_MAX_STATE[validated.type] ?? 2;
         if (!CONSTRUCT_TYPES.has(validated.type) || !Array.isArray(validated.constructs)) {
           delete validated.constructs;
         } else {
