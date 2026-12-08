@@ -113,11 +113,19 @@ async function botInPage(route) {
     let jumpedAt = false;
     let stillSince = Date.now();
     let lastX = p.x;
+    let belowSince = null;
+    let recovering = false;
     const startDir = Math.sign(targetX - p.x) || 1;
+    let lastPX = p.x; let lastPY = p.y;
     while (Date.now() < deadline) {
       track();
       if (banner()) { keys(false, false, false); return; }
       if (!p.alive) throw new Error(`died at ${pos()}`);
+      // Portal teleport mid-goto: route has advanced past this step.
+      if (Math.hypot(p.x - lastPX, p.y - lastPY) > 400) {
+        keys(false, false, false); return;
+      }
+      lastPX = p.x; lastPY = p.y;
       const dx = targetX - p.x;
       const grounded = p.body.blocked.down || p.body.touching.down;
       if (opts.pass && Math.sign(dx) !== startDir && Math.abs(dx) > 4) {
@@ -129,9 +137,33 @@ async function botInPage(route) {
         keys(false, false, false);
         return;
       }
-      keys(dx < -8, dx > 8);
       const now = Date.now();
+      // Landing-jump recovery: if the bot fell to the treads under
+      // the target slab, climb back to the flight top (recoverX)
+      // and retry instead of bonking under the slab for 90s.
+      if (opts.recoverX !== undefined && ty && grounded
+        && feet() > ty * 32 + 64) {
+        if (belowSince === null) belowSince = now;
+        if (now - belowSince > 2500) recovering = true;
+      } else if (!ty || feet() <= ty * 32 + 32) {
+        belowSince = null;
+        if (recovering) { recovering = false; jumpedAt = false; }
+      }
+      if (recovering) {
+        const rx = opts.recoverX * 32 + 16;
+        keys(rx - p.x < -8, rx - p.x > 8);
+        if (grounded && feet() > ty * 32 + 24
+          && Math.abs(rx - p.x) < 280 && now - lastJump > 800) {
+          lastJump = now;
+          await jump(280); continue;
+        }
+        await sleep(50);
+        continue;
+      }
+      keys(dx < -8, dx > 8);
       if (opts.jumpAt !== undefined && !jumpedAt && grounded
+        && !((dx < 0 && p.body.velocity.x > 60)
+          || (dx > 0 && p.body.velocity.x < -60))
         && ((dx > 0 && p.x >= opts.jumpAt * 32)
           || (dx < 0 && p.x <= opts.jumpAt * 32))) {
         jumpedAt = true; lastJump = now;
@@ -178,16 +210,30 @@ async function botInPage(route) {
     // Steer into the portal; success is the teleport itself
     // (position jump), so the bot never walks back looking for it.
     const targetX = tx * 32 + 16;
+    // Already teleported during the preceding goto (portal overlap
+    // on the approach): the player is nowhere near this portal.
+    if (Math.hypot(p.x - targetX, feet() - ty * 32) > 400) {
+      keys(false, false, false); return;
+    }
     const deadline = Date.now() + 60000;
-    let lastX = p.x; let lastY = p.y;
+    let lastX = p.x; let lastY = p.y; let lastJump = 0;
     while (Date.now() < deadline) {
       if (banner()) { keys(false, false, false); return; }
       if (!p.alive) throw new Error(`died at ${pos()}`);
       if (Math.abs(p.x - lastX) > 150 || Math.abs(p.y - lastY) > 150) {
-        return;
+        // Brake against exit momentum so the bot does not chain
+        // straight into the next portal on the exit ledge.
+        keys(false, false, false); return;
       }
       lastX = p.x; lastY = p.y;
       keys(targetX - p.x < -8, targetX - p.x > 8);
+      // Portal on a ledge above: hop into it if we fell to the floor.
+      const grounded = p.body.blocked.down || p.body.touching.down;
+      if (grounded && ty * 32 + 16 < feet() - 80
+        && Date.now() - lastJump > 900) {
+        lastJump = Date.now();
+        await jump(); continue;
+      }
       await sleep(50);
     }
     throw new Error(`portal ${tx},${ty} timeout at ${pos()}`);
@@ -236,8 +282,49 @@ async function botInPage(route) {
     }
     throw new Error(`arena ${bossName} intro/lock timeout at ${pos()}`);
   }
+  async function chain(bossName) {
+    // Portal-chain route: hold east continuously; exit momentum +
+    // held key carries the bot through each alcove portal into
+    // the next, ending in the boss arena. Stopping on a ledge
+    // lets the 1s portal cooldown expire inside the exit
+    // trigger (256px wide) and ping-pongs the bot back down.
+    const deadline = Date.now() + 180000;
+    let stuckX = p.x; let stuckY = p.y; let stuckSince = Date.now();
+    while (Date.now() < deadline) {
+      if (!p.alive) throw new Error(`died at ${pos()}`);
+      track();
+      if (Math.hypot(p.x - stuckX, p.y - stuckY) > 64) {
+        stuckX = p.x; stuckY = p.y; stuckSince = Date.now();
+      } else if (Date.now() - stuckSince > 4000) {
+        // Wedged under a slab / against a divider: back west to
+        // drop a tier and rejoin the chain.
+        keys(true, false, false);
+        p.controls.dash.isDown = false;
+        await sleep(1200);
+        stuckX = p.x; stuckY = p.y; stuckSince = Date.now();
+        continue;
+      }
+      const enemies = [...(scene.spawnManager?.netEnemies?.values() || [])];
+      const boss = enemies.find((e) => e.name === bossName);
+      if (boss?.introShown && boss._arenaLockZones?.length) {
+        arenaInfo = {
+          boss: bossName, health: boss.health,
+          locks: boss._arenaLockZones.length,
+        };
+        keys(false, false, false);
+        p.controls.dash.isDown = false;
+        return;
+      }
+      keys(false, true, false);
+      p.controls.dash.isDown = true;
+      await sleep(50);
+    }
+    p.controls.dash.isDown = false;
+    throw new Error(`chain ${bossName} timeout at ${pos()}`);
+  }
   const t0 = Date.now();
   let routeError = null;
+  const stepLog = [];
   try {
   for (const step of route) {
     const [kind, a, b, c] = step;
@@ -246,7 +333,9 @@ async function botInPage(route) {
     else if (kind === 'waitPlat') await waitPlat(a, b, c);
     else if (kind === 'wait') await sleep(a);
     else if (kind === 'arena') await arena(a);
+    else if (kind === 'chain') await chain(a);
     else throw new Error(`unknown step ${kind}`);
+    stepLog.push(`${step[0]} ${step[1]},${step[2]} -> ${pos()} hp${p.health}`);
     if (banner() || arenaInfo) break;
   }
   } catch (e) {
@@ -264,7 +353,7 @@ async function botInPage(route) {
     alive: p.alive,
     endPos: pos(),
     minFeetRow,
-    error: routeError,
+    error: routeError, stepLog,
     wallMs: Date.now() - t0,
   };
 }
@@ -317,11 +406,13 @@ try {
           slug: entry.slug, title: entry.title, clearTime: null,
           arena: null, health: r.health, endPos: r.endPos,
           minFeetRow: r.minFeetRow, error: r.error || `no clean clear: ${r.banner}`,
+          stepLog: r.stepLog,
           errors,
         });
         console.log(`PARTIAL ${entry.slug}: reached feet row `
           + `${r.minFeetRow}, ended ${r.endPos}, health ${r.health} `
           + `(${r.error || 'no clear'})`);
+        if (r.stepLog) console.log('  ' + r.stepLog.join('\n  '));
         continue;
       }
       const clearTime = m ? Number(m[1]) : null;
