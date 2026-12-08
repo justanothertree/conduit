@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Five big Josh-style portal towers for bosses 9-13 (2026-12-07).
+"""Five big Josh-style towers for bosses 9-13 (2026-12-07).
 
 One long sprawling climb per new boss: 76-wide switchback tiers,
-portals scattered (alcove shortcuts + shaft portals), five biome
+no portals (Part 19 anti-skip geometry), five biome
 zones with enemy type/density scaling by height, an earlier boss
 mid-tower, and the new boss in the top arena with the finish
-beyond its exit lock. Bot verification rides the portal-alcove
-chain to the top arena (intro + locks); no fake boss kills, no
+beyond its exit lock. Bot verification climbs to the mid arena (intro + locks); no fake boss kills, no
 clear times attached. Publish relies on BFS reachability.
 
 Usage: gen_boss9_maps.py [outdir]  (default tools/boss9-maps/)
@@ -35,7 +34,7 @@ def sniper():
             ["spawnNeedler", "spawnAegis", "spawnHarrier"],
         ],
         zone_density=[0, 1, 1, 1, 1],
-        route_mode="top", calm_start=3, laser_zone=4, spike_zone=4)
+        route_mode="top", seed=400, calm_start=3, laser_zone=4, spike_zone=4)
 
 
 def flip():
@@ -53,7 +52,7 @@ def flip():
             ["spawnWisp", "spawnNeedler", "spawnHarrier"],
         ],
         zone_density=[0, 1, 1, 1, 1],
-        route_mode="top", calm_start=3, laser_zone=4, spike_zone=3,
+        route_mode="top", seed=505, calm_start=3, laser_zone=4, spike_zone=3,
         mid_frac=0.33)
 
 
@@ -71,7 +70,7 @@ def conductor():
             ["spawnWisp", "spawnSwarmer", "spawnAegis"],
         ],
         zone_density=[0, 1, 2, 2, 2],
-        route_mode="top", calm_start=3, laser_zone=4, spike_zone=4)
+        route_mode="top", seed=606, calm_start=3, laser_zone=4, spike_zone=4)
 
 
 def decoy():
@@ -88,7 +87,7 @@ def decoy():
             ["spawnNeedler", "spawnWisp", "spawnAegis"],
         ],
         zone_density=[0, 1, 1, 1, 1],
-        route_mode="top", calm_start=3, laser_zone=4, spike_zone=4)
+        route_mode="top", seed=401, calm_start=3, laser_zone=4, spike_zone=4)
 
 
 def reshuffler():
@@ -105,7 +104,7 @@ def reshuffler():
             ["spawnNeedler", "spawnWisp", "spawnAegis"],
         ],
         zone_density=[0, 1, 1, 2, 2],
-        route_mode="top", calm_start=3, laser_zone=4, spike_zone=4,
+        route_mode="top", seed=405, calm_start=3, laser_zone=4, spike_zone=4,
         mid_frac=0.46)
 
 
@@ -143,6 +142,8 @@ def main():
             "tiers": b.n, "midBoss": b.mid_boss,
             "topBoss": b.top_boss,
             "spawnRow": b.tiers[0], "midRow": b.tiers[b.mid_idx],
+            "seed": b.seed, "topology": b.topology,
+            "archetypes": b.archetypes,
         })
     with open(os.path.join(outdir, "manifest.json"), "w") as f:
         json.dump(manifest, f, indent=1)

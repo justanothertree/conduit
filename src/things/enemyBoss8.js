@@ -14,11 +14,12 @@ import { playSound } from "./soundUtils.js";
 // is the only time it takes damage.
 //
 // Phases (HP 540):
-//  P1  3 echoes per volley, one volley, descend 2.8s
-//  P2  4 echoes, faster cycle, descend 2.5s
-//  P3  5 echoes, TWO staggered volleys, descend 2.2s
+//  P1  4 echoes per volley, one volley, descend 2.0s
+//  P2  6 echoes, TWO volleys, descend 1.8s
+//  P3  8 echoes, TWO overlapping volleys, descend 1.6s
+// Plus a small stream orb every 600ms while recording.
 // Echo radius 84px, telegraph >= 950ms, orbs deduped to >= 90px
-// apart and capped at 5 live — there is always somewhere safe to
+// apart and capped at 8 live — there is always somewhere safe to
 // stand, and dash i-frames beat a burst outright. No contact
 // damage, no projectiles.
 //
@@ -180,7 +181,7 @@ export default class Boss8 extends BaseEnemy {
         if (!wasIntro && this.introShown) {
             this.awake = true;
             this.mode = 'record';
-            this.modeUntil = this.scene.time.now + 1600;
+            this.modeUntil = this.scene.time.now + 1000;
             this.trail = [];
         }
         if (this.awake) this.tickAI(time, delta);
@@ -227,20 +228,42 @@ export default class Boss8 extends BaseEnemy {
         const cx = (this.arenaLeft + this.arenaRight) / 2;
         if (this.mode === 'roar') {
             this.driftTo(cx, this.perchY(), 140);
-            if (now > this.roarUntil) { this.mode = 'record'; this.modeUntil = now + 1200; this.restoreTint(); }
+            if (now > this.roarUntil) { this.mode = 'record'; this.modeUntil = now + 800; this.restoreTint(); }
             return;
         }
         if (this.mode === 'record') {
             const sway = Math.sin(now / 900) * Math.min(220, (this.arenaRight - this.arenaLeft) / 4);
             this.driftTo(cx + sway, this.perchY(), 150);
             this.setTexture('remembererIdle');
+            // Stream: one small echo every 600ms at where the player
+            // stood 1.2s ago, so recording is never idle.
+            if (now - (this._lastStreamAt ?? 0) >= 600 && this.orbs.length < 8) {
+                this._lastStreamAt = now;
+                let best = null, bestErr = Infinity;
+                for (const t of this.trail) {
+                    const err = Math.abs((now - t.t) - 1200);
+                    if (err < bestErr) { bestErr = err; best = t; }
+                }
+                if (best && bestErr <= 700) {
+                    const x = Phaser.Math.Clamp(best.x, this.arenaLeft + 64, this.arenaRight - 64);
+                    const y = Phaser.Math.Clamp(best.y, this.ceilingY + 64, this.groundTop - 40);
+                    this.spawnOrb(x, y, now, 950, 60);
+                }
+            }
             if (now >= this.modeUntil) this.startVolley(now);
             return;
         }
         if (this.mode === 'volley') {
             this.driftTo(cx, this.perchY(), 90);
+            // P3: second volley overlaps the first one's tail.
+            if (this.phase === 3 && !this.secondVolley &&
+                now >= this._volleyStart + this._volleyTele * 0.6) {
+                this.secondVolley = true;
+                this.startVolley(now, true);
+                return;
+            }
             if (now >= this.modeUntil) {
-                if (this.phase === 3 && !this.secondVolley) {
+                if (this.phase >= 2 && !this.secondVolley) {
                     this.secondVolley = true;
                     this.startVolley(now, true);
                 } else {
@@ -253,7 +276,7 @@ export default class Boss8 extends BaseEnemy {
             this.driftTo(cx, this.descendY(), 260);
             if (now >= this.modeUntil) {
                 this.mode = 'record';
-                this.modeUntil = now + (this.phase === 1 ? 2400 : this.phase === 2 ? 2000 : 1700) * this.rateMult;
+                this.modeUntil = now + (this.phase === 1 ? 1100 : this.phase === 2 ? 900 : 700) * this.rateMult;
                 this.setTexture('remembererIdle');
                 this.restoreTint();
             }
@@ -263,11 +286,11 @@ export default class Boss8 extends BaseEnemy {
     }
 
     startVolley(now, second = false) {
-        const count = this.phase === 1 ? 3 : this.phase === 2 ? 4 : 5;
+        const count = this.phase === 1 ? 4 : this.phase === 2 ? 6 : 8;
         const teleMs = Math.max(950, (this.phase === 3 ? 1000 : 1150) * this.rateMult);
         // Echoes land where the player stood 1.2s..3.2s ago, oldest
         // first, deduped so no two bursts overlap into a wall.
-        const ages = [3200, 2700, 2200, 1700, 1200].slice(5 - count);
+        const ages = [3200, 2900, 2600, 2300, 2000, 1700, 1450, 1200].slice(8 - count);
         const spots = [];
         for (const age of ages) {
             let best = null, bestErr = Infinity;
@@ -292,19 +315,20 @@ export default class Boss8 extends BaseEnemy {
             if (!spots.some((s) => Math.hypot(s.x - x, s.y - y) < 90)) spots.push({ x, y });
             else break;
         }
-        spots.forEach((s, i) => this.spawnOrb(s.x, s.y, now + i * 160, teleMs));
+        spots.forEach((s, i) => this.spawnOrb(s.x, s.y, now + i * 120, teleMs));
         this.mode = 'volley';
         if (!second) this.secondVolley = false;
-        this.modeUntil = now + (spots.length - 1) * 160 + teleMs + 420;
+        this._volleyStart = now; this._volleyTele = teleMs;
+        this.modeUntil = now + Math.max(0, spots.length - 1) * 120 + teleMs + 420;
         this.stats.volleys++;
         this.note('volley', { count: spots.length, phase: this.phase, second });
         this.setTexture('remembererCast');
         playSound(this.scene, 'energysound', { detune: -900, volume: 0.35 });
     }
 
-    spawnOrb(x, y, startAt, teleMs) {
+    spawnOrb(x, y, startAt, teleMs, r = Boss8.RADIUS) {
         const g = this.scene.add.graphics().setDepth(846);
-        const orb = { x, y, startAt, teleMs, stage: 'wait', hit: false, g };
+        const orb = { x, y, startAt, teleMs, r, stage: 'wait', hit: false, g };
         this.orbs.push(orb);
         this.stats.orbs++;
     }
@@ -313,7 +337,7 @@ export default class Boss8 extends BaseEnemy {
         const g = orb.g;
         g.clear();
         if (orb.stage === 'wait') return;
-        const R = Boss8.RADIUS;
+        const R = orb.r ?? Boss8.RADIUS;
         if (orb.stage === 'tele') {
             const f = Phaser.Math.Clamp((now - orb.startAt) / orb.teleMs, 0, 1);
             g.fillStyle(Boss8.COLOR, 0.13).fillCircle(orb.x, orb.y, R);
@@ -352,7 +376,7 @@ export default class Boss8 extends BaseEnemy {
         if (!p?.body || p.alive === false || orb.hit) return;
         const cx = (p.body.left + p.body.right) / 2;
         const cy = (p.body.top + p.body.bottom) / 2;
-        if (Math.hypot(cx - orb.x, cy - orb.y) < Boss8.RADIUS) {
+        if (Math.hypot(cx - orb.x, cy - orb.y) < (orb.r ?? Boss8.RADIUS)) {
             orb.hit = true;
             const dir = p.x >= orb.x ? 1 : -1;
             if (p.TakeDamage(dir * 420, -380, 4, 400) !== false) {
@@ -363,7 +387,7 @@ export default class Boss8 extends BaseEnemy {
     }
 
     startDescend(now) {
-        const dur = (this.phase === 1 ? 2800 : this.phase === 2 ? 2500 : 2200);
+        const dur = (this.phase === 1 ? 2000 : this.phase === 2 ? 1800 : 1600);
         this.mode = 'descend';
         this.modeUntil = now + dur;
         this.stats.punishes++;
@@ -426,7 +450,7 @@ export default class Boss8 extends BaseEnemy {
         for (const orb of this.orbs) {
             if (orb.stage === 'wait') continue;
             out.push([Math.round(orb.x), Math.round(orb.y),
-                Boss8.RADIUS * 2, orb.stage === 'live' ? 1 : 0]);
+                (orb.r ?? Boss8.RADIUS) * 2, orb.stage === 'live' ? 1 : 0]);
         }
         return out.slice(0, 12);
     }
@@ -478,7 +502,7 @@ export default class Boss8 extends BaseEnemy {
         if (!remote && this.introShown) {
             this.awake = true;
             this.mode = 'record';
-            this.modeUntil = (this.scene?.time?.now ?? 0) + 1600;
+            this.modeUntil = (this.scene?.time?.now ?? 0) + 1000;
             this.trail = [];
         }
     }

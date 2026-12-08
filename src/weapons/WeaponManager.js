@@ -37,8 +37,10 @@ export const weaponUpgrades = [
         maxRank: -1,
         tooltip: `Level up aura`,
         apply: () => {
+            // Rank lives in power.auraLevel only — a parallel
+            // upgrades.auraUpgradeLevel counter started undefined and
+            // rendered "Lv NaN" (undefined + 1).
             GameManager.power.auraLevel++;
-            GameManager.upgrades.auraUpgradeLevel += 1;
             GameManager.save();
         },
         reset: () => {

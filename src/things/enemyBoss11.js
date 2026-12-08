@@ -2,39 +2,32 @@ import BaseEnemy from "./_baseEnemy.js";
 import { playSound } from "./soundUtils.js";
 import * as K from "./_bossKit.js";
 
-// THE SWARM CONDUCTOR — a pack boss (Yalo, 2026-12-07).
+// THE SWARM CONDUCTOR — kill the choir (rework, Part 19 D4b).
 //
-// A small floating conductor with a baton and a GROWING pack of motes
-// (6 at the start, +2 every cycle and every phase change, hard cap 18 — they are lightweight
-// boss-owned dots, not spawned enemies, so the count never strains a
-// phone). The pack does the fighting:
-//  * ORBIT — the motes ring the Conductor as a shield (hits clink off;
-//    touching the ring hurts). 2s.
-//  * SPLIT — the pack splits into 2 (P1) / 3 (P2-3) strings, each
-//    assigned a LANE, telegraphed 0.9s with a dashed lane line and
-//    chevrons, then swept across the room one after another:
-//      LOW lane (cyan, at your shins)  -> JUMP it.
-//      HIGH lane (pink, just over your head) -> STAY GROUNDED.
-//  * CONVERGE (P2+) — the strings REFORM into one ball on an X marked
-//    where you stand (1.0s telegraph), then burst apart.
-//  * REFORM — they fly home high and harmless (dimmed), and the pack
-//    grows by two.
-// While the pack leaves (the first 3.5 / 3.0 / 2.6s of a split) and
-// while it converges, the Conductor is EXPOSED: baton down, gold,
-// sinking to ~220px over the floor — hit it then.
-// Kill the Conductor and the pattern breaks: every mote scatters
-// outward and fades, harmless, and is gone in 0.6s.
+// The Conductor summons REAL mobs and hides behind them:
+//  * CALL (0.8s) — baton up, spawn portals ring the floor, then a wave
+//    of real enemies arrives (P1 3 swarmers, P2 4 with a spitter,
+//    P3 5 with a spitter + needler; hard cap 6 summoned alive).
+//  * PROTECT — while any summoned mob lives the Conductor is SHIELDED
+//    (hits clink off, mote ring up). Command beats keep pressure on:
+//    one low/high lane sweep, and from P2 a converge ball on your X.
+//  * EXPOSE — wave cleared (or 12s timeout, so a stuck mob can't
+//    softlock the fight): it drops to ~220px over the floor, gold,
+//    shield down for 1.8 / 1.6 / 1.4s. Hit it then; it re-summons.
+// Kill the Conductor and the pattern breaks: motes scatter, summoned
+// mobs are dismissed.
 //
-// Phases (HP 420): P1 two lanes, P2 three lanes + converge, P3 faster
-// sweeps + converge, shorter orbit.
+// Phases (HP 420): bigger waves, ranged mobs mixed in, shorter expose.
 //
 // Body: 50x50 in a 160x160 frame, floats, no tile collision, clamped.
 //
-// Multiplayer: host-authoritative. Pack state rides constructs rows
-// [x, y, 32 + count*8, state]: 0 lane telegraph, 1 sweeping string,
-// 2 orbit ring (around the boss), 3 converge marker, 4 converge ball
-// (live), 5 returning (harmless). Non-hosts lay the same motes out
-// from the row and judge their own player. Exposed rides shieldDown.
+// Multiplayer: host-authoritative. Only the host spawns mobs, under
+// stable netIds boss11mob:<bossNetId>:<counter>, registered through
+// SpawnManager so the host broadcast puppets them on non-hosts.
+// Mote/portal state rides constructs rows [x, y, 32 + count*8, state]:
+// 0 lane telegraph, 1 sweeping string, 2 orbit ring, 3 converge
+// marker, 4 converge ball (live), 5 returning (harmless),
+// 6 spawn portal. Exposed rides shieldDown.
 export default class Boss11 extends BaseEnemy {
     static MAX_HEALTH = 420;
     static FRAME = 160;
@@ -80,8 +73,10 @@ export default class Boss11 extends BaseEnemy {
         this.knockPower = 200;
         this.phase = 1;
         this.gen = 0;
-        this.mode = 'idle';   // idle | orbit | split | converge | reform | roar
-        this.packSize = 6;
+        this.mode = 'idle';   // idle | call | protect | expose | roar
+        this.packSize = 10;
+        this.summonCounter = 0;
+        this.wavePlan = [];
         this.groups = [];
         this.remoteRows = [];
         this.shieldDown = false;
@@ -106,7 +101,9 @@ export default class Boss11 extends BaseEnemy {
         this.introShown = false;
         this.awake = false;
         this.mode = 'idle';
-        this.packSize = 6;
+        this.packSize = 10;
+        this.summonCounter = 0;
+        this.wavePlan = [];
         this.shieldDown = false;
         this.unlockBossArena();
         this.clearConstructs(true);
@@ -122,7 +119,7 @@ export default class Boss11 extends BaseEnemy {
         super.preUpdate(time, delta);
         if (this.dead) return;
         const wasIntro = this.introShown;
-        this.tryBossIntro('THE SWARM CONDUCTOR', 'JUMP THE CYAN. STAY UNDER THE PINK.', K.insideTrigger(this), K.introLockRects(this));
+        this.tryBossIntro('THE SWARM CONDUCTOR', 'KILL THE CHOIR. THEN STRIKE.', K.insideTrigger(this), K.introLockRects(this));
         if (!this.gfx?.active) this.gfx = this.scene.add.graphics().setDepth(846);
         if (this.isRemote) {
             this.syncRemotePhase(0.66, 0.33);
@@ -134,7 +131,7 @@ export default class Boss11 extends BaseEnemy {
         }
         if (!wasIntro && this.introShown) {
             this.awake = true;
-            this.startOrbit(this.scene.time.now);
+            this.startCall(this.scene.time.now);
         }
         if (this.awake) { this.tickAI(); K.clampToArena(this, 50); }
         else this.setVelocity(0, 0);
@@ -143,10 +140,7 @@ export default class Boss11 extends BaseEnemy {
         this.updateBossBarVisibility();
     }
 
-    exposed() {
-        if (this.mode === 'split') return (this.scene?.time?.now ?? 0) < (this.splitOpenUntil ?? 0);
-        return this.mode === 'converge';
-    }
+    exposed() { return this.mode === 'expose'; }
 
     restoreTint() {
         if (this.mode === 'roar') { this.setTint(0xffffff); return; }
@@ -210,6 +204,18 @@ export default class Boss11 extends BaseEnemy {
             g.lineStyle(4, Boss11.COLOR, 0.9).strokeCircle(gr.x, gr.y, 46);
             g.lineBetween(gr.x - 24, gr.y - 24, gr.x + 24, gr.y + 24).lineBetween(gr.x - 24, gr.y + 24, gr.x + 24, gr.y - 24);
         }
+        if (gr.kind === 'portal') {
+            const pulse = 26 + Math.sin(now / 90) * 5;
+            g.lineStyle(4, Boss11.COLOR, 0.95).strokeCircle(gr.x, gr.y, pulse);
+            g.lineStyle(2, 0xffffff, 0.9).strokeCircle(gr.x, gr.y, pulse * 0.55);
+            return;
+        }
+        if (gr.kind === 'portal') {
+            const pulse = 26 + Math.sin(now / 90) * 5;
+            g.lineStyle(4, Boss11.COLOR, 0.95).strokeCircle(gr.x, gr.y, pulse);
+            g.lineStyle(2, 0xffffff, 0.9).strokeCircle(gr.x, gr.y, pulse * 0.55);
+            return;
+        }
         const harmless = gr.kind === 'home' || (gr.kind === 'lane' && gr.stage === 'tele') || (gr.kind === 'ball' && !gr.live);
         for (const m of this.motePositions(gr, now)) {
             g.fillStyle(col, harmless ? 0.35 : 1).fillCircle(m.x, m.y, Boss11.MOTE_R);
@@ -218,7 +224,7 @@ export default class Boss11 extends BaseEnemy {
     }
 
     judgeGroup(gr, now) {
-        const harmless = gr.kind === 'home' || (gr.kind === 'lane' && gr.stage === 'tele') || (gr.kind === 'ball' && !gr.live);
+        const harmless = gr.kind === 'home' || gr.kind === 'portal' || (gr.kind === 'lane' && gr.stage === 'tele') || (gr.kind === 'ball' && !gr.live);
         if (harmless) return;
         const p = this.player;
         for (const m of this.motePositions(gr, now)) {
@@ -234,72 +240,130 @@ export default class Boss11 extends BaseEnemy {
     hoverY() { return this.groundTop - 330; }
     exposedY() { return this.groundTop - 220; }
 
-    startOrbit(now) {
-        this.mode = 'orbit';
-        this.groups = [{ kind: 'orbit', n: this.packSize, x: this.x, y: this.y }];
-        this.modeUntil = now + (this.phase === 3 ? 1500 : 2000) * this.rateMult;
-        this.stats.maxPack = Math.max(this.stats.maxPack, this.packSize);
-        this.setTexture('conductorIdle');
-        this.restoreTint();
+    waveTypes() {
+        if (this.phase === 1) return ['swarmer', 'swarmer', 'swarmer'];
+        if (this.phase === 2) return ['swarmer', 'swarmer', 'swarmer', 'spitter'];
+        return ['swarmer', 'swarmer', 'swarmer', 'spitter', 'needler'];
     }
 
-    startSplit(now) {
-        // Strings are capped at MAX_STRING motes so every LOW string can be
-        // cleared inside one jump (4 motes pass a standing player in ~0.4s;
-        // the jump keeps your feet over the lane for ~1.1s). A bigger pack
-        // means MORE strings, not longer ones.
-        const n = this.packSize;
-        const k = Math.max(this.phase === 1 ? 2 : 3, Math.ceil(n / Boss11.MAX_STRING));
-        const sizes = [];
-        for (let i = 0; i < k; i++) sizes.push(Math.floor(n / k) + (i < n % k ? 1 : 0));
-        const speed = (this.phase === 3 ? 400 : 340) / this.rateMult;
-        const stagger = (this.phase === 3 ? 1400 : 1600) * this.rateMult;
-        const tele = Math.max(700, 900 * this.rateMult);
-        let lanes = [];
-        for (let i = 0; i < k; i++) lanes.push(i % 2 === 0 ? 'low' : 'high');
-        if (Math.random() < 0.5) lanes = lanes.map((l) => (l === 'low' ? 'high' : 'low'));
-        let dir = this.stats.cycles % 2 === 0 ? 1 : -1;
-        // Strings always launch from the wall FAR from you, never on top of you.
-        const pl = this.nearestPlayer();
-        if (pl && pl.x - this.arenaLeft < 360) dir = -1;
-        else if (pl && this.arenaRight - pl.x < 360) dir = 1;
-        this.groups = sizes.map((sz, i) => {
-            const len = (sz - 1) * Boss11.SPACING;
-            const x0 = dir > 0 ? this.arenaLeft + 40 + len / 2 : this.arenaRight - 40 - len / 2;
-            const x1 = dir > 0 ? this.arenaRight + len / 2 + 20 : this.arenaLeft - len / 2 - 20;
-            const lane = lanes[i];
-            const y = lane === 'low' ? this.groundTop - 26 : this.groundTop - 128;
-            return { kind: 'lane', lane, n: sz, x: x0, y, dir, x1, speed, stage: 'wait', startAt: now + i * stagger, teleMs: tele };
+    // Summoned mobs alive right now, found by netId prefix so host
+    // failover (puppets waking under a new host) still counts them.
+    aliveSummoned() {
+        const sm = this.scene?.spawnManager;
+        if (!sm) return [];
+        const prefix = `boss11mob:${this.netId ?? 'boss11'}:`;
+        return [...sm.netEnemies.values()].filter((e) =>
+            e.netId?.startsWith(prefix) && e.active && !e.dead && e.health > 0);
+    }
+
+    // Floor-safe spawn spots spread across the arena, never within
+    // 150px of a player. Needlers perch higher (ranged-only ledge mob).
+    planWave() {
+        const types = this.waveTypes();
+        const room = Math.max(0, 6 - this.aliveSummoned().length);
+        const L = this.arenaLeft + 110, R = this.arenaRight - 110;
+        const players = [];
+        this.forEachLivePlayer((pl) => players.push(pl));
+        return types.slice(0, room).map((type, i) => {
+            let x = L + (R - L) * (i + 0.5) / types.length + (Math.random() - 0.5) * 50;
+            for (const pl of players) {
+                if (Math.abs(x - pl.x) < 150) x = Phaser.Math.Clamp(pl.x + (x >= pl.x ? 170 : -170), L, R);
+            }
+            const y = type === 'needler' ? this.groundTop - 210 : this.groundTop - 60;
+            const p = this.nudgeDropPoint(x, y);
+            return { type, x: p.x, y: p.y };
         });
-        this.mode = 'split';
-        this.splitOpenUntil = now + (this.phase === 1 ? 3500 : this.phase === 2 ? 3000 : 2600);
-        this.stats.lanes += k;
-        this.note('split', { lanes: lanes.join('+'), sizes: sizes.join('+'), dir, phase: this.phase });
-        this.setTexture('conductorExposed');
+    }
+
+    startCall(now) {
+        this.mode = 'call';
+        this.wavePlan = this.planWave();
+        this.modeUntil = now + 800;
+        this.groups = [
+            { kind: 'orbit', n: this.packSize, x: this.x, y: this.y },
+            ...this.wavePlan.map((w) => ({ kind: 'portal', n: 1, x: w.x, y: w.y })),
+        ];
+        this.setTexture('conductorIdle');
         this.restoreTint();
-        K.floatText(this, 'THE PACK IS OUT — STRIKE', '#fde68a', -90);
+        this.note('call', { wave: this.wavePlan.map((w) => w.type).join('+'), phase: this.phase });
         playSound(this.scene, 'energysound', { detune: -500, volume: 0.35 });
     }
 
-    startConverge(now, p) {
-        const x = Phaser.Math.Clamp(p.x, this.arenaLeft + 60, this.arenaRight - 60);
-        const y = Phaser.Math.Clamp(p.y, this.ceilingY + 60, this.groundTop - 44);
-        this.groups = [{ kind: 'ball', n: this.packSize, x, y, live: false, liveAt: now + Math.max(800, 1000 * this.rateMult), endAt: now + Math.max(800, 1000 * this.rateMult) + 400 }];
-        this.mode = 'converge';
+    spawnWave(now) {
+        const sm = this.scene.spawnManager;
+        const hp = { swarmer: 3, spitter: 12, needler: 8 };
+        for (const w of this.wavePlan) {
+            if (this.aliveSummoned().length >= 6) break;
+            const netId = `boss11mob:${this.netId ?? 'boss11'}:${this.summonCounter++ % 24}`;
+            sm?.spawnSummoned(w.type, w.x, w.y, hp[w.type] ?? 3, netId);
+        }
+        this.wavePlan = [];
+        this.mode = 'protect';
+        this.protectUntil = now + 12000;
+        this.laneAt = now + 1800;
+        this.ballAt = this.phase >= 2 ? now + 5500 : Infinity;
+        this.groups = [{ kind: 'orbit', n: this.packSize, x: this.x, y: this.y }];
+        this.stats.cycles++;
+        this.note('protect', { alive: this.aliveSummoned().length });
+        K.floatText(this, 'KILL THE CHOIR', '#c7d2fe', -90);
+    }
+
+    startExpose(now) {
+        this.mode = 'expose';
+        this.modeUntil = now + (this.phase === 1 ? 1800 : this.phase === 2 ? 1600 : 1400);
+        this.groups = [{ kind: 'home', n: this.packSize, x: this.x, y: this.y }];
         this.setTexture('conductorExposed');
         this.restoreTint();
-        this.stats.converges++;
-        this.note('converge', { x: Math.round(x), y: Math.round(y) });
+        this.note('expose', { dur: this.modeUntil - now });
+        K.floatText(this, 'EXPOSED — STRIKE', '#fde68a', -90);
         playSound(this.scene, 'energysound', { detune: 300, volume: 0.3 });
     }
 
-    startReform(now) {
-        this.mode = 'reform';
-        this.setTexture('conductorIdle');
-        this.restoreTint();
-        const cx = (this.arenaLeft + this.arenaRight) / 2;
-        this.groups = [{ kind: 'home', n: this.packSize, x: this.groups[0]?.x ?? cx, y: this.ceilingY + 90 }];
-        this.modeUntil = now + 900;
+    // Command beat: one lane string (low = jump, high = stay grounded),
+    // launched from the wall far from the player.
+    launchLane(now) {
+        const lane = Math.random() < 0.5 ? 'low' : 'high';
+        const n = 4, len = (n - 1) * Boss11.SPACING;
+        const p = this.nearestPlayer();
+        let dir = this.stats.cycles % 2 === 0 ? 1 : -1;
+        if (p && p.x - this.arenaLeft < 360) dir = -1;
+        else if (p && this.arenaRight - p.x < 360) dir = 1;
+        const x0 = dir > 0 ? this.arenaLeft + 40 + len / 2 : this.arenaRight - 40 - len / 2;
+        const x1 = dir > 0 ? this.arenaRight + len / 2 + 20 : this.arenaLeft - len / 2 - 20;
+        this.groups.push({ kind: 'lane', lane, n, x: x0, dir, x1,
+            y: lane === 'low' ? this.groundTop - 26 : this.groundTop - 128,
+            speed: (this.phase === 3 ? 400 : 340) / this.rateMult,
+            stage: 'tele', startAt: now, teleMs: Math.max(700, 900 * this.rateMult) });
+        this.stats.lanes++;
+        this.note('lane', { lane, dir });
+    }
+
+    launchBall(now, p) {
+        const x = Phaser.Math.Clamp(p.x, this.arenaLeft + 60, this.arenaRight - 60);
+        const y = Phaser.Math.Clamp(p.y, this.ceilingY + 60, this.groundTop - 44);
+        const tele = Math.max(800, 1000 * this.rateMult);
+        this.groups.push({ kind: 'ball', n: this.packSize, x, y, live: false, liveAt: now + tele, endAt: now + tele + 400 });
+        this.stats.converges++;
+        this.note('converge', { x: Math.round(x), y: Math.round(y) });
+    }
+
+    tickGroups(now, dt) {
+        for (const gr of this.groups) {
+            if (gr.kind === 'orbit' || gr.kind === 'home') { gr.x = this.x; gr.y = this.y; }
+            if (gr.kind === 'lane') {
+                if (gr.stage === 'tele' && now >= gr.startAt + gr.teleMs) gr.stage = 'live';
+                if (gr.stage === 'live') {
+                    gr.x += gr.dir * gr.speed * dt;
+                    if ((gr.x - gr.x1) * gr.dir >= 0) gr.stage = 'done';
+                }
+            }
+            if (gr.kind === 'ball') {
+                if (!gr.live && now >= gr.liveAt) { gr.live = true; this.scene.cameras.main.shake(90, 0.003); }
+                if (now >= gr.endAt) gr.stage = 'done';
+            }
+            this.judgeGroup(gr, now);
+        }
+        this.groups = this.groups.filter((gr) => gr.stage !== 'done');
     }
 
     tickAI() {
@@ -309,61 +373,32 @@ export default class Boss11 extends BaseEnemy {
         const p = this.nearestPlayer();
         if (this.mode === 'roar') {
             K.driftTo(this, cx, this.hoverY(), 160);
-            for (const gr of this.groups) { gr.x = this.x; gr.y = this.y; }
+            this.tickGroups(now, dt);
             if (now > this.roarUntil) {
-                // A new phase grows the pack too.
-                this.packSize = Math.min(Boss11.MAX_MOTES, this.packSize + 2);
-                this.startOrbit(now);
+                if (this.aliveSummoned().length) { this.mode = 'protect'; this.protectUntil = now + 12000; this.laneAt = now + 1800; this.ballAt = this.phase >= 2 ? now + 5500 : Infinity; }
+                else this.startCall(now);
             }
             return;
         }
-        if (this.mode === 'orbit') {
+        if (this.mode === 'call') {
+            K.driftTo(this, cx, this.hoverY(), 180);
+            this.tickGroups(now, dt);
+            if (now >= this.modeUntil) this.spawnWave(now);
+            return;
+        }
+        if (this.mode === 'protect') {
             const tx = p ? Phaser.Math.Clamp(p.x, this.arenaLeft + 140, this.arenaRight - 140) : cx;
             K.driftTo(this, tx, this.hoverY(), 180);
-            const gr = this.groups[0];
-            gr.x = this.x; gr.y = this.y;
-            this.judgeGroup(gr, now);
-            if (now >= this.modeUntil) this.startSplit(now);
+            if (now >= this.laneAt) { this.launchLane(now); this.laneAt = Infinity; }
+            if (p && now >= this.ballAt) { this.launchBall(now, p); this.ballAt = Infinity; }
+            this.tickGroups(now, dt);
+            if (!this.aliveSummoned().length || now >= this.protectUntil) this.startExpose(now);
             return;
         }
-        if (this.mode === 'split') {
-            if (!this.exposed() && this.texture.key === 'conductorExposed') { this.setTexture('conductorIdle'); this.restoreTint(); }
-            const tx = p ? Phaser.Math.Clamp(p.x + 220 * (p.x < cx ? 1 : -1), this.arenaLeft + 120, this.arenaRight - 120) : cx;
-            K.driftTo(this, tx, this.exposedY(), 160);
-            let pending = 0;
-            for (const gr of this.groups) {
-                if (gr.stage === 'wait' && now >= gr.startAt) { gr.stage = 'tele'; this.note('tele', { lane: gr.lane }); }
-                if (gr.stage === 'tele' && now >= gr.startAt + gr.teleMs) { gr.stage = 'live'; this.note('live', { lane: gr.lane }); }
-                if (gr.stage === 'live') { gr.x += gr.dir * gr.speed * dt; if ((gr.x - gr.x1) * gr.dir >= 0) gr.stage = 'done'; }
-                if (gr.stage !== 'done') pending++;
-                if (gr.stage === 'live') this.judgeGroup(gr, now);
-            }
-            this.groups = this.groups.filter((gr) => gr.stage !== 'done');
-            if (!pending) {
-                if (this.phase >= 2 && p) this.startConverge(now, p);
-                else this.startReform(now);
-            }
-            return;
-        }
-        if (this.mode === 'converge') {
-            K.driftTo(this, this.x, this.exposedY(), 120);
-            const gr = this.groups[0];
-            if (!gr.live && now >= gr.liveAt) { gr.live = true; this.scene.cameras.main.shake(90, 0.003); }
-            if (gr.live) this.judgeGroup(gr, now);
-            if (now >= gr.endAt) this.startReform(now);
-            return;
-        }
-        if (this.mode === 'reform') {
-            K.driftTo(this, this.x, this.hoverY(), 200);
-            const gr = this.groups[0];
-            const k = Math.min(1, dt * 6);
-            gr.x += (this.x - gr.x) * k; gr.y += (this.y - gr.y) * k;
-            if (now >= this.modeUntil) {
-                this.stats.cycles++;
-                this.packSize = Math.min(Boss11.MAX_MOTES, this.packSize + 2);
-                this.note('reform', { pack: this.packSize });
-                this.startOrbit(now);
-            }
+        if (this.mode === 'expose') {
+            K.driftTo(this, this.x, this.exposedY(), 200);
+            this.tickGroups(now, dt);
+            if (now >= this.modeUntil) this.startCall(now);
             return;
         }
         this.setVelocity(0, 0);
@@ -381,7 +416,6 @@ export default class Boss11 extends BaseEnemy {
                 this.phase = ph;
                 this.stats.phaseChanges++;
                 this.note('phase', { phase: ph });
-                // The pack snaps home for the roar (harmless).
                 this.mode = 'roar';
                 this.groups = [{ kind: 'home', n: this.packSize, x: this.x, y: this.y }];
                 this.roarUntil = this.scene.time.now + 1000;
@@ -409,6 +443,7 @@ export default class Boss11 extends BaseEnemy {
             let s;
             if (gr.kind === 'orbit') s = 2;
             else if (gr.kind === 'home') s = 5;
+            else if (gr.kind === 'portal') s = 6;
             else if (gr.kind === 'ball') s = gr.live ? 4 : 3;
             else if (gr.stage === 'tele') s = 0;
             else if (gr.stage === 'live') s = 1;
@@ -432,6 +467,7 @@ export default class Boss11 extends BaseEnemy {
             else if (s === 2) groups.push({ kind: 'orbit', n, x, y });
             else if (s === 3 || s === 4) groups.push({ kind: 'ball', live: s === 4, n, x, y });
             else if (s === 5) groups.push({ kind: 'home', n, x, y });
+            else if (s === 6) groups.push({ kind: 'portal', n: 1, x, y });
         }
         this.groups = groups;
     }
@@ -449,7 +485,7 @@ export default class Boss11 extends BaseEnemy {
         this.groups = [];
         if (!remote && this.introShown) {
             this.awake = true;
-            this.startOrbit(this.scene?.time?.now ?? 0);
+            this.startCall(this.scene?.time?.now ?? 0);
         }
     }
 
@@ -472,6 +508,11 @@ export default class Boss11 extends BaseEnemy {
         this.gfx?.destroy(); this.gfx = null;
     }
 
+    dismissSummoned() {
+        if (this.isRemote) return;
+        for (const e of this.aliveSummoned()) { e.health = 0; e.dead = true; e.deactivate(); }
+    }
+
     die(player) {
         this.scene.player?.playerUI?.hideBossBar(this);
         this.barVisible = false;
@@ -479,6 +520,7 @@ export default class Boss11 extends BaseEnemy {
         this.dead = true;
         this.note('scatter', { pack: this.packSize });
         this.clearConstructs(false);
+        this.dismissSummoned();
         this.payBossBounty(player ?? this.scene.player, 'boss11RewardPaid', 500);
         this.armBossRematch(() => this.scene.spawnManager?.spawnBoss11(this.homeX, this.homeY));
         this.emit('die', player);

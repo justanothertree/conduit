@@ -1,6 +1,7 @@
 import GameManager from "./GameManager.js";
 import Bullet from "./bullet.js";
 import { playSound } from "./soundUtils.js";
+import { rollBossCard } from "./cardPickup.js";
 
 export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     constructor(scene, x, y, id = 'duck', health = 1) {
@@ -1020,6 +1021,16 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         // Editor play-test: don't burn the one-time first-kill flag.
         if (!this.scene.editorPlaytest) GameManager.flags[rewardFlag] = true;
         player.updateMoney(reward);
+        this.dropBossCard();
+    }
+
+    // Random card on every boss kill (B7), per-client local drop so
+    // each player gets their own. In addition to first-kill loot.
+    dropBossCard() {
+        const sm = this.scene.spawnManager;
+        if (!sm) return;
+        const p = this.nudgeDropPoint(this.x, this.y - 100);
+        sm.spawnCard(p.x, p.y, null, rollBossCard(this.rematch));
     }
 
     // First-kill loot: two persistent shards plus one weapon card, dropped

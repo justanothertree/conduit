@@ -11,7 +11,7 @@ import Boss8 from "./enemyBoss8.js"
 import Boss9 from "./enemyBoss9.js"
 import Boss10 from "./enemyBoss10.js"
 import Boss11 from "./enemyBoss11.js"
-import Boss12 from "./enemyBoss12.js"
+import Boss12, { Boss12Body } from "./enemyBoss12.js";
 import Boss13 from "./enemyBoss13.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
@@ -72,6 +72,8 @@ const GROUP_DEFS = [
     ['boss10Group', Boss10, { allowGravity: false }, 'enemyHit', true, false],
     ['boss11Group', Boss11, { allowGravity: false }, 'enemyHit', true, false],
     ['boss12Group', Boss12, { allowGravity: false }, 'enemyHit', true, false],
+    // Decoy troupe bodies (D4c): real child bodies, float like the boss.
+    ['boss12bGroup', Boss12Body, { allowGravity: false }, 'enemyHit', true, false],
     ['boss13Group', Boss13, { allowGravity: false }, 'enemyHit', true, false],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
@@ -120,6 +122,7 @@ const REMOTE_SPAWNS = [
     ['boss10', 'spawnBoss10', false],
     ['boss11', 'spawnBoss11', false],
     ['boss12', 'spawnBoss12', false],
+    ['boss12b', 'spawnBoss12Body', true],
     ['boss13', 'spawnBoss13', false],
     ['miniboss', 'spawnMiniboss', false],
 ];
@@ -383,14 +386,41 @@ export default class SpawnManager {
         return this._spawnBoss(this.boss10Group, 'boss10', x, y, obj, Boss10.MAX_HEALTH, 'boss10RewardPaid', isRemote, id);
     }
 
-    // The Swarm Conductor (growing mote pack, lanes + converge). Editor/community.
+    // The Swarm Conductor (summons real mobs; shielded while they live). Editor/community.
     spawnBoss11(x, y, obj, isRemote = false, id = null) {
         return this._spawnBoss(this.boss11Group, 'boss11', x, y, obj, Boss11.MAX_HEALTH, 'boss11RewardPaid', isRemote, id);
     }
 
-    // The Decoy (afterimages; the real one casts a shadow). Editor/community.
+    // The Decoy (troupe of real bodies, one shared HP pool). Editor/community.
     spawnBoss12(x, y, obj, isRemote = false, id = null) {
         return this._spawnBoss(this.boss12Group, 'boss12', x, y, obj, Boss12.MAX_HEALTH, 'boss12RewardPaid', isRemote, id);
+    }
+
+    // One Decoy troupe body (D4c). Pooled like a regular enemy; health
+    // mirrors the shared pool for the wire, damage forwards to the
+    // controller. Reuses a live body already registered under the id
+    // (host failover: puppet bodies wake and the new host re-scatters).
+    spawnBoss12Body(x, y, obj, health = Boss12.MAX_HEALTH, isRemote = false, id = null) {
+        const existing = id ? this.netEnemies.get(id) : null;
+        if (existing && existing.active && !existing.dead) {
+            existing.activate(x, y, health);
+            return this.registerNetEnemy(existing, 'boss12b', x, y, isRemote, id);
+        }
+        return this._spawnPooledEnemy(this.boss12bGroup, Boss12Body, 'boss12b', x, y, health, isRemote, id);
+    }
+
+    // Host-side boss summon (D4b): one real mob under a stable netId so
+    // the host broadcast carries it and non-hosts puppet it. Local spawn
+    // (isRemote=false) — only the host ever calls this.
+    spawnSummoned(type, x, y, health, netId) {
+        const table = {
+            swarmer: [this.swarmerGroup, Swarmer],
+            spitter: [this.spitterGroup, Spitter],
+            needler: [this.needlerGroup, Needler],
+        };
+        const row = table[type];
+        if (!row) return null;
+        return this._spawnPooledEnemy(row[0], row[1], type, x, y, health, false, netId);
     }
 
     // The Reshuffler (rebuilds the route, seals the old entry). Editor/community.

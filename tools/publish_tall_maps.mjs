@@ -26,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 import {
   validateMapStructure, checkFinishReachable, validateShortString,
 } from '../server/mapValidation.js';
+import { saveMapToken, redacted } from './map_tokens.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -109,7 +110,8 @@ for (const { entry, map } of batch) {
     }),
   });
   const body = await res.json().catch(() => ({}));
-  console.log(entry.slug, res.status, body);
+  saveMapToken(body.code, body.deleteToken);
+  console.log(entry.slug, res.status, redacted(body));
   if (!res.ok || !body.code) {
     console.error('stopping batch at first failure '
       + '(publish limit is 5/hour — do not retry blindly)');

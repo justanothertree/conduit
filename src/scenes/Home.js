@@ -230,7 +230,7 @@ export default class Home extends BaseGame {
         // makes the double overlap geometrically impossible too.
         this._portalTransitioning = false;
         this.physics.add.overlap(this.player, this.portals, (player, portal) => {
-            if (this._portalTransitioning) return;
+            if (this._portalTransitioning || player.downed) return;
             if (portal.targetScene && this.scene.key !== portal.targetScene) {
                 this._portalTransitioning = true;
                 GameManager.useLastLocation = false;

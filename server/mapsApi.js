@@ -14,17 +14,23 @@
 //     BFS (walk/fall/ground-jump only) is advisory — a map the BFS
 //     can't verify is still accepted with a playtest clear attached
 //     and stored needs_review, since wall-climb/momentum/flap routes
-//     are legit but unmodeled.
-//   GET  /api/maps?sort=new|plays  -> {maps:[{code,title,author,plays,created_at}]}
-//   GET  /api/maps/:code           -> {code,title,author,map,plays,created_at}
+//     are legit but unmodeled. Race maps (map mode property 'race',
+//     no enemies/bosses — see mapValidation.js) always need a
+//     playtest clear; their mode is stored in maps.mode.
+//   GET  /api/maps?sort=new|plays  -> {maps:[{code,title,author,mode,plays,created_at}]}
+//   GET  /api/maps/:code           -> {code,title,author,map,mode,plays,created_at}
 //   POST /api/maps/:code/play      -> {ok:true}
 //   POST /api/maps/:code/times     {name, time} -> 201 {ok:true}
 //   GET  /api/maps/:code/times     -> {times:[{name,time,created_at}]} top 50
+//   DELETE /api/maps/:code (X-Delete-Token header) -> 204, soft-hide.
+//     Token is returned once at publish; only its sha256 is stored.
+//     Optional admin: MAPS_ADMIN_TOKEN env (absent by default) as
+//     Bearer may hide any map. Unknown/wrong/missing all read 404.
 // Hidden maps read as 404 everywhere. Built-in level boards
 // (JSONBin) are untouched by this module.
 
 import express from 'express';
-import { randomInt, createHash } from 'node:crypto';
+import { randomInt, randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import {
   validateMapStructure, validateShortString, checkFinishReachable, TILE,
 } from './mapValidation.js';
@@ -38,7 +44,7 @@ if (!useSupabase) {
 
 // --- Storage layer: two backends, one shape ---
 // Row shapes mirror the SQL tables: maps {code,title,author,json,
-// route_tiles,plays,hidden,created_at}, times {map_code,
+// mode,route_tiles,plays,hidden,created_at}, times {map_code,
 // player_name,time_seconds,created_at}.
 
 const memMaps = new Map(); // code -> row
@@ -62,6 +68,13 @@ async function sb(path, options = {}) {
   return text ? JSON.parse(text) : null;
 }
 
+// Live table may predate an optional column (migration not run
+// yet): PostgREST reports it as a schema-cache/column error.
+function missingColumn(e) {
+  return /needs_review|delete_token_hash|column|PGRST204|schema cache/i
+    .test(e.message);
+}
+
 const store = {
   async insertMap(row) {
     if (!useSupabase) {
@@ -77,14 +90,16 @@ const store = {
     } catch (e) {
       if (String(e.message).includes('409')
           || String(e.message).includes('duplicate')) return false;
-      // Live table may predate the needs_review column (migration
-      // not run yet): retry once without the flag rather than
-      // failing the publish. The flag is only sent when true, so
-      // ordinary publishes never depend on the column existing.
-      if ('needs_review' in row
-          && /needs_review|column|PGRST204|schema cache/i.test(e.message)) {
-        const { needs_review: _dropped, ...rest } = row;
-        console.warn('maps.needs_review column missing — inserting without flag; run supabase-migration.sql');
+      // Live table may predate an optional column (needs_review,
+      // delete_token_hash, mode — migration not run yet): retry
+      // once without them rather than failing the publish. (A race
+      // map stored this way keeps mode in its JSON; the maps.mode
+      // column/badge need the migration.)
+      if (missingColumn(e)) {
+        const {
+          needs_review: _nr, delete_token_hash: _dth, mode: _mode, ...rest
+        } = row;
+        console.warn('maps optional column missing — inserting without it; run supabase-migration.sql');
         try {
           await sb('maps', { method: 'POST', body: JSON.stringify(rest),
             headers: { Prefer: 'return=minimal' } });
@@ -109,8 +124,15 @@ const store = {
     }
     const order = sort === 'plays'
       ? 'plays.desc,created_at.desc' : 'created_at.desc';
-    return sb(`maps?select=code,title,author,plays,created_at`
-      + `&hidden=eq.false&order=${order}&limit=100`);
+    try {
+      return await sb(`maps?select=code,title,author,mode,plays,created_at`
+        + `&hidden=eq.false&order=${order}&limit=100`);
+    } catch (e) {
+      if (!missingColumn(e)) throw e;
+      console.warn('maps.mode missing — listing without it; run supabase-migration.sql');
+      return sb(`maps?select=code,title,author,plays,created_at`
+        + `&hidden=eq.false&order=${order}&limit=100`);
+    }
   },
 
   async getMap(code) {
@@ -118,9 +140,39 @@ const store = {
       const m = memMaps.get(code);
       return m && !m.hidden ? m : null;
     }
-    const rows = await sb('maps?select=code,title,author,json,route_tiles,'
-      + `plays,created_at&code=eq.${encodeURIComponent(code)}&hidden=eq.false`);
-    return rows?.[0] ?? null;
+    const where = `&code=eq.${encodeURIComponent(code)}&hidden=eq.false`;
+    try {
+      const rows = await sb('maps?select=code,title,author,json,route_tiles,'
+        + `mode,plays,created_at${where}`);
+      return rows?.[0] ?? null;
+    } catch (e) {
+      if (!missingColumn(e)) throw e;
+      const rows = await sb('maps?select=code,title,author,json,route_tiles,'
+        + `plays,created_at${where}`);
+      return rows?.[0] ?? null;
+    }
+  },
+
+  async getDeleteTokenHash(code) {
+    if (!useSupabase) {
+      const m = memMaps.get(code);
+      return m && !m.hidden ? (m.delete_token_hash ?? null) : undefined;
+    }
+    const rows = await sb('maps?select=delete_token_hash'
+      + `&code=eq.${encodeURIComponent(code)}&hidden=eq.false`);
+    return rows?.[0] ? (rows[0].delete_token_hash ?? null) : undefined;
+  },
+
+  async hideMap(code) {
+    if (!useSupabase) {
+      const m = memMaps.get(code);
+      if (m) m.hidden = true;
+      return;
+    }
+    await sb(`maps?code=eq.${encodeURIComponent(code)}`, {
+      method: 'PATCH', body: JSON.stringify({ hidden: true }),
+      headers: { Prefer: 'return=minimal' },
+    });
   },
 
   async incrementPlays(code) {
@@ -208,6 +260,12 @@ function dedupeKey(req, map) {
   return `${clientIp(req)}:${hash}`;
 }
 
+// Stored mode, whitelisted for the client (pre-migration rows and
+// in-memory rows without one read as adventure).
+function publicMode(m) {
+  return m.mode === 'race' || m.mode === 'boss' ? m.mode : 'adventure';
+}
+
 export function registerMapsApi(app) {
   // 1536kb: a max-area tall map (200x400, 4 tile layers) is ~640kb
   // of mostly-zero tile data compacted, more when densely painted.
@@ -256,6 +314,15 @@ export function registerMapsApi(app) {
         }
       }
 
+      // Race maps must carry a human playtest clear, BFS or not:
+      // the clear is the proof the route works at race pace.
+      if (checked.mode === 'race' && clearTime === null) {
+        return res.status(400).json({
+          error: 'race maps need a playtest clear — beat it in '
+            + 'editor Play, then publish',
+        });
+      }
+
       // Reachability BFS is advisory: it models walk, fall and one
       // ground jump (rise <= 2 tiles) — no flap, wall climbing or
       // momentum — so it rejects legit maps (Evan's). With a
@@ -285,6 +352,10 @@ export function registerMapsApi(app) {
         return res.status(200).json({ code: dup.code, deduped: true });
       }
 
+      // One-time delete token: returned once, only sha256 stored.
+      const deleteToken = randomBytes(24).toString('base64url');
+      const deleteTokenHash = createHash('sha256')
+        .update(deleteToken).digest('hex');
       for (let attempt = 0; attempt < 10; attempt++) {
         const code = newCode();
         const inserted = await store.insertMap({
@@ -292,7 +363,9 @@ export function registerMapsApi(app) {
           title: title.value,
           author: author.value || 'anonymous',
           json: body.map,
+          mode: checked.mode,
           route_tiles: checked.routeTiles,
+          delete_token_hash: deleteTokenHash,
           ...(needsReview ? { needs_review: true } : {}),
         });
         if (inserted) {
@@ -304,7 +377,7 @@ export function registerMapsApi(app) {
               if (v.expires <= Date.now()) recentPublishes.delete(k);
             }
           }
-          return res.status(201).json({ code });
+          return res.status(201).json({ code, deleteToken });
         }
       }
       return res.status(500).json({ error: 'could not allocate a map code' });
@@ -320,6 +393,7 @@ export function registerMapsApi(app) {
       const rows = await store.listMaps(sort);
       return res.json({ maps: rows.map((m) => ({
         code: m.code, title: m.title, author: m.author,
+        mode: publicMode(m),
         plays: m.plays, created_at: m.created_at,
       })) });
     } catch (e) {
@@ -336,6 +410,7 @@ export function registerMapsApi(app) {
       if (!m) return res.status(404).json({ error: 'map not found' });
       return res.json({
         code: m.code, title: m.title, author: m.author, map: m.json,
+        mode: publicMode(m),
         plays: m.plays, created_at: m.created_at,
       });
     } catch (e) {
@@ -411,6 +486,41 @@ export function registerMapsApi(app) {
       })) });
     } catch (e) {
       console.error('GET /api/maps/:code/times failed:', e.message);
+      return res.status(500).json({ error: 'server error' });
+    }
+  });
+
+  app.delete('/api/maps/:code', async (req, res) => {
+    try {
+      if (rateLimited(`delete:${clientIp(req)}`, 20, 3600_000)) {
+        return res.status(429).json({ error: 'delete rate limit (20/hour)' });
+      }
+      const code = String(req.params.code).toUpperCase();
+      const notFound = () => res.status(404).json({ error: 'map not found' });
+      if (!CODE_RE.test(code)) return notFound();
+      const storedHash = await store.getDeleteTokenHash(code);
+      if (storedHash === undefined) return notFound();
+      const supplied = req.headers['x-delete-token'];
+      let ok = false;
+      if (typeof supplied === 'string' && supplied.length <= 128 && storedHash) {
+        const h = createHash('sha256').update(supplied).digest();
+        const stored = Buffer.from(storedHash, 'hex');
+        ok = stored.length === h.length && timingSafeEqual(h, stored);
+      }
+      // Optional admin (Evan sets MAPS_ADMIN_TOKEN himself; absent
+      // by default, never logged).
+      const admin = process.env.MAPS_ADMIN_TOKEN || '';
+      const auth = req.headers.authorization || '';
+      if (!ok && admin && auth.startsWith('Bearer ')) {
+        const given = Buffer.from(auth.slice(7));
+        const want = Buffer.from(admin);
+        ok = given.length === want.length && timingSafeEqual(given, want);
+      }
+      if (!ok) return notFound();
+      await store.hideMap(code);
+      return res.status(204).end();
+    } catch (e) {
+      console.error('DELETE /api/maps/:code failed:', e.message);
       return res.status(500).json({ error: 'server error' });
     }
   });

@@ -130,6 +130,11 @@ export default class Inventory extends Phaser.Scene {
         // healthMax is derived live in Player.setStats() from
         // upgrades.shardShop.maxHealth — no stored value to fix up.
         this.player.setStats();
+        // Refresh live weapon objects too (same as purchaseUpgrade) —
+        // otherwise aura/sword/whip keep upgraded stats until reload.
+        this.player.leftWeapon?.setStats();
+        this.player.rightWeapon?.setStats();
+        this.player.aura?.setStats();
 
         // Refund half of Source spent (Source talents only; shards are
         // never refunded — they're finite).

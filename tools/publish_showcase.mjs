@@ -12,6 +12,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { saveMapToken, redacted } from './map_tokens.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const base = process.argv[2]
@@ -31,7 +32,8 @@ const res = await fetch(`${base}/api/maps`, {
   }),
 });
 const body = await res.json().catch(() => ({}));
-console.log(res.status, body);
+saveMapToken(body.code, body.deleteToken);
+console.log(res.status, redacted(body));
 if (res.ok && body.code) {
   console.log(`share link: https://justanothertree.github.io/conduit/#map=${body.code}`);
 }

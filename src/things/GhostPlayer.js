@@ -37,6 +37,15 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
 
     changeCollision(this, 40, 90, 0, 0);
 
+    // B6: downed ghosts are F-hold interactables (revive). Only
+    // interactable while downed; registered once here, removed in
+    // destroy(). Scene may not have interactGroup yet on very
+    // early construction — guarded.
+    this.isDowned = false;
+    this.isInteractable = false;
+    this.allowHold = true;
+    if (Array.isArray(scene.interactGroup)) scene.interactGroup.push(this);
+
     this.setDepth(8);
 
     this.createVisuals();
@@ -44,6 +53,82 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
 
   preUpdate(time, delta) {
     this.lerpPosition(delta);
+    if (this.isDowned) this._drawDownedRing();
+  }
+
+  // Bleed-out ring + revive progress, drawn above the body. The
+  // bleed fraction is estimated from when this client first saw
+  // dn=1 (25s), close enough for a ring.
+  _drawDownedRing() {
+    if (!this._downedRing) {
+      this._downedRing = this.scene.add.graphics().setDepth(4);
+      this.add(this._downedRing);
+      this._downedText = this.scene.add.text(0, -95, 'DOWNED — hold F', {
+        fontSize: '14px', color: '#ff8800', align: 'center',
+      }).setOrigin(0.5).setDepth(4);
+      this.add(this._downedText);
+    }
+    const g = this._downedRing;
+    g.clear();
+    const bleedLeft = Phaser.Math.Clamp(
+      1 - (this.scene.time.now - (this._downedSince ?? this.scene.time.now)) / 25000, 0, 1);
+    g.lineStyle(4, 0xff8800, 1);
+    g.beginPath();
+    g.arc(0, -70, 16, -Math.PI / 2, -Math.PI / 2 + bleedLeft * Math.PI * 2, false);
+    g.strokePath();
+    if (this._reviveProgress > 0) {
+      g.lineStyle(4, 0x7dff9a, 1);
+      g.beginPath();
+      g.arc(0, -70, 22, -Math.PI / 2,
+        -Math.PI / 2 + (this._reviveProgress / 2500) * Math.PI * 2, false);
+      g.strokePath();
+    }
+  }
+
+  _clearDownedVisuals() {
+    this._downedRing?.clear();
+    this._downedRing?.destroy();
+    this._downedRing = null;
+    this._downedText?.destroy();
+    this._downedText = null;
+    this._reviveProgress = 0;
+  }
+
+  // B6 revive hold: 2.5s of F within ~100px. Cancelled by release
+  // (stopHold on keyup-F), moving away, reviver taking damage, or
+  // the ghost getting up / dying. Completion asks the server,
+  // which validates scene/distance/downed before relaying.
+  interact(player) {
+    if (!this.isDowned || !player?.alive) return;
+    if (Phaser.Math.Distance.Between(player.x, player.y, this.x, this.y) > 110) return;
+    this.stopHold();
+    this._reviveProgress = 0;
+    this._revivePlayer = player;
+    this._reviveStartHealth = player.health;
+    this._reviveTimer = this.scene.time.addEvent({
+      delay: 50, loop: true,
+      callback: () => {
+        const pl = this._revivePlayer;
+        if (!this.isDowned || !pl?.alive || pl.health < this._reviveStartHealth
+          || Phaser.Math.Distance.Between(pl.x, pl.y, this.x, this.y) > 120) {
+          this.stopHold();
+          return;
+        }
+        this._reviveProgress += 50;
+        if (this._reviveProgress >= 2500) {
+          this.stopHold();
+          this.scene.network?.socket?.emit('reviveRequest', { targetId: this.id });
+        }
+      },
+    });
+    this.scene.events.once('shutdown', () => this.stopHold());
+  }
+
+  stopHold() {
+    this.scene?.time?.removeEvent(this._reviveTimer);
+    this._reviveTimer = null;
+    this._revivePlayer = null;
+    this._reviveProgress = 0;
   }
 
   createVisuals() {
@@ -95,6 +180,7 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
   }
 
   TakeDamage(x, y, damage = 1, stunDuration = 300) {
+    if (!Number.isFinite(stunDuration)) stunDuration = 300;
     const id = this.id;
     const data = { x, y, damage, stunDuration, id };
     this.scene.network.socket.emit('pvpDamageRequest', (data));
@@ -116,7 +202,16 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
 
   setGhostState(state) {
     if (!this.sprite) return;
-    const { x, y, f, a, c, j, jp, s, h, t, d, w, wj, wr, ws, slam, m, med, dead } = state;
+    const { x, y, f, a, c, j, jp, s, h, t, d, w, wj, wr, ws, slam, m, med, dead, dn } = state;
+    this.isDowned = !!dn;
+    this.isDead = !!dead && !this.isDowned;
+    this.isInteractable = this.isDowned;
+    if (this.isDowned && !this._downedSince) this._downedSince = this.scene.time.now;
+    if (!this.isDowned && this._downedSince) {
+      this._downedSince = null;
+      this.stopHold();
+      this._clearDownedVisuals();
+    }
     if (this.prevX === undefined) {
       this.prevX = x;
       this.prevY = y;
@@ -143,14 +238,16 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
     // RETURNS, so its else never runs when dead is true: the t
     // branch's else is likewise guarded by !dead, or a dead ghost
     // would end up cyan instead of red. Same calls, same order.
-    if (dead) {
+    if (this.isDowned) {
+      this.sprite.setTint('0xFF8800');
+    } else if (dead) {
       this.sprite.setTint('0xFF0000');
     } else {
       this.sprite.setTint(this.baseTint);
     }
-    if (t) {
+    if (t && !this.isDowned) {
       this.sprite.setTint('0xFF0000');
-    } else if (!dead) {
+    } else if (!dead && !this.isDowned) {
       this.sprite.setTint(this.baseTint);
     }
 
@@ -247,6 +344,12 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
 
 
   destroy() {
+    this.stopHold();
+    this._clearDownedVisuals();
+    if (Array.isArray(this.scene?.interactGroup)) {
+      const i = this.scene.interactGroup.indexOf(this);
+      if (i >= 0) this.scene.interactGroup.splice(i, 1);
+    }
     // Ghost attack FX live on the scene (not on this container) and
     // self-destroy on a timer — but a player leaving mid-swing must not
     // leave a stale sprite behind, so destroy any still tracked here.
@@ -280,6 +383,12 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
 
   _destroyGhostFx(obj) {
     if (!obj) return;
+    if (obj === this._darkOrbFx) {
+      this._darkOrbFx = null;
+      this.scene?.time?.removeEvent(this._darkOrbExpiry);
+      this._darkOrbExpiry = null;
+      this.scene?.tweens?.killTweensOf(obj);
+    }
     if (obj.deactivateTimer) this.scene?.time?.removeEvent(obj.deactivateTimer);
     if (obj.active) obj.destroy();
     const i = this._ghostFx?.indexOf(obj);
@@ -360,44 +469,67 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
     this._destroyGhostFxAfter(whip, 250);
   }
 
-  ghostDarkOrb({ start, velocity }) {
+  ghostDarkOrb({ start }) {
+    this._ensureDarkOrbFx(start.x, start.y, 0.35);
+  }
+
+  // B3: one ghost orb per player, driven by the owner's streamed
+  // darkorbState (~10Hz): tween to each reported x/y/scale over
+  // 100ms so the curve other players see is the curve that damages
+  // them. d=1 plays the detonate look and destroys 200ms later;
+  // 3s with no update (owner died / left / disconnected) also
+  // destroys it — no orphan sprites.
+  _ensureDarkOrbFx(x, y, scale) {
     const scene = this.scene;
-    if (!scene?.anims) return;
+    if (!scene?.anims) return null;
     this._ensureGhostAnim('darkorb', () => scene.anims.create({
       key: 'darkorb',
       frames: scene.anims.generateFrameNumbers('darkorb', { start: 0, end: 3 }),
       frameRate: 10,
       repeat: -1,
     }));
-    // A real DarkOrbProjectile needs a pointer (its preUpdate steers
-    // toward it every frame) and joins weaponGroup with a damage tick, so
-    // the ghost orb is a plain sprite tweened straight ahead instead:
-    // the real orb steers at 200 px/s, so 2.5s of flight is 500px.
-    const orb = scene.add.sprite(start.x, start.y, 'darkorb')
-      .setScale(0.35).setDepth(101).setAlpha(0.5);
+    if (this._darkOrbFx?.active) return this._darkOrbFx;
+    const orb = scene.add.sprite(x, y, 'darkorb')
+      .setScale(scale).setDepth(101).setAlpha(0.5);
     orb.play('darkorb');
-    this._trackGhostFx(orb);
-    const len = Math.sqrt(velocity.x * velocity.x + velocity.y * velocity.y) || 1;
-    scene.tweens.add({
-      targets: orb,
-      x: start.x + (velocity.x / len) * 500,
-      y: start.y + (velocity.y / len) * 500,
-      duration: 2500,
-      ease: 'Linear',
-    });
     scene.tweens.add({ targets: orb, angle: 360, duration: 2000, repeat: -1, ease: 'Linear' });
-    scene.tweens.add({ targets: orb, scaleX: 0.45, scaleY: 0.45, duration: 2500, ease: 'Linear' });
-    // Match the real orb's 2.5s lifetime, then fade out instead of
-    // detonating (no detonation event in Part 1).
-    scene.time.delayedCall(2500, () => {
-      if (!orb.active) return;
+    this._trackGhostFx(orb);
+    this._darkOrbFx = orb;
+    this._armDarkOrbExpiry();
+    return orb;
+  }
+
+  _armDarkOrbExpiry() {
+    const scene = this.scene;
+    if (!scene?.time) return;
+    scene.time.removeEvent(this._darkOrbExpiry);
+    this._darkOrbExpiry = scene.time.delayedCall(3000, () => {
+      if (this._darkOrbFx) this._destroyGhostFx(this._darkOrbFx);
+    });
+  }
+
+  ghostDarkOrbState({ x, y, s, d }) {
+    const scene = this.scene;
+    if (!scene?.tweens) return;
+    const orb = this._ensureDarkOrbFx(x, y, s);
+    if (!orb) return;
+    scene.tweens.killTweensOf(orb, ['x', 'y', 'scaleX', 'scaleY', 'alpha']);
+    if (d !== 1) orb.setAlpha(0.5);
+    if (d === 1) {
+      scene.time.removeEvent(this._darkOrbExpiry);
+      this._darkOrbExpiry = null;
       scene.tweens.add({
-        targets: orb,
-        alpha: 0,
-        duration: 200,
-        ease: 'Linear',
+        targets: orb, x, y,
+        scaleX: s * 1.4, scaleY: s * 1.4, alpha: 0,
+        duration: 200, ease: 'Linear',
         onComplete: () => this._destroyGhostFx(orb),
       });
+      return;
+    }
+    this._armDarkOrbExpiry();
+    scene.tweens.add({
+      targets: orb, x, y, scaleX: s, scaleY: s,
+      duration: 100, ease: 'Linear',
     });
   }
 

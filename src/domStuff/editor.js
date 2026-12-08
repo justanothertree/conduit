@@ -25,7 +25,8 @@
 import './editor.css';
 import {
     publishMap, shareLink, savedPlayerName, editorPlaytestClear,
-    mapFingerprint,
+    deleteMap, mapDeleteToken,
+    mapFingerprint, mapMode,
     TITLE_MAX, NAME_MAX,
 } from './communityMaps.js';
 
@@ -82,8 +83,8 @@ const OBJECT_TYPES = [
     ['spawnBoss8', 'Rememberer', '#38bdf8', 'B8', '👁', 'Rememberer boss — echo orbs burst where you stood; keep moving'],
     ['spawnBoss9', 'Sniper', '#f87171', 'SN', '🎯', 'Sniper boss — laser curtains: cyan gap stay down, orange gap jump; hit it on the reload'],
     ['spawnBoss10', 'Flip', '#a3e635', 'FL', '🔃', 'Flip boss — the room turns over (ledges + lava mirror); hit it when dizzy'],
-    ['spawnBoss11', 'Conductor', '#818cf8', 'SC', '🐝', 'Swarm Conductor boss — growing mote pack; strike while the pack is out'],
-    ['spawnBoss12', 'Decoy', '#e879f9', 'DC', '🎭', 'Decoy boss — afterimages hurt; the real one casts a shadow'],
+    ['spawnBoss11', 'Conductor', '#818cf8', 'SC', '🐝', 'Swarm Conductor boss — summons mobs; kill them to expose it'],
+    ['spawnBoss12', 'Decoy', '#e879f9', 'DC', '🎭', 'Decoy boss — every figure is real; hit any'],
     ['spawnBoss13', 'Reshuffler', '#2dd4bf', 'RS', '🧱', 'Reshuffler boss — stand on the pad to link; the route rebuilds'],
     ['spawnSourceBlock', 'Source block', '#cbd5e1', 'SB', '▦', 'Source block'],
     ['spawnSwitch', 'Switch', '#facc15', 'LV', '🕹', 'Lever switch — link id matches its door; duration>0 = timed'],
@@ -117,6 +118,37 @@ const OBJECT_CATEGORIES = [
         'spawnBoss5', 'spawnBoss6', 'spawnBoss7', 'spawnBoss8',
         'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13']],
 ];
+
+// Race mode (map property mode='race'): no enemies/bosses — the
+// palette tabs hide and publish lints. Mirror of ENEMY_SPAWN_NAMES
+// in server/mapValidation.js (keep in sync; includes spawnSunman,
+// which has no palette button but can arrive via import).
+const ENEMY_SPAWN_NAMES = new Set([
+    'spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
+    'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
+    'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler',
+    'spawnSunman', 'spawnMiniboss',
+    'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
+    'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
+    'spawnBoss11', 'spawnBoss12', 'spawnBoss13',
+]);
+
+// Set the Tiled mode property, preserving other map properties.
+// Adventure is the absent default, so it removes the property.
+function setMapMode(map, mode) {
+    const props = (Array.isArray(map.properties) ? map.properties : [])
+        .filter((p) => p?.name !== 'mode');
+    if (mode !== 'adventure') {
+        props.push({ name: 'mode', type: 'string', value: mode });
+    }
+    if (props.length) map.properties = props;
+    else delete map.properties;
+}
+
+function raceEnemyCount(map) {
+    const objs = map.layers.find((l) => l.name === 'objects')?.objects ?? [];
+    return objs.filter((o) => ENEMY_SPAWN_NAMES.has(o.name)).length;
+}
 
 // Directional objects store aim in the Tiled `rotation` field,
 // exactly as the game reads it:
@@ -319,6 +351,7 @@ export function initEditor() {
     root.innerHTML = `
       <div class="ed-bar">
         <span class="ed-title">Level editor</span>
+        <span data-mode-badge hidden style="flex:none;font-size:11px;font-weight:800;letter-spacing:1px;color:#66ffee;border:1px solid #66ffee;border-radius:999px;padding:2px 8px;"></span>
         <button class="ed-play" data-act="play">▶ Play</button>
         <button data-act="undo" title="Undo (Ctrl+Z)" aria-label="Undo">↩</button>
         <button data-act="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↪</button>
@@ -360,12 +393,19 @@ export function initEditor() {
           <label>Author
             <input data-pub="author" type="text" maxlength="24" placeholder="Your name">
           </label>
+          <label>Mode
+            <select data-pub="mode" aria-label="Map mode">
+              <option value="adventure">Adventure</option>
+              <option value="race">Race (no enemies)</option>
+            </select>
+          </label>
           <div class="ed-publish-clear"></div>
           <div class="ed-publish-status" aria-live="polite"></div>
           <div class="ed-publish-result" hidden>
             <div>Map code: <strong data-pub="code"></strong></div>
             <input data-pub="link" type="text" readonly aria-label="Share link">
             <button data-act="publish-copy">Copy link</button>
+            <button data-act="publish-unpublish" hidden>Unpublish</button>
           </div>
           <div class="ed-publish-actions">
             <button data-act="publish-cancel">Cancel</button>
@@ -442,6 +482,7 @@ export function initEditor() {
         map = normalizeMap(JSON.parse(json));
         selected = null;
         afterEdit();
+        refreshModeUI();
     }
     function undo() {
         if (!undoStack.length) return;
@@ -471,8 +512,14 @@ export function initEditor() {
 
     function setStatus(extra = '') {
         const issues = clearance.size;
+        const mode = mapMode(map);
+        const raceEnemies = mode === 'race' ? raceEnemyCount(map) : 0;
         statusEl.textContent =
-            `${map.width}×${map.height} · ${objects().length} objects · `
+            (mode !== 'adventure' ? `${mode.toUpperCase()} · ` : '')
+            + (raceEnemies
+                ? `⚠ ${raceEnemies} enemy/boss object${raceEnemies === 1 ? '' : 's'} in race map · `
+                : '')
+            + `${map.width}×${map.height} · ${objects().length} objects · `
             + (showClearance
                 ? `${issues} clearance issue${issues === 1 ? '' : 's'}`
                 : 'clearance overlay off')
@@ -808,6 +855,10 @@ export function initEditor() {
     }
 
     function placeObject(name, tx, ty) {
+        if (mapMode(map) === 'race' && ENEMY_SPAWN_NAMES.has(name)) {
+            setStatus('race maps cannot contain enemies or bosses');
+            return;
+        }
         const objs = objects();
         // One spawn and one finish line: re-placing moves the old one.
         if (name === 'spawnPlayer' || name === 'spawnFinishLine') {
@@ -1095,6 +1146,62 @@ export function initEditor() {
                 refreshCategory();
             });
     }
+    // Map mode choice (Adventure/Race), mirrored in the publish
+    // modal. Race hides the Enemies/Bosses tabs and shows a badge.
+    rowLabel(categoriesRow, 'Mode');
+    const modeSelect = document.createElement('select');
+    modeSelect.setAttribute('aria-label', 'Map mode');
+    for (const [value, label] of [['adventure', 'Adventure'],
+        ['race', 'Race (no enemies)']]) {
+        const opt = document.createElement('option');
+        opt.value = value;
+        opt.textContent = label;
+        modeSelect.appendChild(opt);
+    }
+    categoriesRow.appendChild(modeSelect);
+    const pubModeSelect = root.querySelector('[data-pub="mode"]');
+    const modeBadge = root.querySelector('[data-mode-badge]');
+    function refreshModeUI() {
+        const mode = mapMode(map);
+        // A loaded boss map gets a Boss option so the selects tell
+        // the truth; it is not offered for new maps.
+        for (const sel of [modeSelect, pubModeSelect]) {
+            if (mode === 'boss'
+                && !sel.querySelector('option[value="boss"]')) {
+                const opt = document.createElement('option');
+                opt.value = 'boss';
+                opt.textContent = 'Boss';
+                sel.appendChild(opt);
+            }
+            sel.value = mode;
+        }
+        modeBadge.hidden = mode === 'adventure';
+        modeBadge.textContent = mode.toUpperCase();
+        categoryButtons.Enemies.hidden = mode === 'race';
+        categoryButtons.Bosses.hidden = mode === 'race';
+        if (mode === 'race'
+            && (activeCategory === 'Enemies' || activeCategory === 'Bosses')) {
+            activeCategory = 'Basics';
+        }
+        refreshCategory();
+    }
+    function setMode(next) {
+        if (mapMode(map) === next) { refreshModeUI(); return; }
+        pushUndo();
+        setMapMode(map, next);
+        if (next === 'race' && tool === 'object'
+            && ENEMY_SPAWN_NAMES.has(objectType)) setTool('paint');
+        afterEdit();
+        refreshModeUI();
+        setStatus(next === 'race'
+            ? 'race mode: no enemies or bosses' : `${next} mode`);
+    }
+    modeSelect.addEventListener('change', () => setMode(modeSelect.value));
+    pubModeSelect.addEventListener('change', () => {
+        setMode(pubModeSelect.value);
+        refreshPublishClear();
+    });
+
     // Visual active state and aria-pressed always move together.
     function setActive(btn, on) {
         btn.classList.toggle('ed-active', on);
@@ -1128,7 +1235,7 @@ export function initEditor() {
         objectButtons[name] = btn;
     }
 
-    refreshCategory();
+    refreshModeUI();
 
     // Direction controls for the selected fan/laser/portal: 8 arrow
     // buttons set the aim directly; Rotate steps 45 degrees.
@@ -1233,6 +1340,7 @@ export function initEditor() {
         clearance = computeClearance(map);
         initialCamera();
         afterEdit();
+        refreshModeUI();
         setStatus(label);
     }
 
@@ -1315,6 +1423,12 @@ export function initEditor() {
     }
     function setPublishDone(code) {
         pubCode.textContent = code;
+        const unpub = root.querySelector('[data-act="publish-unpublish"]');
+        if (unpub) {
+            unpub.hidden = !mapDeleteToken(code);
+            unpub.textContent = 'Unpublish';
+            unpub.dataset.armed = '';
+        }
         pubLink.value = shareLink(code);
         pubResult.hidden = false;
         pubSend.textContent = 'Done';
@@ -1329,10 +1443,17 @@ export function initEditor() {
         root.querySelector('[data-act="publish"]')?.focus();
     }
 
-    function openPublish() {
-        if (!pubAuthor.value) pubAuthor.value = savedPlayerName();
-        pubStatus.textContent = '';
-        pubResult.hidden = true;
+    // Race lint: enemy/boss objects in a race map block publish
+    // (the server rejects them too).
+    function raceLintError() {
+        const n = mapMode(map) === 'race' ? raceEnemyCount(map) : 0;
+        return n
+            ? `Race map has ${n} enemy/boss object${n === 1 ? '' : 's'} `
+                + '— remove them to publish.'
+            : '';
+    }
+
+    function refreshPublishClear() {
         // Beat it to publish: only a clean playtest clear of the
         // map as it stands now unlocks Publish. Any edit after the
         // clear changes the fingerprint and re-locks it.
@@ -1341,10 +1462,9 @@ export function initEditor() {
             pubClear.textContent =
                 'This version of the map is already published.';
             setPublishDone(already.code);
-            publishModal.hidden = false;
-            pubSend.focus();
             return;
         }
+        pubResult.hidden = true;
         pubSend.textContent = 'Publish';
         pubSend.dataset.mode = 'publish';
         const clear = editorPlaytestClear(map);
@@ -1354,9 +1474,20 @@ export function initEditor() {
             : 'Beat this map in Play first — a clean clear from spawn '
                 + 'to finish unlocks Publish. Editing after a clear '
                 + 're-locks it.';
-        pubSend.disabled = !clear;
+        const lint = raceLintError();
+        if (lint) pubStatus.textContent = lint;
+        pubSend.disabled = !clear || !!lint;
+    }
+
+    function openPublish() {
+        if (!pubAuthor.value) pubAuthor.value = savedPlayerName();
+        pubStatus.textContent = '';
+        pubResult.hidden = true;
+        refreshModeUI();
+        refreshPublishClear();
         publishModal.hidden = false;
-        pubTitle.focus();
+        if (pubSend.dataset.mode === 'done') pubSend.focus();
+        else pubTitle.focus();
     }
 
     async function sendPublish() {
@@ -1364,6 +1495,11 @@ export function initEditor() {
         const author = pubAuthor.value.trim().slice(0, NAME_MAX);
         if (!title || !author) {
             pubStatus.textContent = 'Give the map a title and author name.';
+            return;
+        }
+        const lint = raceLintError();
+        if (lint) {
+            pubStatus.textContent = lint;
             return;
         }
         const clear = editorPlaytestClear(map);
@@ -1392,7 +1528,7 @@ export function initEditor() {
             pubStatus.textContent = err.message;
             // Only an error re-enables Publish; success turns the
             // button into Done so it can't mint another copy.
-            pubSend.disabled = !editorPlaytestClear(map);
+            pubSend.disabled = !editorPlaytestClear(map) || !!raceLintError();
         }
     }
 
@@ -1405,6 +1541,26 @@ export function initEditor() {
                 closePublish();
             } else {
                 sendPublish();
+            }
+        } else if (act === 'publish-unpublish') {
+            const btn = e.target.closest('[data-act]');
+            if (!btn.dataset.armed) {
+                btn.dataset.armed = '1';
+                btn.textContent = 'Remove for everyone?';
+            } else {
+                btn.disabled = true;
+                deleteMap(pubCode.textContent)
+                    .then(() => {
+                        pubStatus.textContent = 'Map removed.';
+                        btn.hidden = true;
+                        try { localStorage.removeItem(LAST_PUBLISHED_KEY); } catch { /* ignore */ }
+                    })
+                    .catch((err) => {
+                        pubStatus.textContent = err.message;
+                        btn.disabled = false;
+                        btn.dataset.armed = '';
+                        btn.textContent = 'Unpublish';
+                    });
             }
         } else if (act === 'publish-copy') {
             pubLink.select();

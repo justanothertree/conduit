@@ -20,6 +20,7 @@ import World3 from './scenes/World3.js';
 import Level7 from './scenes/Level7.js';
 import Level8 from './scenes/Level8.js';
 import EditorLevel, { installBackToEditorButton, installCommunityMapButtons } from './scenes/EditorLevel.js';
+import ProceduralLevel from './scenes/ProceduralLevel.js';
 import { fetchMap, consumeStashFlag, stashFetchedMap } from './domStuff/communityMaps.js';
 import setupChat from './domStuff/Chat.js';
 import { initMinimap } from './domStuff/minimap.js';
@@ -38,6 +39,9 @@ const isEditorPlay = window.location.hash === '#editor-play';
 // registered on these routes, same as #editor-play.
 const mapMatch = window.location.hash.match(/^#map=([A-Za-z0-9]+)$/);
 const communityCode = mapMatch ? mapMatch[1].toUpperCase() : null;
+// Procedural run: #proc=SEED derives the map from the seed in
+// ProceduralLevel (same seed, same map, every client).
+const procMatch = window.location.hash.match(/^#proc=([A-Za-z0-9_-]{1,32})$/);
 if (isEditor) {
   import('./domStuff/editor.js').then((m) => m.initEditor());
 }
@@ -77,6 +81,7 @@ const config = {
     Level1, Level2, Level3, Level4, Level5, Level6, Level7, Level8,
     LevelYaya1, LevelFlow, World1, World2, World3,
     ...(isEditorPlay || communityCode ? [EditorLevel] : []),
+    ...(procMatch ? [ProceduralLevel] : []),
     PlayerUI, Inventory, EscMenu],
 };
 
@@ -93,6 +98,10 @@ function startGame() {
   if (communityCode) installCommunityMapButtons();
 }
 
+if (procMatch && !new URLSearchParams(window.location.search).has('scene')) {
+  history.replaceState(null, '',
+    `${window.location.pathname}?scene=ProceduralLevel${window.location.hash}`);
+}
 if (!isEditor && !communityCode) {
   startGame();
 } else if (communityCode) {

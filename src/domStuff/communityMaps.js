@@ -4,8 +4,8 @@
 // Server contract (Evan's Render server; Supabase behind it, service
 // key server-side only — nothing secret ever reaches this client):
 //   POST /api/maps {title, author, map, playtestClearTime?} -> 201 {code}
-//   GET  /api/maps?sort=new|plays              -> {maps:[...]}
-//   GET  /api/maps/:code                       -> {code,title,author,map,...}
+//   GET  /api/maps?sort=new|plays              -> {maps:[{...,mode}]}
+//   GET  /api/maps/:code                       -> {code,title,author,map,mode,...}
 //   POST /api/maps/:code/play                  -> {ok:true}
 //   POST /api/maps/:code/times {name, time}    -> 201 {ok:true}
 //   GET  /api/maps/:code/times                 -> {times:[...]} top 50
@@ -27,6 +27,17 @@ export const COMMUNITY_META_KEY = 'conduit-community-map';
 // the fingerprint still matches the map being edited.
 export const EDITOR_CLEAR_KEY = 'conduit-editor-playtest-clear';
 
+// Map mode from the Tiled custom property (absent = 'adventure';
+// 'race' = no enemies/bosses, 'boss' allowed). Mirrors
+// readMapMode in server/mapValidation.js; unknown values read as
+// adventure here (the server rejects them at publish).
+export function mapMode(map) {
+    const prop = Array.isArray(map?.properties)
+        ? map.properties.find((p) => p?.name === 'mode') : null;
+    return prop?.value === 'race' || prop?.value === 'boss'
+        ? prop.value : 'adventure';
+}
+
 // Canonical fingerprint of the parts of a map that affect play
 // (geometry + objects), stable across editor normalize/autosave
 // round-trips. Two FNV-1a passes; this gates a UI unlock, it is
@@ -41,8 +52,13 @@ export function mapFingerprint(map) {
             properties: o.properties, text: o.text,
         })) : undefined,
     }));
+    // Mode affects play (race drops enemies), so switching it
+    // re-locks publish. Only non-adventure is spelled out, keeping
+    // existing adventure fingerprints (and clears) valid.
+    const mode = mapMode(map);
     const text = JSON.stringify({
         width: map?.width, height: map?.height, layers,
+        ...(mode !== 'adventure' ? { mode } : {}),
     });
     let h1 = 0x811c9dc5;
     let h2 = 0x01000193;
@@ -102,8 +118,39 @@ async function api(path, options = {}) {
     return data;
 }
 
-export function publishMap(title, author, map, playtestClearTime) {
-    return api('/api/maps', {
+// Author delete tokens, saved per code at publish (D1). The token
+// is a secret: localStorage only, never rendered or logged.
+const MAP_TOKENS_KEY = 'conduit-map-tokens';
+export function mapDeleteToken(code) {
+    try {
+        const all = JSON.parse(localStorage.getItem(MAP_TOKENS_KEY));
+        return typeof all?.[code] === 'string' ? all[code] : null;
+    } catch { return null; }
+}
+function saveMapDeleteToken(code, token) {
+    if (!code || !token) return;
+    try {
+        const all = JSON.parse(localStorage.getItem(MAP_TOKENS_KEY)) || {};
+        all[code] = token;
+        localStorage.setItem(MAP_TOKENS_KEY, JSON.stringify(all));
+    } catch { /* delete just won't be offered */ }
+}
+export async function deleteMap(code) {
+    const token = mapDeleteToken(code);
+    if (!token) throw new Error('No delete token for this map in this browser.');
+    const res = await api(`/api/maps/${encodeURIComponent(code)}`, {
+        method: 'DELETE', headers: { 'X-Delete-Token': token },
+    }).catch((e) => { throw e; });
+    try {
+        const all = JSON.parse(localStorage.getItem(MAP_TOKENS_KEY)) || {};
+        delete all[code];
+        localStorage.setItem(MAP_TOKENS_KEY, JSON.stringify(all));
+    } catch { /* ignore */ }
+    return res;
+}
+
+export async function publishMap(title, author, map, playtestClearTime) {
+    const data = await api('/api/maps', {
         method: 'POST',
         body: JSON.stringify({
             title: String(title).slice(0, TITLE_MAX),
@@ -113,6 +160,8 @@ export function publishMap(title, author, map, playtestClearTime) {
                 ? { playtestClearTime } : {}),
         }),
     });
+    saveMapDeleteToken(data?.code, data?.deleteToken);
+    return data;
 }
 
 export function listMaps(sort = 'new') {
@@ -279,10 +328,12 @@ export function openCommunityMaps(openerOverride) {
     const controls = el('div', 'cm-controls');
     const sortNew = el('button', 'cm-sort cm-sort-active', 'Newest');
     const sortPlays = el('button', 'cm-sort', 'Most played');
-    sortNew.type = sortPlays.type = 'button';
+    const raceOnlyBtn = el('button', 'cm-sort', 'Race only');
+    sortNew.type = sortPlays.type = raceOnlyBtn.type = 'button';
     sortNew.setAttribute('aria-pressed', 'true');
     sortPlays.setAttribute('aria-pressed', 'false');
-    controls.append(sortNew, sortPlays);
+    raceOnlyBtn.setAttribute('aria-pressed', 'false');
+    controls.append(sortNew, sortPlays, raceOnlyBtn);
     panel.appendChild(controls);
 
     const searchRow = el('div', 'cm-search');
@@ -305,6 +356,7 @@ export function openCommunityMaps(openerOverride) {
     closePanel = activateModal(root, panel, openerOverride || previousOpener);
 
     let sort = 'new';
+    let raceOnly = false;
     let requestSeq = 0;
     let rowSeq = 0;
 
@@ -318,6 +370,12 @@ export function openCommunityMaps(openerOverride) {
     }
     sortNew.addEventListener('click', () => setSort('new'));
     sortPlays.addEventListener('click', () => setSort('plays'));
+    raceOnlyBtn.addEventListener('click', () => {
+        raceOnly = !raceOnly;
+        raceOnlyBtn.classList.toggle('cm-sort-active', raceOnly);
+        raceOnlyBtn.setAttribute('aria-pressed', String(raceOnly));
+        load();
+    });
 
     // Loading / empty / error notes announce themselves; the map
     // rows themselves stay out of the live region.
@@ -335,7 +393,23 @@ export function openCommunityMaps(openerOverride) {
         const metaLine = el('span', 'cm-row-meta',
             `by ${String(entry?.author ?? '?')} · ${Number(entry?.plays) || 0} plays`
             + ` · ${formatDate(entry?.created_at)} · ${String(entry?.code ?? '')}`);
-        main.append(titleLine, metaLine);
+        // Mode badge (race/boss; adventure is the unmarked default).
+        // List rows carry mode; a searched map falls back to its JSON.
+        const mode = entry?.mode === 'race' || entry?.mode === 'boss'
+            ? entry.mode : mapMode(entry?.map);
+        if (mode !== 'adventure') {
+            const badge = el('span', '', mode.toUpperCase());
+            badge.style.cssText = 'flex:none;font-size:11px;font-weight:800;'
+                + 'letter-spacing:1px;color:#66ffee;border:1px solid #66ffee;'
+                + 'border-radius:999px;padding:1px 7px;';
+            const titleRow = el('span');
+            titleRow.style.cssText = 'display:flex;align-items:center;'
+                + 'gap:8px;max-width:100%;';
+            titleRow.append(titleLine, badge);
+            main.append(titleRow, metaLine);
+        } else {
+            main.append(titleLine, metaLine);
+        }
         main.addEventListener('click', async () => {
             main.disabled = true;
             titleLine.textContent = 'Loading…';
@@ -371,7 +445,31 @@ export function openCommunityMaps(openerOverride) {
                 timesBox.replaceChildren(note(err.message, true));
             }
         });
-        row.append(main, timesBtn, timesBox);
+        row.append(main, timesBtn);
+        if (mapDeleteToken(entry.code)) {
+            const delBtn = el('button', 'cm-row-delete', 'Delete');
+            delBtn.type = 'button';
+            let armed = false;
+            delBtn.addEventListener('click', async () => {
+                if (!armed) {
+                    armed = true;
+                    delBtn.textContent = 'Remove for everyone?';
+                    return;
+                }
+                delBtn.disabled = true;
+                try {
+                    await deleteMap(entry.code);
+                    row.replaceChildren(note('Map removed.'));
+                } catch (err) {
+                    delBtn.disabled = false;
+                    armed = false;
+                    delBtn.textContent = 'Delete';
+                    row.appendChild(note(err.message, true));
+                }
+            });
+            row.appendChild(delBtn);
+        }
+        row.appendChild(timesBox);
         return row;
     }
 
@@ -388,12 +486,17 @@ export function openCommunityMaps(openerOverride) {
             const { maps } = await listMaps(sort);
             if (seq !== requestSeq || !root.isConnected) return;
             body.removeAttribute('aria-busy');
-            if (!maps?.length) {
-                body.replaceChildren(note(
-                    'No community maps yet. Build one in the Editor and Publish it!'));
+            // Race filter is client-side over the listed page.
+            const shown = raceOnly
+                ? (maps ?? []).filter((m) => m?.mode === 'race')
+                : (maps ?? []);
+            if (!shown.length) {
+                body.replaceChildren(note(raceOnly
+                    ? 'No race maps yet. Build one in the Editor and Publish it!'
+                    : 'No community maps yet. Build one in the Editor and Publish it!'));
                 return;
             }
-            body.replaceChildren(...maps.map(mapRow));
+            body.replaceChildren(...shown.map(mapRow));
         } catch (err) {
             if (seq !== requestSeq || !root.isConnected) return;
             showError(err.message);

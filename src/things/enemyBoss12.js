@@ -2,34 +2,32 @@ import BaseEnemy from "./_baseEnemy.js";
 import { playSound } from "./soundUtils.js";
 import * as K from "./_bossKit.js";
 
-// THE DECOY — find the real one (Yalo, 2026-12-07).
+// THE DECOY — a troupe of real bodies (rework, Part 19 D4c).
 //
-// A small masked duellist that fills the room with AFTERIMAGES. Each
-// cycle:
-//  * SCATTER (0.8s) — it splits into 3 / 4 / 5 identical figures that
-//    fly to spots across the arena, alternating LOW (60px over the
-//    floor: hop over it) and HIGH (200px: don't jump into it).
-//  * HOLD (3.0 / 2.6 / 2.2s) — every afterimage slides slowly toward
-//    you at its own height and deals CONTACT damage (3). Only one is real. THE TELL: the
-//    real one casts a SHADOW on the floor under it and its mask glints
-//    white every 0.6s; afterimages cast none and never glint. Hit the
-//    real one (afterimages don't take hits, weapons pass through).
-//  * BLINK — the real one vanishes and REPOSITIONS BEHIND YOU: a ring
-//    and its own shadow form at the destination for 0.7s first (so it
-//    is always readable), then it slashes toward you — a 130x90 box,
-//    4 dmg. Jump it or step away.
-//  * DAZED (1.8 / 1.6 / 1.4s) — after the slash it staggers (gold), the
-//    afterimages pop: free hits.
-// Phases (HP 380) add afterimages, speed their drift and shorten the
-// hold/daze.
+// Every figure is real. No hidden "real one", no shadow tell, no mask
+// glint, no per-body health bar. All bodies share ONE 380 HP pool
+// (the boss bar); hitting any live body drains it.
+//  * SCATTER (0.8s) — the troupe (2 / 3 / 4 bodies by phase) flies to
+//    spots across the arena, alternating LOW (60px over the floor:
+//    hop over it) and HIGH (200px: don't jump into it). Forming
+//    bodies are dim and not hittable.
+//  * HOLD (3.0 / 2.6 / 2.2s) — every body slides slowly toward you at
+//    its own height, deals CONTACT damage (3), and can be hit.
+//  * BLINK — the lead body vanishes and REPOSITIONS BEHIND YOU: a ring
+//    forms at the destination for 0.7s first, then it slashes toward
+//    you — a 130x90 box, 4 dmg. Jump it or step away.
+//  * DAZED (1.8 / 1.6 / 1.4s) — after the slash the troupe pops and
+//    the lead staggers (gold): free hits.
+// Hit feedback: flash + damage number on the body you hit.
 //
 // Body: 50x50 in a 160x160 frame, floats, no tile collision, clamped.
 //
-// Multiplayer: host-authoritative. constructs rows: afterimages
-// [x, y, 64, 0 forming | 1 live], blink mark [x, y, 96, 2], slash
-// [x, y, 130, 3 facing right | 4 facing left]. Non-hosts draw the same
-// figures (and the shadow under the synced real boss) and judge their
-// own player. Daze rides shieldDown.
+// Multiplayer: host-authoritative. Child bodies are real enemies of
+// wire type 'boss12b' (netIds boss12b:<bossNetId>:<i>), broadcast like
+// any enemy and puppeted on non-hosts; their wire HP mirrors the
+// shared pool and shieldDown rides "live". Blink/slash telegraphs
+// still ride constructs rows [x, y, 96, 2] / [x, y, 130, 3|4].
+// Daze rides the controller's shieldDown.
 export default class Boss12 extends BaseEnemy {
     static MAX_HEALTH = 380;
     static FRAME = 160;
@@ -69,7 +67,7 @@ export default class Boss12 extends BaseEnemy {
         this.phase = 1;
         this.gen = 0;
         this.mode = 'idle';   // idle | scatter | hold | blink | slash | dazed | roar
-        this.decoys = [];
+        this.bodies = [];
         this.remoteRows = [];
         this.shieldDown = false;
         this.awake = false;
@@ -105,11 +103,16 @@ export default class Boss12 extends BaseEnemy {
 
     note(ev, extra) { K.note(this, ev, extra); }
 
+    // No per-body health bar — it marked the real one (D4c). The boss
+    // bar shows the shared pool.
+    createHealthBar() { this.createdHealthBar = true; }
+    updateHealthBar() { }
+
     preUpdate(time, delta) {
         super.preUpdate(time, delta);
         if (this.dead) return;
         const wasIntro = this.introShown;
-        this.tryBossIntro('THE DECOY', 'ONLY THE REAL ONE CASTS A SHADOW.', K.insideTrigger(this), K.introLockRects(this));
+        this.tryBossIntro('THE DECOY', 'EVERY FIGURE IS REAL. HIT ANY.', K.insideTrigger(this), K.introLockRects(this));
         if (!this.gfx?.active) this.gfx = this.scene.add.graphics().setDepth(845);
         if (this.isRemote) {
             this.syncRemotePhase(0.66, 0.33);
@@ -141,20 +144,28 @@ export default class Boss12 extends BaseEnemy {
 
     // ---------- figures ----------
 
-    figureCount() { return this.phase === 1 ? 3 : this.phase === 2 ? 4 : 5; }
+    figureCount() { return this.phase === 1 ? 2 : this.phase === 2 ? 3 : 4; }
     driftSpeed() { return (this.phase === 1 ? 30 : this.phase === 2 ? 40 : 50) / this.rateMult; }
 
-    spawnDecoy(x, y, tx, ty, remote = false) {
-        const img = this.scene.add.image(x, y, 'decoyIdle').setDepth(859);
-        const d = { img, x, y, tx, ty, stage: 'forming', remote };
-        this.decoys.push(d);
-        return d;
+    bodyNetId(i) { return `boss12b:${this.netId ?? 'boss12'}:${i}`; }
+
+    spawnBody(slot, i) {
+        const sm = this.scene.spawnManager;
+        const body = sm?.spawnBoss12Body(this.x, this.y, null, this.health, false, this.bodyNetId(i));
+        if (!body) return null;
+        body.parentBoss = this;
+        body.tx = slot.x; body.ty = slot.y;
+        body.stage = 'forming';
+        body.shieldDown = false;
+        body.setAlpha(0.6);
+        this.bodies.push(body);
+        return body;
     }
 
-    // Spread spots: equal slices of the arena, jittered, the real one
-    // takes a random slot (never the one nearest the player).
+    // Spread spots: equal slices of the arena, jittered. The lead body
+    // (this) takes a random slot; child bodies take the rest. All real.
     startScatter(now) {
-        this.clearDecoys();
+        this.clearBodies();
         const n = this.figureCount();
         const L = this.arenaLeft + 120, R = this.arenaRight - 120;
         const slots = [];
@@ -164,64 +175,64 @@ export default class Boss12 extends BaseEnemy {
             slots.push({ x, y });
         }
         const p = this.nearestPlayer();
-        // Fairness: no figure may form on top of you. Any slot within
-        // 150px of the player is pushed out to 150px (away from the wall).
-        if (p) for (const s of slots) {
-            if (Math.abs(s.x - p.x) >= 150) continue;
-            let side = s.x >= p.x ? 1 : -1;
+        // Fairness: no figure may form on top of you.
+        if (p) for (const sl of slots) {
+            if (Math.abs(sl.x - p.x) >= 150) continue;
+            let side = sl.x >= p.x ? 1 : -1;
             if ((side > 0 && p.x + 150 > R) || (side < 0 && p.x - 150 < L)) side = -side;
-            s.x = Phaser.Math.Clamp(p.x + side * 150, L, R);
+            sl.x = Phaser.Math.Clamp(p.x + side * 150, L, R);
         }
-        let nearest = 0;
-        if (p) slots.forEach((s, i) => { if (Math.abs(s.x - p.x) < Math.abs(slots[nearest].x - p.x)) nearest = i; });
-        let realIdx = Math.floor(Math.random() * n);
-        if (realIdx === nearest) realIdx = (realIdx + 1) % n;
-        slots.forEach((s, i) => {
-            if (i === realIdx) { this.realTarget = s; return; }
-            this.spawnDecoy(this.x, this.y, s.x, s.y);
+        const leadIdx = Math.floor(Math.random() * n);
+        let bi = 0;
+        slots.forEach((sl, i) => {
+            if (i === leadIdx) { this.realTarget = sl; return; }
+            this.spawnBody(sl, bi++);
             this.stats.decoys++;
         });
         this.mode = 'scatter';
         this.modeUntil = now + 800;
         this.setAlpha(1);
         this.stats.cycles++;
-        this.note('scatter', { n, real: realIdx });
+        this.note('scatter', { n, lead: leadIdx });
         playSound(this.scene, 'energysound', { detune: -300, volume: 0.3 });
     }
 
-    clearDecoys(pop = false) {
-        for (const d of this.decoys) {
-            if (!d.img?.active) continue;
-            if (pop && this.scene?.sys?.isActive()) {
-                this.scene.tweens.add({ targets: d.img, alpha: 0, scale: 1.4, duration: 220, onComplete: () => d.img.destroy() });
-            } else d.img.destroy();
+    clearBodies(pop = false) {
+        for (const b of this.bodies) {
+            if (!b?.active) continue;
+            b.stage = 'gone';
+            b.shieldDown = false;
+            if (pop && this.scene?.sys?.isActive() && !b.isRemote) {
+                const img = this.scene.add.image(b.x, b.y, 'decoyIdle').setDepth(859).setAlpha(0.8);
+                this.scene.tweens.add({ targets: img, alpha: 0, scale: 1.4, duration: 220, onComplete: () => img.destroy() });
+            }
+            if (!b.isRemote) { b.health = 0; b.dead = true; b.deactivate(); }
         }
-        this.decoys = [];
+        this.bodies = [];
     }
 
-    tickDecoys(now, dt) {
+    tickBodies(now, dt) {
         const p = this.nearestPlayer();
-        for (const d of this.decoys) {
-            if (d.stage === 'forming') {
-                const k = Math.min(1, dt * 7);
-                d.x += (d.tx - d.x) * k; d.y += (d.ty - d.y) * k;
+        for (const b of this.bodies) {
+            if (!b.active || b.dead) continue;
+            b.health = this.health; // wire HP mirrors the shared pool
+            if (b.stage === 'forming') {
+                K.driftTo(b, b.tx, b.ty, 700);
                 // Goes live on the hold beat — but never while touching you.
-                if (this.mode === 'hold' && !(this.player && K.circleHitsPlayer(this.player, d.x, d.y, Boss12.TOUCH_R + 24))) d.stage = 'live';
-            } else if (p && !d.remote) {
-                // Afterimages steer toward you only from range (>140px);
-                // up close they keep gliding, so one clean hop (low) or
-                // staying grounded (high) lets them pass instead of the
-                // figure turning round on top of you.
-                const dx = p.x - d.x;
-                if (Math.abs(dx) > 140 || !d.vx) d.vx = Math.sign(dx || 1) * this.driftSpeed();
-                d.x = Phaser.Math.Clamp(d.x + d.vx * dt, this.arenaLeft + 40, this.arenaRight - 40);
-            }
-            d.img.setPosition(d.x, d.y).setAlpha(d.stage === 'live' ? 0.95 : 0.6);
-            d.img.flipX = p ? p.x < d.x : false;
-            if (d.stage === 'live' && K.circleHitsPlayer(this.player, d.x, d.y, Boss12.TOUCH_R)) {
-                K.hurt(this, d.y > this.groundTop - 120 ? 'decoy-low' : 'decoy-high', this.player.x >= d.x ? 1 : -1, 3, 700, -360);
+                if (this.mode === 'hold' && !(this.player && K.circleHitsPlayer(this.player, b.x, b.y, Boss12.TOUCH_R + 24))) {
+                    b.stage = 'live';
+                    b.shieldDown = true;
+                    b.setAlpha(0.95);
+                }
+            } else if (b.stage === 'live' && p) {
+                const dx = p.x - b.x;
+                if (Math.abs(dx) > 140 || !b.vx) b.vx = Math.sign(dx || 1) * this.driftSpeed();
+                b.setVelocity(b.vx, 0);
+                b.flipX = p.x < b.x;
+                if (b.x < this.arenaLeft + 40 || b.x > this.arenaRight - 40) b.setVelocity(0, 0);
             }
         }
+        this.bodies = this.bodies.filter((b) => b.active && !b.dead);
     }
 
     // ---------- AI ----------
@@ -230,7 +241,7 @@ export default class Boss12 extends BaseEnemy {
         const now = this.scene.time.now;
         const dt = Math.min(this.scene.game.loop.delta / 1000, 0.05);
         const p = this.nearestPlayer();
-        this.tickDecoys(now, dt);
+        this.tickBodies(now, dt);
         if (this.mode === 'roar') {
             this.setVelocity(0, 0);
             if (now > this.roarUntil) this.startScatter(now);
@@ -274,7 +285,7 @@ export default class Boss12 extends BaseEnemy {
             if (now >= this.modeUntil) {
                 this.mode = 'dazed';
                 this.modeUntil = now + (this.phase === 1 ? 1800 : this.phase === 2 ? 1600 : 1400);
-                this.clearDecoys(true);
+                this.clearBodies(true);
                 this.setTexture('decoyDazed');
                 this.restoreTint();
                 this.note('dazed', { dur: this.modeUntil - now });
@@ -321,16 +332,12 @@ export default class Boss12 extends BaseEnemy {
         playSound(this.scene, 'energysound', { detune: 200, volume: 0.35 });
     }
 
-    // Shadow under the REAL one (the tell), blink ring, slash arc.
+    // Blink ring + slash arc only — no shadow/glint tells (D4c).
     drawFx() {
         const g = this.gfx;
         if (!g) return;
         g.clear();
         const now = this.scene.time.now;
-        if (this.mode !== 'idle' && this.mode !== 'hold0') {
-            const w = 60 - Math.min(30, (this.groundTop - this.y) / 10);
-            g.fillStyle(0x000000, 0.45).fillEllipse(this.x, this.groundTop - 3, w, 10);
-        }
         const blink = this.isRemote ? this.remoteBlink : (this.mode === 'blink' ? { x: this.x, y: this.y } : null);
         if (blink) {
             const f = (now % 300) / 300;
@@ -342,18 +349,15 @@ export default class Boss12 extends BaseEnemy {
             g.fillStyle(0xffffff, 0.55).fillRect(sb.x0, sb.y0, sb.x1 - sb.x0, sb.y1 - sb.y0);
             g.lineStyle(3, Boss12.COLOR, 1).strokeRect(sb.x0, sb.y0, sb.x1 - sb.x0, sb.y1 - sb.y0);
         }
-        // Real one's mask glint every 0.6s.
-        if ((this.mode === 'hold' || this.mode === 'scatter' || (this.isRemote && !this.shieldDown)) && (now % 600) < 120) {
-            g.fillStyle(0xffffff, 1).fillCircle(this.x + (this.flipX ? -4 : 4), this.y - 24, 5);
-        }
     }
 
     // ---------- damage ----------
 
     TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false) {
-        const open = this.isRemote ? (this.alpha > 0.5) : (this.mode === 'hold' || this.mode === 'dazed' || this.mode === 'scatter');
+        const open = this.isRemote ? (this.alpha > 0.5) : (this.mode === 'hold' || this.mode === 'dazed');
         if (!open) { K.guardSpark(this, 0xf5d0fe); return false; }
         const ok = super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile);
+        if (ok && damage > 0) this.hitNumber(this.x, this.y, damage);
         if (ok && !this.isRemote && !this.dead) {
             if (this.mode === 'dazed') this.stats.dazeHits++; else this.stats.holdHits++;
             const ph = Boss12.phaseFor(this.health / this.maxHealth);
@@ -361,7 +365,7 @@ export default class Boss12 extends BaseEnemy {
                 this.phase = ph;
                 this.stats.phaseChanges++;
                 this.note('phase', { phase: ph });
-                this.clearDecoys(true);
+                this.clearBodies(true);
                 this.mode = 'roar';
                 this.roarUntil = this.scene.time.now + 900;
                 this.scene.cameras.main.shake(200, 0.004);
@@ -372,6 +376,14 @@ export default class Boss12 extends BaseEnemy {
     }
 
     applyDamage(x, y, damage = 1) { return super.applyDamage(x, y, damage, 0); }
+
+    hitNumber(x, y, damage) {
+        if (!this.scene?.sys?.isActive()) return;
+        const t = this.scene.add.text(x, y - 56, `${Math.round(damage)}`, {
+            fontSize: '18px', color: '#f5d0fe', fontStyle: 'bold', stroke: '#000000', strokeThickness: 4,
+        }).setOrigin(0.5).setDepth(871);
+        this.scene.tweens.add({ targets: t, y: y - 92, alpha: 0, duration: 550, onComplete: () => t.destroy() });
+    }
 
     // The real one bites on contact too (it IS one of the figures) —
     // except while dazed or mid-blink.
@@ -391,7 +403,6 @@ export default class Boss12 extends BaseEnemy {
 
     netConstructs() {
         const out = [];
-        for (const d of this.decoys) out.push([Math.round(d.x), Math.round(d.y), 64, d.stage === 'live' ? 1 : 0]);
         if (this.mode === 'blink') out.push([Math.round(this.x), Math.round(this.y), 96, 2]);
         if (this.mode === 'slash') out.push([Math.round(this.x), Math.round(this.y), Boss12.SLASH_W, this.slashBox.dir > 0 ? 3 : 4]);
         return out.slice(0, 12);
@@ -399,17 +410,15 @@ export default class Boss12 extends BaseEnemy {
 
     syncRemoteConstructs(list) {
         if (!this.isRemote || !Array.isArray(list)) return;
-        const rows = [];
         this.remoteBlink = null;
         let slash = null;
         for (const c of list.slice(0, 12)) {
             if (!Array.isArray(c) || c.length !== 4) continue;
-            const [x, y, h, s] = c;
+            const [x, y, h, st] = c;
             if (![x, y, h].every(Number.isFinite) || h < 32 || h > 640) continue;
-            if (s === 0 || s === 1) rows.push({ x, y, live: s === 1 });
-            else if (s === 2) this.remoteBlink = { x, y };
-            else if (s === 3 || s === 4) {
-                const dir = s === 3 ? 1 : -1;
+            if (st === 2) this.remoteBlink = { x, y };
+            else if (st === 3 || st === 4) {
+                const dir = st === 3 ? 1 : -1;
                 const x0 = dir > 0 ? x : x - Boss12.SLASH_W;
                 slash = { x0, x1: x0 + Boss12.SLASH_W, y0: y - Boss12.SLASH_H / 2, y1: y + Boss12.SLASH_H / 2, dir };
             }
@@ -417,31 +426,15 @@ export default class Boss12 extends BaseEnemy {
         this.setAlpha(this.remoteBlink ? 0.35 : 1);
         if (slash && !this.remoteSlash && K.rectHitsPlayer(this.player, slash.x0, slash.y0, slash.x1, slash.y1, 3)) K.hurt(this, 'slash', slash.dir, 4, 500, -380);
         this.remoteSlash = slash;
-        // Reconcile afterimage images by order.
-        while (this.decoys.length > rows.length) { const d = this.decoys.pop(); d.img?.destroy(); }
-        rows.forEach((r, i) => {
-            const d = this.decoys[i] ?? this.spawnDecoy(r.x, r.y, r.x, r.y, true);
-            d.tx = r.x; d.ty = r.y; d.stage = r.live ? 'live' : 'forming';
-            if (!d.seen) { d.x = r.x; d.y = r.y; d.seen = true; }
-        });
     }
 
-    tickRemote() {
-        const dt = Math.min(this.scene.game.loop.delta / 1000, 0.05);
-        for (const d of this.decoys) {
-            const k = Math.min(1, dt * 10);
-            d.x += (d.tx - d.x) * k; d.y += (d.ty - d.y) * k;
-            d.img.setPosition(d.x, d.y).setAlpha(d.stage === 'live' ? 0.95 : 0.6);
-            if (d.stage === 'live' && K.circleHitsPlayer(this.player, d.x, d.y, Boss12.TOUCH_R)) K.hurt(this, d.y > this.groundTop - 120 ? 'decoy-low' : 'decoy-high', this.player.x >= d.x ? 1 : -1, 3, 700, -360);
-        }
-        this.drawFx();
-    }
+    tickRemote() { this.drawFx(); }
 
     setRemote(remote) {
         const was = this.isRemote;
         super.setRemote(remote);
         if (was === remote) return;
-        this.clearDecoys();
+        this.clearBodies();
         this.remoteBlink = this.remoteSlash = null;
         this.setAlpha(1);
         if (!remote && this.introShown) {
@@ -452,7 +445,7 @@ export default class Boss12 extends BaseEnemy {
     }
 
     clearConstructs() {
-        this.clearDecoys();
+        this.clearBodies();
         this.gfx?.destroy(); this.gfx = null;
         this.remoteBlink = this.remoteSlash = null;
     }
@@ -462,7 +455,7 @@ export default class Boss12 extends BaseEnemy {
         this.barVisible = false;
         this.gen++;
         this.dead = true;
-        this.clearDecoys(true);
+        this.clearBodies(true);
         this.clearConstructs();
         this.payBossBounty(player ?? this.scene.player, 'boss12RewardPaid', 500);
         this.armBossRematch(() => this.scene.spawnManager?.spawnBoss12(this.homeX, this.homeY));
@@ -478,5 +471,96 @@ export default class Boss12 extends BaseEnemy {
         this.setAlpha(1);
         this.scene?.player?.playerUI?.hideBossBar(this);
         super.deactivate();
+    }
+}
+
+// One troupe body (D4c): a real enemy with a collision body, identical
+// art/behaviour to the lead, no health bar, no tells. Damage forwards
+// to the controller's shared pool; contact damage while live
+// (shieldDown rides the wire as "live"). Forming bodies are dim and
+// not hittable. Wire type 'boss12b'.
+export class Boss12Body extends BaseEnemy {
+    constructor(scene, x, y, health = Boss12.MAX_HEALTH) {
+        Boss12.ensureTextures(scene);
+        super(scene, x, y, 'decoyIdle', health);
+        this.name = 'boss12b';
+        this.damage = 0;
+        this.knockPower = 200;
+        this.stage = 'forming';
+        this.shieldDown = false;
+        this.parentBoss = null;
+    }
+
+    activate(x, y, health = Boss12.MAX_HEALTH) {
+        super.activate(x, y, health);
+        this.setDepth(859);
+        this.setTexture('decoyIdle');
+        this.setAlpha(0.6);
+        this.body.setAllowGravity(false);
+        this.body.setSize(Boss12.BODY, Boss12.BODY);
+        this.body.setOffset((Boss12.FRAME - Boss12.BODY) / 2, (Boss12.FRAME - Boss12.BODY) / 2);
+        this.stage = 'forming';
+        this.shieldDown = false;
+        this.setVelocity(0, 0);
+        return true;
+    }
+
+    createHealthBar() { this.createdHealthBar = true; }
+    updateHealthBar() { }
+    locoAnims() { }
+    restoreTint() { this.setTint(); }
+
+    parent() {
+        if (this.parentBoss?.active && !this.parentBoss.dead) return this.parentBoss;
+        // Failover / puppet spawn: find the controller by netId prefix.
+        const m = /^boss12b:(.+):\d+$/.exec(this.netId ?? '');
+        const boss = m ? this.scene?.spawnManager?.netEnemies.get(m[1]) : null;
+        if (boss) this.parentBoss = boss;
+        return boss ?? null;
+    }
+
+    preUpdate(time, delta) {
+        super.preUpdate(time, delta);
+        if (this.dead) return;
+        if (this.isRemote) {
+            // shieldDown on the wire = live. Forming bodies are dim.
+            this.stage = this.shieldDown ? 'live' : 'forming';
+            this.setAlpha(this.shieldDown ? 0.95 : 0.6);
+        }
+    }
+
+    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false) {
+        if (this.dead) return false;
+        const live = this.isRemote ? this.shieldDown : this.stage === 'live';
+        if (!live) return false;
+        if (this.isRemote) return super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile);
+        const boss = this.parent();
+        if (!boss) return false;
+        const ok = boss.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile);
+        if (ok) {
+            this.setTint(0xff0000);
+            this.scene?.time.delayedCall(100, () => { if (!this.dead) this.restoreTint(); });
+            boss.hitNumber(this.x, this.y, damage);
+        }
+        return ok;
+    }
+
+    playerCollide(player) {
+        if (!player?.body) return;
+        const live = this.isRemote ? this.shieldDown : this.stage === 'live';
+        if (!live) {
+            const dir = player.x >= this.x ? 1 : -1;
+            if (Math.abs(player.body.velocity.x) < 40) player.setVelocityX(dir * 120);
+            return;
+        }
+        const boss = this.parent() ?? this;
+        if (player === this.player) K.hurt(boss, 'troupe', player.x >= this.x ? 1 : -1, 3, 700, -360);
+    }
+
+    // Troupe bodies never pay out on their own — the shared pool's
+    // bounty rides the controller's die().
+    die() {
+        this.dead = true;
+        this.deactivate();
     }
 }

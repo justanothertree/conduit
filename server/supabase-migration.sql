@@ -14,6 +14,8 @@ create table if not exists public.maps (
   plays       integer not null default 0,
   hidden      boolean not null default false,
   needs_review boolean not null default false,
+  mode        text not null default 'adventure'
+              check (mode in ('adventure', 'race', 'boss')),
   created_at  timestamptz not null default now()
 );
 
@@ -55,3 +57,14 @@ alter table public.maps
   add column if not exists needs_review boolean not null default false;
 -- Review queue: select code, title, author, created_at from
 -- public.maps where needs_review and not hidden;
+
+-- Author delete tokens (2026-12-07): sha256 of the one-time token
+-- returned at publish; the token itself is never stored.
+alter table public.maps
+  add column if not exists delete_token_hash text;
+
+-- Race mode (2026-12-08): map mode from the Tiled 'mode' property
+-- ('adventure' default, 'race' = no enemies/bosses, 'boss').
+alter table public.maps
+  add column if not exists mode text not null default 'adventure'
+  check (mode in ('adventure', 'race', 'boss'));

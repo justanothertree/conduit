@@ -120,3 +120,15 @@ function getWeightedRandomCard(cards) {
         random -= card.weight;
     }
 }
+// Boss card roll (B7): normal kills get a rarity floor (Crystal or
+// better), rematch kills roll the base table so farming stays cheap.
+export function rollBossCard(rematch) {
+    const all = [
+        { type: 'CardSapling', weight: 3500 }, { type: 'CardTorch', weight: 2500 },
+        { type: 'CardCrystal', weight: 1000 }, { type: 'CardFireball', weight: 750 },
+        { type: 'CardFalcion', weight: 300 }, { type: 'CardPistol', weight: 100 },
+        { type: 'CardScytheYang', weight: 10 }, { type: 'CardScythe', weight: 5 },
+    ];
+    const pool = rematch ? all : all.slice(2);
+    return getWeightedRandomCard(pool).type;
+}

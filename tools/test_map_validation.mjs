@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   validateMapStructure, checkFinishReachable, containsProfanity,
-  FINISH_BOX, SPAWN_ALLOWLIST,
+  FINISH_BOX, SPAWN_ALLOWLIST, ENEMY_SPAWN_NAMES,
 } from '../server/mapValidation.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -296,6 +296,66 @@ ok('Yalo bosses 9-13: allowlisted both sides, test arenas publish-valid', () => 
       const checked = validateMapStructure(m);
       assert.ok(!checked.error, `${f}${suffix}: ${checked.error}`);
       assert.equal(checkFinishReachable(checked).reachable, true, `${f}${suffix}: finish unreachable`);
+    }
+  }
+});
+
+ok('race mode: enemies/bosses rejected, hazards legal, modes validated', () => {
+  const setMode = (m, value) => {
+    m.properties = [{ name: 'mode', type: 'string', value }];
+    return m;
+  };
+  const add = (m, name) => {
+    objectsOf(m).push({ name, x: 320, y: 800 });
+    return m;
+  };
+  // Race + enemy / boss: exact error.
+  assert.equal(
+    validateMapStructure(add(setMode(blankMap(), 'race'), 'spawnDuck')).error,
+    'race maps cannot contain enemies or bosses');
+  assert.equal(
+    validateMapStructure(add(setMode(blankMap(), 'race'), 'spawnBoss9')).error,
+    'race maps cannot contain enemies or bosses');
+  // Every enemy/boss name is banned in race maps.
+  for (const name of ENEMY_SPAWN_NAMES) {
+    assert.match(
+      validateMapStructure(add(setMode(blankMap(), 'race'), name)).error,
+      /race maps cannot contain/, name);
+  }
+  // Race + lasers/spikes (and other traversal) accepted.
+  const race = setMode(blankMap(), 'race');
+  add(race, 'spawnLaser');
+  add(race, 'spawnSpikes');
+  add(race, 'spawnBooster');
+  const raceChecked = validateMapStructure(race);
+  assert.ok(!raceChecked.error, raceChecked.error);
+  assert.equal(raceChecked.mode, 'race');
+  // Adventure unchanged: absent mode and explicit adventure both
+  // allow enemies; boss mode allows bosses.
+  const absent = validateMapStructure(add(blankMap(), 'spawnDuck'));
+  assert.ok(!absent.error, absent.error);
+  assert.equal(absent.mode, 'adventure');
+  const explicit = validateMapStructure(
+    add(setMode(blankMap(), 'adventure'), 'spawnDuck'));
+  assert.ok(!explicit.error, explicit.error);
+  assert.equal(explicit.mode, 'adventure');
+  const boss = validateMapStructure(
+    add(setMode(blankMap(), 'boss'), 'spawnBoss9'));
+  assert.ok(!boss.error, boss.error);
+  assert.equal(boss.mode, 'boss');
+  // Unknown mode value and malformed properties rejected.
+  assert.match(
+    validateMapStructure(setMode(blankMap(), 'deathmatch')).error,
+    /unknown map mode/);
+  const malformed = blankMap();
+  malformed.properties = { mode: 'race' };
+  assert.match(validateMapStructure(malformed).error, /properties malformed/);
+  // Enemy set mirrors exist game- and editor-side.
+  for (const f of ['src/scenes/_basegame.js', 'src/domStuff/editor.js']) {
+    const src = readFileSync(join(here, '..', f), 'utf8');
+    assert.ok(src.includes('ENEMY_SPAWN_NAMES'), `${f} mirror missing`);
+    for (const name of ENEMY_SPAWN_NAMES) {
+      assert.ok(src.includes(`'${name}'`), `${name} missing from ${f}`);
     }
   }
 });

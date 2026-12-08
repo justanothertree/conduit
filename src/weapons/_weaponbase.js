@@ -183,12 +183,18 @@ export default class WeaponBase {
 
         groups.forEach(({ group, handler }) => {
             group.getChildren().forEach(target => {
-                if (group.name === 'pvpGroup') return;
                 if (target.dead) return;
+                const isPvp = group.name === 'pvpGroup';
+                // Skip dead/downed ghosts.
+                if (isPvp && (target.isDead || (target.currentHealth ?? target.health ?? 1) <= 0)) return;
 
                 // find end of weapon to target box, with plain math —
-                // no Vector2 allocations per target per frame.
-                const bounds = target.getBounds(this._targetBounds);
+                // no Vector2 allocations per target per frame. PvP ghosts
+                // are Containers (aura/name/bar children inflate
+                // getBounds) — use the 40x90 arcade body rect instead.
+                const bounds = isPvp && target.body
+                    ? this._targetBounds.setTo(target.body.x, target.body.y, target.body.width, target.body.height)
+                    : target.getBounds(this._targetBounds);
                 const cx = Phaser.Math.Clamp(data.start.x, bounds.left, bounds.right);
                 const cy = Phaser.Math.Clamp(data.start.y, bounds.top, bounds.bottom);
                 const dx = cx - data.start.x;
@@ -202,7 +208,9 @@ export default class WeaponBase {
                 if (Phaser.Geom.Intersects.RectangleToRectangle(bounds, RectRay)) {
                     const hitRec = Phaser.Geom.Rectangle.Intersection(bounds, RectRay, this._hitRect);
                     const hit = { x: hitRec.centerX, y: hitRec.centerY };
-                    this[handler]?.(target, true, hit);
+                    // Numeric stun: `true` failed the server's
+                    // Number.isFinite(stunDuration) check, dropping PvP hits.
+                    this[handler]?.(target, 300, hit);
                 }
             });
         });

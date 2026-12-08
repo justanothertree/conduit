@@ -32,6 +32,20 @@ const SPAWN_ALLOWLIST = new Set([
   'spawnMovingPlatform', 'spawnKey', 'spawnSpikes',
 ]);
 
+// Enemy/boss spawns skipped on race maps (map mode property
+// 'race'; see server/mapValidation.js ENEMY_SPAWN_NAMES — keep in
+// sync). The server rejects these in race maps at publish; this
+// gate covers editor playtest/imports that never hit the server.
+const ENEMY_SPAWN_NAMES = new Set([
+  'spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
+  'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
+  'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler',
+  'spawnSunman', 'spawnMiniboss',
+  'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
+  'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
+  'spawnBoss11', 'spawnBoss12', 'spawnBoss13',
+]);
+
 export default class BaseGame extends Phaser.Scene {
   constructor(key) {
     super(key);
@@ -336,8 +350,15 @@ export default class BaseGame extends Phaser.Scene {
 
     this.tileObjects = this.tilemap.getObjectLayer('objects');
     if (!this.tileObjects) return;
+    // Map mode: Tiled custom property, absent = 'adventure'.
+    // Phaser passes the raw properties array through.
+    const modeProp = Array.isArray(this.tilemap.properties)
+      ? this.tilemap.properties.find(p => p?.name === 'mode') : null;
+    this.mapMode = typeof modeProp?.value === 'string'
+      ? modeProp.value : 'adventure';
     this.tileObjects.objects.forEach(obj => {
       if (!SPAWN_ALLOWLIST.has(obj.name)) return;
+      if (this.mapMode === 'race' && ENEMY_SPAWN_NAMES.has(obj.name)) return;
       const onManager = typeof this.spawnManager[obj.name] === 'function';
       const fn = onManager ? this.spawnManager[obj.name] : this[obj.name];
       if (typeof fn === 'function') {
@@ -620,7 +641,7 @@ export default class BaseGame extends Phaser.Scene {
     // Reset on every scene entry (setupReturnPortal runs in create()).
     this._portalTransitioning = false;
     this.physics.add.overlap(this.player, this.portals, (player, p) => {
-        if (this._portalTransitioning) return;
+        if (this._portalTransitioning || player.downed) return;
         if (p.targetScene && this.scene.key !== p.targetScene) {
             this._portalTransitioning = true;
             // The vault portal is this level's finish: record the run

@@ -310,7 +310,8 @@ export function setupTouchControls() {
     menuButton('Heal', (down) => {
         if (document.healButton) document.healButton.isClicked = down;
     }, true);
-    menuButton('Interact', () => emitGameKey('keydown-F'));
+    // Hold-capable: press starts interact (vault hold), release ends it.
+    menuButton('Interact', (down) => emitGameKey(down ? 'keydown-F' : 'keyup-F'), true);
     menuButton('Inventory', () => {
         const gs = gameScene();
         if (!gs?.invMenu) return;

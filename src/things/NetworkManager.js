@@ -9,7 +9,7 @@ import Bullet from './bullet.js';
 // else in a state packet is dropped, never spawned.
 const ENEMY_TYPES = new Set([
   'duck', 'bat', 'sunman', 'turret', 'charger', 'bomber',
-  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9', 'boss10', 'boss11', 'boss12', 'boss13',
+  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9', 'boss10', 'boss11', 'boss12', 'boss12b', 'boss13',
   'swarmer', 'spitter',
   // Review fix for 77a17a23: World 2's splitter + harrier were missing
   // here, so non-hosts dropped their state packets and World 2
@@ -21,7 +21,7 @@ const ENEMY_TYPES = new Set([
 // Highest constructs-row state per boss (default 0-2). Must match
 // server.js CONSTRUCT_MAX_STATE. boss7 Duelist strike areas 0-3; Yalo
 // bosses 9-13 encode several construct kinds in the state.
-const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 5, boss12: 4, boss13: 8 };
+const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8 };
 const ENEMY_BROADCAST_HZ_MS = 83; // ~12Hz host broadcast
 const ENEMY_MAX_ENTRIES = 48; // per-tick cap (levels hold 17–24)
 const ENEMY_FULL_EVERY_TICKS = 12; // full snapshot ~1s, deltas between
@@ -327,6 +327,12 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
           if (!isAttackPoint(data.start) || !isAttackPoint(data.velocity)) { malformed('darkorb'); return; }
           player.ghostDarkOrb(data);
           break;
+        case 'darkorbState':
+          if (!Number.isFinite(data.x) || !Number.isFinite(data.y)
+            || !Number.isFinite(data.s) || data.s < 0.2 || data.s > 2
+            || (data.d !== 0 && data.d !== 1)) { malformed('darkorbState'); return; }
+          player.ghostDarkOrbState(data);
+          break;
         case 'aurazap':
           if (!isAttackPoint(data.target)) { malformed('aurazap'); return; }
           player.ghostAuraZap(data);
@@ -377,6 +383,11 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     this.socket.on('pvpDamageUpdate', ({id, data}) => {
         const {x, y, damage, stunDuration} = data;
         this.scene.player.TakeDamage(x, y, damage, stunDuration, id);
+    });
+
+    // B6: server-validated revive lands on the downed player only.
+    this.socket.on('reviveUpdate', () => {
+        this.scene.player?.revive?.();
     });
 
     this.socket.on('pvpKillUpdate', (data) => {
@@ -630,7 +641,7 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     const entries = [];
     const isBoss = (e) => e.netType === 'boss' || e.netType === 'boss2'
       || e.netType === 'boss3' || e.netType === 'boss4' || e.netType === 'boss5'
-      || e.netType === 'boss6' || e.netType === 'boss7' || e.netType === 'boss8' || /^boss(9|1[0-3])$/.test(e.netType) || e.netType === 'miniboss';
+      || e.netType === 'boss6' || e.netType === 'boss7' || e.netType === 'boss8' || /^boss(9|1[0-3])$/.test(e.netType) || e.netType === 'boss12b' || e.netType === 'miniboss';
     // Three passes, in priority order: deaths first (a death must
     // never be dropped by the cap), then bosses (their HP drives
     // phases and the boss bar), then everything else.
@@ -1006,7 +1017,7 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
         && typeof enemy.syncRemoteSurge === 'function') {
         enemy.syncRemoteSurge(e.surge);
       }
-      if (!enemy.createdHealthBar) enemy.createHealthBar();
+      if (!enemy.createdHealthBar && enemy.netType !== 'boss12' && enemy.netType !== 'boss12b') enemy.createHealthBar();
       if (e.hp <= 0 || !e.alive) {
         if (!enemy.dead) {
           enemy.health = 0;

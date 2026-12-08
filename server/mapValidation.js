@@ -45,6 +45,42 @@ export const SPAWN_ALLOWLIST = new Set([
   'spawnMovingPlatform', 'spawnKey', 'spawnSpikes',
 ]);
 
+// Map mode (D2): Tiled custom property on the map itself,
+// properties=[{name:'mode',type:'string',value:'race'}]. Absent
+// means 'adventure'; 'boss' is allowed for boss maps. Race maps
+// are pure traversal: no enemy/boss spawns (lasers, spikes, lava,
+// platforms, fans, doors and portals stay legal).
+export const MAP_MODES = new Set(['adventure', 'race', 'boss']);
+
+// Enemy/boss spawn names banned from race maps. Keep in sync with
+// the mirror in src/scenes/_basegame.js (game-side spawn gate)
+// and src/domStuff/editor.js (palette/lint).
+export const ENEMY_SPAWN_NAMES = new Set([
+  'spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
+  'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
+  'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler',
+  'spawnSunman', 'spawnMiniboss',
+  'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
+  'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
+  'spawnBoss11', 'spawnBoss12', 'spawnBoss13',
+]);
+
+// Read the map mode. Returns {mode} (absent = 'adventure') or
+// {error} for a malformed properties list / unknown mode value.
+export function readMapMode(map) {
+  if (map.properties === undefined) return { mode: 'adventure' };
+  if (!Array.isArray(map.properties) || map.properties.length > 20) {
+    return { error: 'map properties malformed' };
+  }
+  const prop = map.properties.find(
+    (p) => isPlainObject(p) && p.name === 'mode');
+  if (!prop) return { mode: 'adventure' };
+  if (!MAP_MODES.has(prop.value)) {
+    return { error: `unknown map mode: ${String(prop.value).slice(0, 40)}` };
+  }
+  return { mode: prop.value };
+}
+
 const TILE_LAYERS = ['layer1', 'layer2', 'walls', 'walls2'];
 
 // Small built-in profanity list. Matched against a normalized form
@@ -117,7 +153,7 @@ function isPlainObject(v) {
 }
 
 // Structural validation of a Tiled JSON map. Returns {error} or
-// {spawn, finish, routeTiles, wallsData, walls2Data, objects}.
+// {mode, spawn, finish, routeTiles, wallsData, walls2Data, objects}.
 export function validateMapStructure(map) {
   if (!isPlainObject(map)) return { error: 'map must be an object' };
   const { width, height } = map;
@@ -137,6 +173,8 @@ export function validateMapStructure(map) {
     return { error: 'map orientation must be orthogonal' };
   }
   if (map.infinite) return { error: 'infinite maps are not supported' };
+  const { mode, error: modeError } = readMapMode(map);
+  if (modeError) return { error: modeError };
   if (!Array.isArray(map.layers) || map.layers.length > 10) {
     return { error: 'map layers missing or too many' };
   }
@@ -202,6 +240,9 @@ export function validateMapStructure(map) {
         || !SPAWN_ALLOWLIST.has(obj.name)) {
       return { error: `unknown object type: ${String(obj?.name).slice(0, 40)}` };
     }
+    if (mode === 'race' && ENEMY_SPAWN_NAMES.has(obj.name)) {
+      return { error: 'race maps cannot contain enemies or bosses' };
+    }
     if (!Number.isFinite(obj.x) || !Number.isFinite(obj.y)
         || obj.x < 0 || obj.x > width * TILE
         || obj.y < 0 || obj.y > height * TILE) {
@@ -264,7 +305,7 @@ export function validateMapStructure(map) {
 
   const routeTiles = Math.hypot(finish.x - spawn.x, finish.y - spawn.y) / TILE;
   return {
-    spawn, finish, routeTiles, objects,
+    mode, spawn, finish, routeTiles, objects,
     wallsData: tileData.walls, walls2Data: tileData.walls2 || null,
     width, height,
   };

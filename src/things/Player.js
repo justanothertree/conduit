@@ -38,6 +38,9 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
         this.setOffset(70, 0);
         this.baseHitBoxSize = { y: 250, yo: 0 };
         this.alive = true;
+        // B6 downed state: alive=false (no input/damage/targeting)
+        // but death penalty deferred while a teammate can revive.
+        this.downed = false;
         this.stats = { health: 25, healthMax: 25 }
         this.healthMax = 25;
         this.health = 25;
@@ -128,12 +131,21 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
             if (isDomPanelOpen()) return;
             if (this.chatting || !this.scene || !this.alive || getChatting()) return;
             if (!this.scene.interactGroup) return;
-            this.scene.interactGroup.forEach((interact) => {
-                if (interact && interact.isInteractable && Phaser.Math.Distance.Between(this.x, this.y, interact.x, interact.y) < 150) {
-                    interact.interact(this);
-                    return;
-                }
-            });
+            // Nearest interactable only (the old forEach fired every
+            // one in range — a downed teammate next to a shop would
+            // start a revive AND open the shop).
+            let nearest = null;
+            let nearestDist = 150;
+            for (const interact of this.scene.interactGroup) {
+                if (!interact?.isInteractable) continue;
+                const dist = Phaser.Math.Distance.Between(this.x, this.y, interact.x, interact.y);
+                if (dist < nearestDist) { nearest = interact; nearestDist = dist; }
+            }
+            nearest?.interact(this);
+        });
+        // Release ends any hold interactable (vault deposit, B5).
+        this.scene.input.keyboard.on('keyup-F', () => {
+            this.scene?.interactGroup?.forEach((interact) => interact?.stopHold?.());
         });
 
         this.spectateIndex = 0;
@@ -175,7 +187,7 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
             // there). The panels also close on scene shutdown as a
             // backstop for death/portal transitions.
             if (isDomPanelOpen()) return;
-            if (this.scene.scene.key !== 'Home' && this.body.blocked.down && !this.chatting || !this.alive) {
+            if (!this.downed && (this.scene.scene.key !== 'Home' && this.body.blocked.down && !this.chatting || !this.alive)) {
                 GameManager.useLastLocation = false;
                 GameManager.save();
                 this.scene.scene.start('Home')
@@ -190,7 +202,7 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
             // Same as T: respawning with a DOM panel open strands it
             // over the restarted scene with stale closures.
             if (isDomPanelOpen()) return;
-            if (this.body.blocked.down && !this.chatting || !this.alive) {
+            if (!this.downed && (this.body.blocked.down && !this.chatting || !this.alive)) {
                 this.respawnPlayer();
             }
         });
@@ -238,6 +250,9 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
     preUpdate(time, delta) {
         super.preUpdate(time, delta);
         if (this.chatBubble) this.chatBubble.setPosition(this.x, this.y - 100);
+        // Downed: body stays put (gravity still settles it); controls
+        // and weapons are already gated on alive=false.
+        if (this.downed) this.setVelocityX(0);
 
         if (this.alive && !this.stunned) {
             // Each weapon slot updates/fires independently: a null slot
@@ -323,8 +338,94 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
         this.network.socket.emit('updateHealth', this.health, this.healthMax);
     }
 
+    // B6: a live teammate in this scene (ghost health > 0, not
+    // downed/dead) means a fatal hit downs instead of killing.
+    _hasLiveTeammate() {
+        const others = this.network?.otherPlayers;
+        if (!others || !this.network?.socket?.connected) return false;
+        const key = this.scene?.scene?.key;
+        return Object.values(others).some((g) =>
+            g?.myData?.scene === key && !g.isDowned && !g.isDead
+            && (g.currentHealth ?? g.health ?? 0) > 0);
+    }
+
+    _enterDowned(killer) {
+        this.alive = false;
+        this.downed = true;
+        this._downedKiller = killer;
+        this.setVelocity(0, 0);
+        this.setTint(0xff8800);
+        this.anims?.stop?.();
+        this.setFrame(22);
+        this.leftWeapon?.release?.();
+        this.rightWeapon?.release?.();
+        // No scene.physics.pause() here: the host going down must
+        // not freeze enemy simulation for everyone else.
+        this._downedUntil = this.scene.time.now + 25000;
+        this.gameOverText = this.scene.add.text(
+            this.scene.cameras.main.width / 2,
+            this.scene.cameras.main.height / 2,
+            'DOWNED!\n25', {
+            fontSize: '64px',
+            color: '#ff8800',
+            align: 'center',
+        }).setOrigin(0.5).setScrollFactor(0);
+        this._bleedTimer = this.scene.time.addEvent({
+            delay: 250, loop: true,
+            callback: () => {
+                if (!this.downed) return;
+                const left = Math.ceil((this._downedUntil - this.scene.time.now) / 1000);
+                this.gameOverText?.setText('DOWNED!\n' + Math.max(0, left));
+                // Bleed-out, or everyone is down: real death.
+                if (left <= 0 || !this._hasLiveTeammate()) {
+                    this.Died(this._downedKiller);
+                }
+            },
+        });
+        this.scene.events.once('shutdown', () => this._clearDowned());
+    }
+
+    _clearDowned() {
+        this.downed = false;
+        this.scene?.time?.removeEvent(this._bleedTimer);
+        this._bleedTimer = null;
+        this.gameOverText?.destroy();
+        this.gameOverText = null;
+    }
+
+    // B6 revive (server-validated reviveUpdate): back up at half
+    // health with 1.5s i-frames, Source untouched.
+    revive() {
+        if (!this.downed) return;
+        this._clearDowned();
+        this.alive = true;
+        this.setVelocity(0, 0);
+        this.setTint(this.buffColor);
+        this.adjustHealth(Math.ceil(this.healthMax / 2) - this.health);
+        this.iFrame = true;
+        this._secondWindIFramesUntil = this.scene.time.now + 1500;
+        this.scene.time.delayedCall(1500, () => {
+            this._secondWindIFramesUntil = 0;
+            if (!this.isDashing) this.iFrame = false;
+        });
+        this.spectatePlayer(false);
+        this.lastSentState = {};
+    }
+
     Died(killer) {
-        if (this.alive == false) return;
+        if (this.downed) {
+            // Bleed-out / all-down / fall while downed: real death.
+            this._clearDowned();
+        } else {
+            if (this.alive == false) return;
+            // Fatal damage with a live teammate present downs
+            // instead (solo/alone: exactly the old death). Falls
+            // (health > 0) still kill outright.
+            if (this.health <= 0 && this._hasLiveTeammate()) {
+                this._enterDowned(killer);
+                return;
+            }
+        }
         this.alive = false;
 
         const deathPenalty = Math.floor(GameManager.power.money);
@@ -368,6 +469,7 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
     }
 
     respawnPlayer() {
+        if (this.downed) return; // B6: no free respawn while downed
         // (Null guards: dying with an empty weapon slot used to throw here
         // and freeze the game — same class as the WHIP null-fire freeze.)
         this.leftWeapon?.release();
@@ -531,6 +633,7 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
             m: this.isMantling > (this.scene.time.now - 200) ? 1 : 0,
             med: this.isMeditating ? 1 : 0,
             dead: !this.alive ? 1 : 0,
+            dn: this.downed ? 1 : 0,
 
         };
         this.syncGhost(delta, state);

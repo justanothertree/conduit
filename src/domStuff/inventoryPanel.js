@@ -83,8 +83,9 @@ function costText(upgrade) {
 }
 
 function rankText(upgrade) {
+    // Infinite-rank aura talent: power.auraLevel is the source of truth.
+    if (upgrade.maxRank < 0) return `Lv ${GameManager.power.auraLevel}`;
     const cur = GameManager.upgrades[upgrade.id] ?? 0;
-    if (upgrade.maxRank < 0) return `Lv ${cur}`; // infinite (aura level)
     return `${cur}/${upgrade.maxRank}`;
 }
 

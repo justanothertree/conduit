@@ -64,12 +64,22 @@ export default class Level1 extends BaseGame {
         if (this.batTimer) { this.batTimer.remove(); this.batTimer = null; }
         if (this.sunTimer) { this.sunTimer.remove(); this.sunTimer = null; }
 
+        // B4: host-only dynamic spawns. These timers used to fire on
+        // every client at per-client random positions, so non-hosts
+        // spawned local suns/bats the host never had (never synced,
+        // never despawned) on top of the host's puppets. Now only
+        // the level host spawns; non-hosts learn every mob from the
+        // host's enemyState broadcast. On failover the new host's
+        // timers simply start passing the gate. Alive caps keep the
+        // crowd inside the 48-entry broadcast budget's reach.
         this.batTimer = this.time.addEvent({
             delay: 2000,
             callback: () => {
-                const { x, y } = this.getSpawnPos();
-                const bat = this.spawnManager.spawnBat(x, y);
-
+                if (this.network && !this.network.isHost()) return;
+                if ((this.spawnManager.batGroup?.countActive(true) ?? 0) < 60) {
+                    const { x, y } = this.getSpawnPos();
+                    this.spawnManager.spawnBat(x, y);
+                }
                 this.checkPlayerY();
             },
             loop: true
@@ -78,10 +88,12 @@ export default class Level1 extends BaseGame {
         this.sunTimer = this.time.addEvent({
             delay: 6000,
             callback: () => {
+                if (this.network && !this.network.isHost()) return;
                 if (!this.doSpawnSunMan) return;
-                const { x, y } = this.getSpawnPos();
-                const sunMan = this.spawnManager.spawnSunMan(x, y, null, this.sunManHealth);
-
+                if ((this.spawnManager.sunmanGroup?.countActive(true) ?? 0) < 40) {
+                    const { x, y } = this.getSpawnPos();
+                    this.spawnManager.spawnSunMan(x, y, null, this.sunManHealth);
+                }
                 this.checkPlayerY();
             },
             loop: true

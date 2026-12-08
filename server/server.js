@@ -410,6 +410,8 @@ const RATE_LIMITS = {
   signal: 100,
   'join-voice': 5,
   pvpDamageRequest: 40,
+  attackRequest: 40,
+  reviveRequest: 10,
   pvpKillRequest: 10,
   spawnCardRequest: 10,
   globalChatMessageRequest: 5,
@@ -493,7 +495,7 @@ io.on('connection', (socket) => {
     // sync arrives every ~500ms and would otherwise wipe the stamp
     // the failover check reads, so a silent host would never age
     // out while its ghost sync kept flowing.
-    players[socket.id] = { data, lastPing: Date.now(), sceneEnteredAt, lastStateAt: prev?.lastStateAt };
+    players[socket.id] = { data, lastPing: Date.now(), sceneEnteredAt, lastStateAt: prev?.lastStateAt, downed: prev?.downed, health: prev?.health };
     if (data && typeof data === 'object') data.enteredAt = sceneEnteredAt;
 
     // Item 5 — one room per level, joined on sync: the room follows
@@ -540,6 +542,8 @@ io.on('connection', (socket) => {
     if (rec?.data?.location) {
       rec.data.location.x = state.x;
       rec.data.location.y = state.y;
+      // B6: server-side downed flag for revive validation.
+      rec.downed = state.dn === 1;
       socket.broadcast.emit('playerStateUpdate', { id: socket.id, state });
     }
   });
@@ -618,10 +622,12 @@ io.on('connection', (socket) => {
     sword: ['start', 'direction', 'angle', 'wave'],
     whip: ['start', 'direction', 'angle'],
     darkorb: ['start', 'velocity'],
+    darkorbState: ['x', 'y', 's', 'd'],
     aurazap: ['target'],
   };
 
   socket.on('attackRequest', (payload) => {
+    if (!checkRate(socket, 'attackRequest')) return;
     if (!players[socket.id]) return;
     if (!payload || typeof payload !== 'object') return;
     // Prototype-free lookup: ATTACK_FIELDS is a plain object, so a
@@ -660,7 +666,7 @@ io.on('connection', (socket) => {
   const CONSTRUCT_TYPES = new Set(['boss4', 'boss5', 'boss6', 'boss7', 'boss8',
     'boss9', 'boss10', 'boss11', 'boss12', 'boss13']);
   // Highest row state per type (default 0-2); mirrors NetworkManager.
-  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 5, boss12: 4, boss13: 8 };
+  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8 };
   const ENEMY_STATE_FIELDS = ['netId', 'type', 'x', 'y', 'vx', 'vy', 'hp', 'alive',
     'dir', 'flip', 'solid', 'shieldDown', 'constructs', 'surge'];
   socket.on('enemyStateRequest', (payload) => {
@@ -924,7 +930,7 @@ io.on('connection', (socket) => {
     if (!data || typeof data !== 'object') return;
     if (typeof data.id !== 'string' || data.id.length > 64) return;
     if (!Number.isFinite(data.x) || !Number.isFinite(data.y)
-      || !Number.isFinite(data.damage)
+      || !Number.isFinite(data.damage) || data.damage > 50
       || !Number.isFinite(data.stunDuration)) return;
     if (players[socket.id]) {
       //socket.broadcast.emit('pvpDamageUpdate', { id: socket.id, data });
@@ -947,6 +953,34 @@ io.on('connection', (socket) => {
         targetSocket.emit('pvpKillUpdate', data)
       }
     }
+  });
+
+  // B6 revive: reviver held F by a downed teammate (client-side
+  // 2.5s hold); server validates same scene, target actually
+  // downed, sender alive/not downed, distance from last known
+  // locations <= 160px, per-target 5s cooldown. Relays to the
+  // target only, mirroring pvpDamageRequest.
+  socket.on('reviveRequest', (data) => {
+    if (!checkRate(socket, 'reviveRequest')) return;
+    if (!data || typeof data !== 'object') return;
+    if (typeof data.targetId !== 'string' || data.targetId.length > 64) return;
+    const sender = players[socket.id];
+    const target = players[data.targetId];
+    if (!sender || !target || data.targetId === socket.id) return;
+    if (!sender.data?.scene || sender.data.scene !== target.data?.scene) return;
+    if (!target.downed || sender.downed) return;
+    if (Number.isFinite(sender.health) && sender.health <= 0) return;
+    const sl = sender.data.location, tl = target.data.location;
+    if (!sl || !tl || !Number.isFinite(sl.x) || !Number.isFinite(sl.y)
+      || !Number.isFinite(tl.x) || !Number.isFinite(tl.y)) return;
+    const dx = sl.x - tl.x, dy = sl.y - tl.y;
+    if (dx * dx + dy * dy > 160 * 160) return;
+    const now = Date.now();
+    if (target._lastReviveAt && now - target._lastReviveAt < 5000) return;
+    target._lastReviveAt = now;
+    target.downed = false;
+    const targetSocket = io.sockets.sockets.get(data.targetId);
+    if (targetSocket) targetSocket.emit('reviveUpdate', { id: socket.id });
   });
 
   socket.on('spawnCardRequest', (cardData) => {
