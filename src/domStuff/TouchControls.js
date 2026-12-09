@@ -22,11 +22,27 @@ export function isTouchDevice() {
 }
 
 function loadSettings() {
+    let stored = {};
     try {
-        return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
-    } catch {
-        return { ...DEFAULTS };
-    }
+        stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') || {};
+    } catch { /* corrupted blob: fall through to defaults */ }
+    // A stale/corrupted blob can carry non-numeric or out-of-range
+    // values; spreading them raw would set --tc-scale/--tc-opacity to
+    // NaN-ish strings and break the controls' size/visibility with no
+    // way back except clearing storage. Clamp each numeric setting to
+    // its slider range (see the settings rows below) and coerce the
+    // booleans, so any stored shape loads as usable settings.
+    const clamp = (v, lo, hi, fallback) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
+    };
+    return {
+        size: clamp(stored.size, 0.8, 1.3, DEFAULTS.size),
+        opacity: clamp(stored.opacity, 0.3, 1, DEFAULTS.opacity),
+        leftHanded: stored.leftHanded === true,
+        minimap: stored.minimap !== false,
+        minimapSize: clamp(stored.minimapSize, 0.7, 1.6, 1),
+    };
 }
 
 function saveSettings(s) {

@@ -59,7 +59,17 @@ function menuOpen(scene) {
 function buildCache(scene) {
     const map = scene.tilemap;
     if (!map) return false;
-    const key = `${scene.scene.key}:${map.width}x${map.height}`;
+    // Scene key + size is not a map identity: EditorLevel hosts every
+    // community/editor map and ProceduralLevel every seed, so two
+    // different maps with the same dimensions shared a stale cache
+    // (walls and icons from the previous map). Include the map's own
+    // identity where the scene carries one — community code, proc
+    // seed, or editor fingerprint; fixed levels need none. Same map
+    // across respawns keeps the same identity, so the cache still
+    // survives restarts.
+    const mapId = scene.communityMap?.code ?? scene.procSeed
+        ?? scene.editorRun?.fingerprint ?? '';
+    const key = `${scene.scene.key}:${mapId}:${map.width}x${map.height}`;
     if (cache && cacheKey === key) return true;
     const walls = map.getLayer('walls')?.data;
     const walls2 = map.getLayer('walls2')?.data;

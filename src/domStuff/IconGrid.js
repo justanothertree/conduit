@@ -102,13 +102,19 @@ export function addCard(icon, onClickHandler) {
     let touchStartY = 0;
     const TOUCH_SLOP_PX = 12; // finger drift allowed before a hold is cancelled
 
-    const toggleLock = () => {
+    // suppressConsume is only for the pointer hold gesture: its release
+    // fires consumeCard, which must not eat the just-unlocked card. A
+    // keyboard L unlock has no release-consume, so it must not arm the
+    // flag — otherwise the next Enter/Space is silently swallowed. The
+    // flag is also cleared at the start of each new pointer gesture
+    // (below), so a hold-unlock released off-card can't eat a later tap.
+    const toggleLock = (suppressConsume = false) => {
         icon.locked = !icon.locked; // Lock the icon
         if (icon.locked) {
             img.style.outline = '2px solid red'; // Change border to red
         } else {
             img.style.outline = ''; // Remove border
-            justUnlocked = true;
+            if (suppressConsume) justUnlocked = true;
         }
         wrapper.setAttribute('aria-label', describeCard());
     };
@@ -133,7 +139,8 @@ export function addCard(icon, onClickHandler) {
 
     wrapper.onmousedown = (e) => {
         if (e.button !== 0) return; // Only handle left mouse button
-        holdTimer = setTimeout(toggleLock, 800);
+        justUnlocked = false; // new gesture: drop any stale suppress flag
+        holdTimer = setTimeout(() => toggleLock(true), 800);
     };
 
     wrapper.addEventListener('mouseup', (e) => {
@@ -172,11 +179,12 @@ export function addCard(icon, onClickHandler) {
         // scroll the grid. touch-action: manipulation on .card (see
         // index.html) already kills tap delay and double-tap zoom.
         if (e.touches.length !== 1) return; // ignore multi-touch
+        justUnlocked = false; // new gesture: drop any stale suppress flag
         touchActive = true;
         const t = e.touches[0];
         touchStartX = t.clientX;
         touchStartY = t.clientY;
-        holdTimer = setTimeout(toggleLock, 800);
+        holdTimer = setTimeout(() => toggleLock(true), 800);
     });
 
     wrapper.addEventListener('touchmove', (e) => {

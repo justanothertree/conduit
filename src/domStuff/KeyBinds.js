@@ -75,6 +75,10 @@ export function addButton(imgSrc, key, action = 'Interact', row = 1, col = 1, wi
 
     let activeButton = null;
     const active = () => {
+        // Already pressed (second finger, or key + click together):
+        // don't re-fire the callback — the '/' Hide button would
+        // toggle the whole bar back on the second touchstart.
+        if (activeButton) return;
         activeButton = { img, label };
         img.src = 'assets/KeyPressed.png';
         label.style.transform = 'translate(-50%, -60%)';
