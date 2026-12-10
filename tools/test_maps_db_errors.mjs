@@ -14,9 +14,11 @@ const row = { code: 'ABC234', title: 'T', author: 'A', json: {},
   created_at: '2026-12-09T00:00:00Z' };
 let mode = 'ok'; // ok | unknown | network | badjson | missingcol
 let insertBodies = [];
+let pingFetches = 0;
 
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
+  if (u.includes('select=code&limit=1')) pingFetches++;
   if (mode === 'network') throw new TypeError('fetch failed');
   if (mode === 'unknown') {
     return new Response(JSON.stringify({
@@ -52,7 +54,8 @@ const fakeApp = {
   get: (path, ...h) => routes.push(['GET', path, h.at(-1)]),
   delete: (path, ...h) => routes.push(['DELETE', path, h.at(-1)]),
 };
-const { registerMapsApi } = await import('../server/mapsApi.js');
+const { registerMapsApi, _resetMapsHealthCache } =
+  await import('../server/mapsApi.js');
 registerMapsApi(fakeApp);
 
 async function call(method, path, body) {
@@ -91,7 +94,7 @@ const publishBody = () => ({ title: 'Hardening', author: 'Test',
 
 // Every route, every failure shape: 503, never 500.
 for (const m of ['unknown', 'network', 'badjson']) {
-  mode = m;
+  mode = m; _resetMapsHealthCache();
   assert.equal((await call('GET', '/api/maps')).status, 503, `${m} list`);
   assert.equal((await call('GET', '/api/maps/ABC234')).status, 503, `${m} get`);
   assert.equal((await call('POST', '/api/maps', publishBody())).status,
@@ -122,10 +125,14 @@ assert.ok(!('mode' in insertBodies[1])
   'retry drops optional columns');
 
 // Healthy fake DB: routes and deep health answer normally.
-mode = 'ok';
+mode = 'ok'; _resetMapsHealthCache();
 assert.equal((await call('GET', '/api/maps')).status, 200);
+pingFetches = 0;
 const deep = await call('GET', '/healthz/deep');
 assert.equal(deep.status, 200);
+// Cached 20s: a second hit runs no DB query.
+assert.equal((await call('GET', '/healthz/deep')).status, 200);
+assert.equal(pingFetches, 1, 'healthz/deep cached, one ping for two hits');
 assert.deepEqual(deep.payload, { ok: true, maps: 'ok', backend: 'supabase' });
 
 console.log('ok - db errors never 500 map routes (503); '

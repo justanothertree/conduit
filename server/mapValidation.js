@@ -359,10 +359,15 @@ class MapSim {
     this.hitFinish = false;
     for (const o of objects) {
       if (o.name === 'spawnCrumbleFloor') {
-        // Timed floor: standable slab (top tile-aligned).
+        // Timed floor: standable slab. x/y is the placement tile
+        // CENTRE (editor convention); the client slab spans
+        // [x-w*16, x+w*16) with top y-16, so an even width covers
+        // w+1 tile columns partially — model that exact span.
         const w = Math.round(clampNum(objProps(o).width, 2, 10, 4));
-        const cx = Math.floor(o.x / TILE), cy = Math.floor(o.y / TILE);
-        for (let tx = cx - Math.floor(w / 2); tx < cx - Math.floor(w / 2) + w; tx++) {
+        const cy = Math.floor((o.y - TILE / 2) / TILE);
+        const tx0 = Math.floor((o.x - w * TILE / 2) / TILE);
+        const tx1 = Math.floor((o.x + w * TILE / 2 - 1) / TILE);
+        for (let tx = tx0; tx <= tx1; tx++) {
           if (tx >= 0 && tx < width && cy >= 0 && cy < height) {
             this.solid[cy * width + tx] = 1;
             this.rowChunks[cy * this.chunksPerRow + (tx >> 5) + 1]

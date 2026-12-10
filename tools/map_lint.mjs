@@ -42,8 +42,13 @@ export function parseMap(map) {
   for (const o of objects) {
     if (o.name !== 'spawnCrumbleFloor') continue;
     const w = Math.round(Math.min(10, Math.max(2, props(o).width ?? 4)));
-    const [cx, cy] = objTile(o);
-    for (let x = cx - Math.floor(w / 2); x < cx - Math.floor(w / 2) + w; x++) {
+    // Tile-centre x/y (editor): slab spans [x-w*16, x+w*16), top
+    // y-16 — even widths touch w+1 columns. Same span as client
+    // and validator.
+    const cy = Math.floor((o.y - 16) / 32);
+    const x0 = Math.floor((o.x - w * 16) / 32);
+    const x1 = Math.floor((o.x + w * 16 - 1) / 32);
+    for (let x = x0; x <= x1; x++) {
       if (x >= 0 && x < W && cy >= 0 && cy < H) solid[cy * W + x] = 1;
     }
   }

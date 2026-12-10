@@ -3,6 +3,8 @@ import GhostPlayer from './GhostPlayer.js';
 import GameManager from './GameManager.js';
 import VoiceChatManager from './VoiceChatManager.js';
 import Bullet from './bullet.js';
+import { puzzleSnapshot, applyPuzzleSnapshot, applyPuzzleInteract }
+  from './puzzlePieces.js';
 
 // Part 2 — host-authoritative enemies. The wire type allowlist: the
 // canonical lowercase types SpawnManager registers (netType). Anything
@@ -376,6 +378,15 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       this.applyEnemyHit(data);
     });
 
+    // Host applies routed puzzle interactions (switch/plate/key/
+    // door/crumble) from non-hosts; state rides the host packet.
+    this.socket.on('puzzleInteractUpdate', (data) => {
+      if (!data || data.sender === this.socket?.id || !this.isHost()) return;
+      const sender = this.otherPlayers[data.sender];
+      if (sender && sender.myData?.scene !== this.scene?.scene?.key) return;
+      applyPuzzleInteract(this.scene, data);
+    });
+
     this.socket.on('enemyShotUpdate', (data) => {
       this.applyEnemyShot(data);
     });
@@ -638,9 +649,11 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     // guest failover-elected itself and, with the server dropping
     // the stamp host's packets during the hold, never yielded back
     // (tools/mp-test.mjs). An empty packet still proves liveness.
+    const puzzle = puzzleSnapshot(this.scene);
     if (!sm?.netEnemies?.size) {
       if (Object.keys(this.otherPlayers).length) {
-        socket.volatile.emit('enemyStateRequest', { sceneKey, full: false, enemies: [] });
+        socket.volatile.emit('enemyStateRequest',
+          { sceneKey, full: false, enemies: [], puzzle });
       }
       return;
     }
@@ -674,7 +687,7 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     // anyone else is here to hear it.
     if (!entries.length && !Object.keys(this.otherPlayers).length) return;
     this._enemyLastSent = next;
-    socket.volatile.emit('enemyStateRequest', { sceneKey, full, enemies: entries });
+    socket.volatile.emit('enemyStateRequest', { sceneKey, full, enemies: entries, puzzle });
   }
 
   // Item 4 — multiplayer restart handover. respawnPlayer() calls
@@ -919,6 +932,9 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     // silence clock would reset on the failover host's own packets
     // and the failover would un-do itself on the next tick.
     if (data.id !== this.getEffectiveHostId()) return;
+    // Puzzle state (switches/doors/keys/crumble) from the host —
+    // full snapshot each packet, so late joiners converge.
+    if (Array.isArray(data.puzzle)) applyPuzzleSnapshot(this.scene, data.puzzle);
     const sm = this.scene?.spawnManager;
     if (!sm) return;
     // Item 3 — this is a real host state packet, so puppet mode is

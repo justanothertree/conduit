@@ -2,7 +2,8 @@
 // Both clients run the real game in headless Chromium against a
 // LOCAL game server (never Evan's): revive F-hold, sword PvP, dark-orb
 // position sync, host-only Level1 bat/sun spawns, Swarm Conductor
-// summons, Decoy bodies, and boss HP sync for bosses 8-13.
+// summons, Decoy bodies, boss HP sync for bosses 8-13, and
+// co-op puzzle sync (guest switch/key/door + crumble stand).
 //
 // Setup mirrors tools/smoke-test.mjs (playwright-core lives in
 // ~/workspace/tools/conduit-smoke, override CONDUIT_SMOKE_HOME).
@@ -431,6 +432,99 @@ try {
   check('Level1 bat/sun puppets sync to guest',
     hostMobs.length > 0 && hostMobs.every((h) => guestMobs.some((g) => g.netId === h.netId && g.isRemote)),
     `host ${JSON.stringify(hostMobs)} guest ${JSON.stringify(guestMobs)}`);
+  // ---------- co-op puzzle sync: guest drives, host applies ----
+  console.log('mp-test: puzzle sync World5');
+  await gotoScene(A, 'World5');
+  await gotoScene(B, 'World5');
+  ({ host, guest } = await settle(A, B, 'World5'));
+  for (const c of [host, guest]) {
+    await ev(c, 'World5', () => {
+      const s = window.__conduitGame.scene.getScene('World5');
+      s.player.alive = true; s.player.health = 999; s.player.iFrame = true;
+      s.player.setPosition(300, 2200); s.player.setVelocity(0, 0);
+    });
+  }
+  const gateOpen = (c) => ev(c, 'World5', () => {
+    const s = window.__conduitGame.scene.getScene('World5');
+    const gate = s.puzzleBus?.pieces.find((q) => q.link === 'gate1'
+      && q.openAmount !== undefined);
+    return !!gate && gate.openAmount > 0.9;
+  });
+  // Guest touches the gate1 switch (tile 52,61).
+  await ev(guest, 'World5', () => {
+    const s = window.__conduitGame.scene.getScene('World5');
+    s.player.setPosition(52 * 32 + 16, 61 * 32); s.player.setVelocity(0, 0);
+  });
+  let gateHost = false; let gateGuest = false;
+  for (let i = 0; i < 30 && !(gateHost && gateGuest); i++) {
+    await sleep(500); gateHost = await gateOpen(host); gateGuest = await gateOpen(guest);
+  }
+  check('guest switch opens gate on host+guest', gateHost && gateGuest,
+    `host ${gateHost} guest ${gateGuest}`);
+  // Guest collects the key (86,80), then unlocks the door (126,75).
+  await ev(guest, 'World5', () => {
+    const s = window.__conduitGame.scene.getScene('World5');
+    s.player.setPosition(86 * 32 + 16, 80 * 32); s.player.setVelocity(0, 0);
+  });
+  const keyState = (c) => ev(c, 'World5', () => {
+    const s = window.__conduitGame.scene.getScene('World5');
+    const key = s.puzzleBus?.pieces.find((q) => q.netKind === 'key');
+    return !!key?.collected;
+  });
+  let keyHost = false; let keyGuest = false;
+  for (let i = 0; i < 30 && !(keyHost && keyGuest); i++) {
+    await sleep(500); keyHost = await keyState(host); keyGuest = await keyState(guest);
+  }
+  check('guest key collect syncs host+guest', keyHost && keyGuest,
+    `host ${keyHost} guest ${keyGuest}`);
+  await ev(guest, 'World5', () => {
+    const s = window.__conduitGame.scene.getScene('World5');
+    s.player.setPosition(126 * 32 - 60, 75 * 32); s.player.setVelocity(0, 0);
+  });
+  const doorState = (c) => ev(c, 'World5', () => {
+    const s = window.__conduitGame.scene.getScene('World5');
+    const door = s.puzzleBus?.pieces.find((q) => q.keyId === 'w5key');
+    return !!door?.unlocked;
+  });
+  let doorHost = false; let doorGuest = false;
+  for (let i = 0; i < 30 && !(doorHost && doorGuest); i++) {
+    await sleep(500); doorHost = await doorState(host); doorGuest = await doorState(guest);
+  }
+  check('guest key-door unlock syncs host+guest', doorHost && doorGuest,
+    `host ${doorHost} guest ${doorGuest}`);
+
+  console.log('mp-test: puzzle sync World4 crumble');
+  await gotoScene(A, 'World4');
+  await gotoScene(B, 'World4');
+  ({ host, guest } = await settle(A, B, 'World4'));
+  for (const c of [host, guest]) {
+    await ev(c, 'World4', () => {
+      const s = window.__conduitGame.scene.getScene('World4');
+      for (const e of s.spawnManager.netEnemies.values()) e.deactivate?.();
+      s.player.alive = true; s.player.health = 999; s.player.iFrame = true;
+      s.player.setPosition(300, 2200); s.player.setVelocity(0, 0);
+    });
+  }
+  const crumbleGone = (c) => ev(c, 'World4', () => {
+    const s = window.__conduitGame.scene.getScene('World4');
+    return !!s.puzzleBus?.pieces.some((q) => q.netKind === 'crumble'
+      && q.state === 'gone');
+  });
+  let goneHost = false; let goneGuest = false;
+  for (let i = 0; i < 40 && !(goneHost && goneGuest); i++) {
+    // Keep the guest standing on the first bridge (61,70).
+    await ev(guest, 'World4', () => {
+      const s = window.__conduitGame.scene.getScene('World4');
+      if (s.player.y <= 70 * 32 + 40) {
+        s.player.setPosition(61 * 32 + 16, Math.min(s.player.y, 70 * 32 - 50));
+        s.player.setVelocity(0, 0);
+      }
+    });
+    await sleep(400);
+    goneHost = await crumbleGone(host); goneGuest = await crumbleGone(guest);
+  }
+  check('guest crumble stand drops floor host+guest', goneHost && goneGuest,
+    `host ${goneHost} guest ${goneGuest}`);
 } catch (e) {
   failures.push(`harness: ${e.message.split('\n')[0]}`);
   console.log(`  FAIL harness — ${e.message.split('\n')[0]}`);

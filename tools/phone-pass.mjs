@@ -6,7 +6,8 @@
 // controls + pause slide-out, inventory, shard shop, Esc menu,
 // community-maps browser + finish panel, and the card grid
 // (tap-to-consume / hold-to-lock). Each panel is screenshotted to
-// tools/phone_shots/<device>/ and audited for the phone rules:
+// tools/phone_shots/<device>/ (LOCAL ONLY, gitignored — the
+// snapshot push route is text-only, PNGs cannot land) and audited:
 //   - no horizontal overflow (document or any visible element)
 //   - every visible tap target >= 44px in both dimensions
 //     (checkbox/range inputs count their <label> row, which is the
@@ -578,4 +579,4 @@ if (failures.length) {
   process.exit(1);
 }
 console.log('phone-pass: clean — all panels fit, targets >=44px, '
-  + `screenshots in tools/phone_shots/`);
+  + `screenshots in tools/phone_shots/ (local only, gitignored)`);

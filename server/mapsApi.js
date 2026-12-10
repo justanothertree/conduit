@@ -224,15 +224,38 @@ const store = {
 };
 
 // Never throws, never leaks credentials or DB error detail.
+// /healthz/deep is public and unthrottled, so the result is cached
+// 20s (and concurrent callers share one in-flight ping) instead of
+// running a DB query per hit.
+const MAPS_HEALTH_CACHE_MS = 20_000;
+let mapsHealthCache = null; // { at, result }
+let mapsHealthInflight = null;
+export function _resetMapsHealthCache() {
+  mapsHealthCache = null;
+  mapsHealthInflight = null;
+}
 export async function mapsHealth() {
   const backend = useSupabase ? 'supabase' : 'memory';
-  try {
-    await store.ping();
-    return { ok: true, backend };
-  } catch (e) {
-    console.error('maps health check failed:', e.message);
-    return { ok: false, backend };
+  if (mapsHealthCache
+      && Date.now() - mapsHealthCache.at < MAPS_HEALTH_CACHE_MS) {
+    return mapsHealthCache.result;
   }
+  if (!mapsHealthInflight) {
+    mapsHealthInflight = (async () => {
+      try {
+        await store.ping();
+        return { ok: true, backend };
+      } catch (e) {
+        console.error('maps health check failed:', e.message);
+        return { ok: false, backend };
+      }
+    })().then((result) => {
+      mapsHealthCache = { at: Date.now(), result };
+      mapsHealthInflight = null;
+      return result;
+    });
+  }
+  return mapsHealthInflight;
 }
 
 // Any storage failure (missing column past the fallbacks, unknown

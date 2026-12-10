@@ -77,7 +77,7 @@ export default class Harrier extends BaseEnemy {
         const now = this.scene.time.now;
         switch (this.state) {
             case 'hover': this.hovering(time, now); break;
-            case 'windup': this.windingUp(now); break;
+            case 'windup': this.windupStep(now); break;
             case 'dive': this.diving(now); break;
             case 'recover': this.recovering(time, now); break;
         }
@@ -99,7 +99,7 @@ export default class Harrier extends BaseEnemy {
         }
     }
 
-    windingUp(now) {
+    windupStep(now) {
         if (now >= this.stateEnd) {
             // Lock the dive on the player's position at dive start, not
             // a live track: the dodge is sidestepping during the dive,

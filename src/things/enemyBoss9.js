@@ -24,7 +24,7 @@ import * as K from "./_bossKit.js";
 // shield down) for a short hit window (2.0/1.7/1.4s) — the only time it
 // takes damage. Low enough for a jump+melee hit, or throw at it.
 //
-// Phases (HP 300): P1 2-sweep waves, P2 3, P3 4 with tighter gaps and
+// Phases (HP 380, restored 2026-12-10 — Evan: best boss): P1 2-sweep waves, P2 3, P3 4 with tighter gaps and
 // a narrower window. No contact damage, no projectiles.
 //
 // Body: 52x52 centred in a 160x160 frame; floats (no gravity, no tile
@@ -35,7 +35,7 @@ import * as K from "./_bossKit.js";
 // the same curtains and judge their own player. The pop-out window
 // rides shieldDown; the platform follows the synced boss position.
 export default class Boss9 extends BaseEnemy {
-    static MAX_HEALTH = 300;
+    static MAX_HEALTH = 380;
     static FRAME = 160;
     static BODY = 52;
     static COLOR = 0xf87171;   // red — arena walls, laser

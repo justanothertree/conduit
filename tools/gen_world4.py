@@ -38,8 +38,12 @@ _ck=[0]
 def checkpoint(tx,ty):
     add("spawnCheckpoint",tx,ty,[prop("index","int",_ck[0])]); _ck[0]+=1
 def crumble(cx,ty,width=6,delay=0.9):
+    # Tile-CENTRE x/y, the editor convention CrumbleFloor expects
+    # (top = y-16 = ty*32, flush with neighbouring floor row ty).
+    # add() emits tile-edge coords, so shift this object +16/+16.
     add("spawnCrumbleFloor",cx,ty,[prop("width","int",width),
         prop("delay","float",delay),prop("respawn","float",3)])
+    objects[-1]["x"]+=16; objects[-1]["y"]+=16
 def coins(x0,x1,y,step=2):
     for x in range(x0,x1+1,step): add("spawnCoin",x,y)
 

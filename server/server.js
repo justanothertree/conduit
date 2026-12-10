@@ -394,6 +394,7 @@ const levelRoom = (sceneKey) => `level:${sceneKey}`;
 const RATE_LIMITS = {
   enemyStateRequest: 30,
   enemyHitRequest: 40,
+  puzzleInteractRequest: 40,
   enemyShotRequest: 30,
   // A legit client submits at most one score per finish; 5/s leaves
   // headroom for a fast double-finish while a spammer's flood is
@@ -772,11 +773,25 @@ io.on('connection', (socket) => {
       }
       enemies.push(validated);
     }
+    // Puzzle rows (host-authoritative switches/plates/doors/keys/
+    // crumble floors): capped, id/kind/state checked, junk dropped.
+    const puzzle = [];
+    if (Array.isArray(payload.puzzle)) {
+      for (const row of payload.puzzle.slice(0, 64)) {
+        if (!row || typeof row !== 'object') continue;
+        if (typeof row.id !== 'string' || row.id.length > 48
+          || !/^(switch|plate|door|key|crumble):-?\d+:-?\d+$/.test(row.id)) continue;
+        if (!row.id.startsWith(row.kind + ':')) continue;
+        if (!Number.isInteger(row.state) || row.state < 0 || row.state > 2) continue;
+        puzzle.push({ id: row.id, kind: row.kind, state: row.state });
+      }
+    }
     socket.to(levelRoom(payload.sceneKey)).emit('enemyStateUpdate', {
       id: socket.id,
       sceneKey: payload.sceneKey,
       full: payload.full === true,
       enemies,
+      puzzle,
     });
   });
 
@@ -816,6 +831,34 @@ io.on('connection', (socket) => {
       stun: payload.stun,
       // Ranged-hit marker for the Needler's projectile-only gate.
       proj: payload.proj === true,
+    });
+  });
+
+  // puzzleInteractRequest { id, kind, action } — a non-host routes
+  // a puzzle interaction to the level host (same pattern as
+  // enemyHitRequest). Kind/action combos allowlisted; host applies.
+  const PUZZLE_ACTIONS = {
+    switch: 'touch', plate: 'press', key: 'collect',
+    door: 'unlock', crumble: 'stand',
+  };
+  socket.on('puzzleInteractRequest', (payload) => {
+    if (!players[socket.id]) return;
+    if (!checkRate(socket, 'puzzleInteractRequest')) return;
+    if (!payload || typeof payload !== 'object') return;
+    if (typeof payload.id !== 'string' || payload.id.length > 48
+      || !/^(switch|plate|door|key|crumble):-?\d+:-?\d+$/.test(payload.id)) return;
+    if (!Object.hasOwn(PUZZLE_ACTIONS, payload.kind)
+      || PUZZLE_ACTIONS[payload.kind] !== payload.action
+      || !payload.id.startsWith(payload.kind + ':')) return;
+    const sceneKey = players[socket.id].data?.scene;
+    if (typeof sceneKey !== 'string' || !sceneKey) return;
+    const hostId = getLevelHostId(sceneKey);
+    if (!hostId || hostId === socket.id) return;
+    const hostSocket = io.sockets.sockets.get(hostId);
+    if (!hostSocket) return;
+    hostSocket.emit('puzzleInteractUpdate', {
+      sender: socket.id, id: payload.id,
+      kind: payload.kind, action: payload.action,
     });
   });
 

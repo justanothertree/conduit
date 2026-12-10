@@ -85,8 +85,12 @@ class MapSim:
                 # tile-aligned like moving platforms).
                 props = obj_props(o)
                 w = int(clamp(props.get("width"), 2, 10, 4))
-                cx, cy = int(o["x"] // TILE), int(o["y"] // TILE)
-                for tx in range(cx - w // 2, cx - w // 2 + w):
+                # Tile-centre x/y (editor): slab [x-w*16, x+w*16),
+                # top y-16; even widths touch w+1 columns.
+                cy = int((o["y"] - TILE / 2) // TILE)
+                tx0 = int((o["x"] - w * TILE / 2) // TILE)
+                tx1 = int((o["x"] + w * TILE / 2 - 1) // TILE)
+                for tx in range(tx0, tx1 + 1):
                     if 0 <= tx < self.W and 0 <= cy < self.H:
                         self.solid[cy][tx] = True
                 continue

@@ -26,10 +26,17 @@
 // line up). Link ids are drawn as coloured labels on every linked
 // piece so the wiring is visible in-game, never invisible.
 //
-// Signals are local to the scene (no multiplayer sync yet): a link
-// is ON while any source (switch/plate) holds it. Keys live only in
-// the scene bus — collecting one in an editor/community map writes
-// nothing to the save.
+// Signals: a link is ON while any source (switch/plate) holds it.
+// Keys live only in the scene bus — collecting one in an
+// editor/community map writes nothing to the save.
+//
+// Multiplayer (2026-12-10): host-authoritative like boss state.
+// The host broadcasts every piece's state row in its enemy-state
+// packet (puzzleSnapshot below, ~12Hz full snapshot, so late
+// joiners converge); non-hosts apply rows and route their own
+// interactions (switch touch, plate press, key collect, key-door
+// unlock, crumble stand) to the host as puzzleInteractRequest.
+// Solo/offline the local client is host, so nothing changes.
 import { getProperty } from "../myFunctions.js";
 import { playSound } from "./soundUtils.js";
 
@@ -125,8 +132,74 @@ function linkLabel(scene, x, y, link) {
 }
 
 let pieceSeq = 0;
-function register(scene, piece) {
+function register(scene, piece, kind = null, x = 0, y = 0) {
+    if (kind) {
+        piece.netKind = kind;
+        piece.netId = `${kind}:${Math.round(x)}:${Math.round(y)}`;
+    }
     getBus(scene).pieces.push(piece);
+}
+
+const isAuthority = (scene) => !scene.network || scene.network.isHost();
+function sendInteract(scene, piece, action) {
+    scene.network?.socket?.emit('puzzleInteractRequest',
+        { id: piece.netId, kind: piece.netKind, action });
+}
+
+// Host snapshot rows: {id, kind, state}. State per kind:
+// switch/plate/key 0|1, door 0 shut | 1 open | 2 key-unlocked,
+// crumble 0 solid | 1 shaking | 2 gone.
+export function puzzleSnapshot(scene) {
+    const pieces = scene.puzzleBus?.pieces ?? [];
+    const rows = [];
+    for (const piece of pieces) {
+        if (!piece.netId || rows.length >= 64) continue;
+        let state = null;
+        if (piece.netKind === 'switch' || piece.netKind === 'plate') {
+            state = piece.on ? 1 : 0;
+        } else if (piece.netKind === 'door') {
+            state = piece.unlocked ? 2 : (piece.wantOpen ? 1 : 0);
+        } else if (piece.netKind === 'key') {
+            state = piece.collected ? 1 : 0;
+        } else if (piece.netKind === 'crumble') {
+            state = piece.state === 'gone' ? 2
+                : piece.state === 'shaking' ? 1 : 0;
+        }
+        if (state !== null) rows.push({ id: piece.netId, kind: piece.netKind, state });
+    }
+    return rows;
+}
+
+export function applyPuzzleSnapshot(scene, rows) {
+    if (!Array.isArray(rows)) return;
+    const pieces = scene.puzzleBus?.pieces ?? [];
+    for (const row of rows.slice(0, 64)) {
+        if (!row || typeof row.id !== 'string' || row.id.length > 48) continue;
+        if (!Number.isInteger(row.state) || row.state < 0 || row.state > 2) continue;
+        const piece = pieces.find((q) => q.netId === row.id
+            && q.netKind === row.kind);
+        piece?.applyNetState?.(row.state);
+    }
+}
+
+// Host applies a routed non-host interaction.
+export function applyPuzzleInteract(scene, data) {
+    const pieces = scene.puzzleBus?.pieces ?? [];
+    const piece = pieces.find((q) => q.netId === data.id
+        && q.netKind === data.kind);
+    if (!piece) return;
+    const now = scene.time.now;
+    if (data.kind === 'switch' && data.action === 'touch') {
+        piece.armed = true; piece.touch();
+    } else if (data.kind === 'plate' && data.action === 'press') {
+        piece.lastTouch = now;
+    } else if (data.kind === 'key' && data.action === 'collect') {
+        piece.collect();
+    } else if (data.kind === 'door' && data.action === 'unlock') {
+        piece.tryUnlock();
+    } else if (data.kind === 'crumble' && data.action === 'stand') {
+        piece.remoteStoodUntil = now + 450;
+    }
 }
 
 // --- switch ---------------------------------------------------------
@@ -141,7 +214,7 @@ export class PuzzleSwitch {
         this.armed = true;
         this.lastTouch = -1e9;
         this.timer = null;
-        register(scene, this);
+        register(scene, this, 'switch', x, y);
 
         const color = linkColor(this.link);
         this.gfx = scene.add.graphics().setDepth(5);
@@ -181,6 +254,10 @@ export class PuzzleSwitch {
         this.lastTouch = this.scene.time.now;
         if (!this.armed) return;
         this.armed = false;
+        if (!isAuthority(this.scene)) {
+            sendInteract(this.scene, this, 'touch');
+            return;
+        }
         if (this.duration > 0) {
             this.setOn(true);
             this.timer?.remove();
@@ -198,6 +275,8 @@ export class PuzzleSwitch {
         playSound(this.scene, 'clinksound', { volume: 0.6 });
         setSignal(this.scene, this.link, this.source, on);
     }
+
+    applyNetState(state) { this.setOn(state === 1); }
 }
 
 // --- pressure plate ---------------------------------------------------
@@ -211,7 +290,7 @@ export class PressurePlate {
         this.on = false;
         this.pressedUntil = -1e9;
         this.lastTouch = -1e9;
-        register(scene, this);
+        register(scene, this, 'plate', x, y);
 
         const color = linkColor(this.link);
         this.gfx = scene.add.graphics().setDepth(4);
@@ -225,6 +304,13 @@ export class PressurePlate {
         const bus = getBus(scene);
         const tick = (time) => {
             const pressed = time - this.lastTouch < 150;
+            if (!isAuthority(scene)) {
+                if (pressed && time - (this._lastPressSent ?? 0) > 200) {
+                    this._lastPressSent = time;
+                    sendInteract(scene, this, 'press');
+                }
+                return;
+            }
             if (pressed) this.pressedUntil = time + this.hold * 1000;
             const on = pressed || time < this.pressedUntil;
             if (on !== this.on) {
@@ -250,6 +336,14 @@ export class PressurePlate {
         g.fillStyle(color, 1).fillRect(-24, -2 + drop, 48, 8);
         g.fillStyle(0xffffff, 0.85).fillRect(-24, -2 + drop, 48, 2);
     }
+
+    applyNetState(state) {
+        const on = state === 1;
+        if (on === this.on) return;
+        this.on = on;
+        this.draw(linkColor(this.link), on);
+        setSignal(this.scene, this.link, this.source, on);
+    }
 }
 
 // --- door / gate --------------------------------------------------------
@@ -272,7 +366,7 @@ export class PuzzleDoor {
         this.openAmount = 0;              // 0 closed, 1 open
         this.wantOpen = false;
         this.unlocked = false;
-        register(scene, this);
+        register(scene, this, 'door', x, y);
 
         const color = linkColor(this.keyId || this.link);
         this.gfx = scene.add.graphics().setDepth(5);
@@ -332,6 +426,14 @@ export class PuzzleDoor {
 
     tryUnlock() {
         if (!this.keyId || this.unlocked) return;
+        if (!isAuthority(this.scene)) {
+            const now = this.scene.time.now;
+            if (now - (this._lastUnlockSent ?? 0) > 500) {
+                this._lastUnlockSent = now;
+                sendInteract(this.scene, this, 'unlock');
+            }
+            return;
+        }
         const bus = getBus(this.scene);
         if (!bus.keys.has(this.keyId)) return;
         bus.keys.delete(this.keyId);
@@ -341,6 +443,21 @@ export class PuzzleDoor {
         this.draw(linkColor(this.keyId));
         playSound(this.scene, 'shopInteractFinish', { volume: 0.7 });
         this.animate();
+    }
+
+    applyNetState(state) {
+        if (state === 2 && this.keyId && !this.unlocked) {
+            const bus = getBus(this.scene);
+            bus.keys.delete(this.keyId);
+            refreshKeyHud(this.scene);
+            this.unlocked = true;
+            this.draw(linkColor(this.keyId));
+        }
+        const want = state >= 1;
+        if (want !== this.wantOpen) {
+            this.wantOpen = want;
+            this.animate();
+        }
     }
 
     animate() {
@@ -479,7 +596,7 @@ export class PuzzleKey {
         const props = getProperty(obj) ?? {};
         this.scene = scene;
         this.link = linkId(props.link, 'key');
-        register(scene, this);
+        register(scene, this, 'key', x, y);
         const color = linkColor(this.link);
         this.gfx = scene.add.graphics().setDepth(6);
         const g = this.gfx;
@@ -502,6 +619,24 @@ export class PuzzleKey {
 
     collect() {
         if (this.collected) return;
+        if (!isAuthority(this.scene)) {
+            const now = this.scene.time.now;
+            if (now - (this._lastCollectSent ?? 0) > 500) {
+                this._lastCollectSent = now;
+                sendInteract(this.scene, this, 'collect');
+            }
+            return;
+        }
+        this.collected = true;
+        const bus = getBus(this.scene);
+        bus.keys.add(this.link);
+        refreshKeyHud(this.scene);
+        playSound(this.scene, 'pickup2', { volume: 0.8 });
+        this.destroy();
+    }
+
+    applyNetState(state) {
+        if (state !== 1 || this.collected) return;
         this.collected = true;
         const bus = getBus(this.scene);
         bus.keys.add(this.link);
@@ -556,15 +691,17 @@ export class SpikeTrap {
 // --- crumbling floor (World 4 mechanic) --------------------------------
 // Timed floor: stand on it and it shakes, cracks, then drops away
 // after `delay` seconds; reforms after `respawn` seconds. Visible
-// cracked amber slab the whole time — never invisible. Local only
-// (like other puzzle pieces, no multiplayer sync).
+// cracked amber slab the whole time — never invisible. Host
+// simulates; non-hosts report standing and apply host state.
 export class CrumbleFloor {
     constructor(scene, x, y, obj) {
         const props = getProperty(obj) ?? {};
         this.scene = scene;
         this.delay = clampNum(props.delay, 0.4, 5, 0.9) * 1000;
         this.respawn = clampNum(props.respawn, 1, 15, 3) * 1000;
-        register(scene, this);
+        this.remoteStoodUntil = 0;
+        this._lastStandSent = 0;
+        register(scene, this, 'crumble', x, y);
         const widthTiles = Math.round(clampNum(props.width, 2, 10, 4));
         this.w = widthTiles * TILE;
         this.h = 16;
@@ -603,8 +740,37 @@ export class CrumbleFloor {
         }
     }
 
+    applyNetState(state) {
+        if (state === 2 && this.state !== 'gone') {
+            this.state = 'gone'; this.goneAt = this.scene.time.now;
+            this.zone.body.enable = false;
+            this.gfx.setVisible(false);
+        } else if (state === 0 && this.state !== 'solid') {
+            this.state = 'solid'; this.stoodSince = null;
+            this.zone.body.enable = true;
+            this.gfx.setVisible(true).setAlpha(1)
+                .setPosition(this.zone.x, this.topY);
+            this.draw(0);
+        } else if (state === 1 && this.state === 'solid') {
+            this.state = 'shaking'; this.draw(0.5);
+        }
+    }
+
     step(time) {
         const p = this.scene.player;
+        if (!isAuthority(this.scene)) {
+            // Report standing to the host; host state rows drive
+            // shake/gone/reform here (applyNetState).
+            const standing = p?.body && p.body.velocity.y > -60
+                && Math.abs(p.body.bottom - this.topY) < 14
+                && p.x > this.zone.x - this.w / 2 - 8
+                && p.x < this.zone.x + this.w / 2 + 8;
+            if (standing && time - this._lastStandSent > 200) {
+                this._lastStandSent = time;
+                sendInteract(this.scene, this, 'stand');
+            }
+            return;
+        }
         if (this.state === 'gone') {
             if (time - this.goneAt >= this.respawn) {
                 this.state = 'solid';
@@ -615,10 +781,11 @@ export class CrumbleFloor {
             }
             return;
         }
-        const standing = p?.body && p.body.velocity.y > -60
+        const standing = (p?.body && p.body.velocity.y > -60
             && Math.abs(p.body.bottom - this.topY) < 14
             && p.x > this.zone.x - this.w / 2 - 8
-            && p.x < this.zone.x + this.w / 2 + 8;
+            && p.x < this.zone.x + this.w / 2 + 8)
+            || time < this.remoteStoodUntil;
         if (!standing) {
             if (this.state === 'shaking') {
                 this.state = 'solid'; this.stoodSince = null;
