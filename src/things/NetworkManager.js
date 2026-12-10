@@ -632,8 +632,18 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     // others. Runs on the first tick where the new registry exists.
     if (this._preservedDead?.size) this._applyPreservedDead();
     const sm = this.scene?.spawnManager;
-    if (!sm?.netEnemies?.size) return;
     const sceneKey = this.scene.scene.key;
+    // Host heartbeat: with no enemies (or no changes) the host used
+    // to send nothing, so >3s of quiet read as a dead host — the
+    // guest failover-elected itself and, with the server dropping
+    // the stamp host's packets during the hold, never yielded back
+    // (tools/mp-test.mjs). An empty packet still proves liveness.
+    if (!sm?.netEnemies?.size) {
+      if (Object.keys(this.otherPlayers).length) {
+        socket.volatile.emit('enemyStateRequest', { sceneKey, full: false, enemies: [] });
+      }
+      return;
+    }
     this._enemyTick = (this._enemyTick ?? 0) + 1;
     const full = this._enemyTick % ENEMY_FULL_EVERY_TICKS === 1;
     const last = this._enemyLastSent ?? new Map();
@@ -660,7 +670,9 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
         next.set(entry.netId, entry);
       }
     }
-    if (!entries.length) return;
+    // Empty entries still emit (host heartbeat, see above) when
+    // anyone else is here to hear it.
+    if (!entries.length && !Object.keys(this.otherPlayers).length) return;
     this._enemyLastSent = next;
     socket.volatile.emit('enemyStateRequest', { sceneKey, full, enemies: entries });
   }

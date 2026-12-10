@@ -702,7 +702,15 @@ io.on('connection', (socket) => {
       }
       failoverState.lastStampPacketAt = nowMs;
     }
-    if (getLevelHostId(payload.sceneKey) !== socket.id) return;
+    // Forward the stamp host's packets even during a failover hold:
+    // clients record stamp-host liveness from them and drop the
+    // apply while the failover host holds authority (applyEnemyState).
+    // Dropping them here deadlocked the yield-back — the failover
+    // client never saw the stamp host resume, so it stayed host
+    // forever and the real host's state never flowed again
+    // (found by tools/mp-test.mjs).
+    if (getLevelHostId(payload.sceneKey) !== socket.id
+      && getStampHostId(payload.sceneKey) !== socket.id) return;
     if (!Array.isArray(payload.enemies) || payload.enemies.length > 48) return;
     const enemies = [];
     for (const entry of payload.enemies) {
