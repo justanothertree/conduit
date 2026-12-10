@@ -17,7 +17,7 @@ import * as K from "./_bossKit.js";
 // Kill the Conductor and the pattern breaks: motes scatter, summoned
 // mobs are dismissed.
 //
-// Phases (HP 420): bigger waves, ranged mobs mixed in, shorter expose.
+// Phases (HP 300): bigger waves, ranged mobs mixed in, shorter expose.
 //
 // Body: 50x50 in a 160x160 frame, floats, no tile collision, clamped.
 //
@@ -29,7 +29,7 @@ import * as K from "./_bossKit.js";
 // marker, 4 converge ball (live), 5 returning (harmless),
 // 6 spawn portal. Exposed rides shieldDown.
 export default class Boss11 extends BaseEnemy {
-    static MAX_HEALTH = 420;
+    static MAX_HEALTH = 300;
     static FRAME = 160;
     static BODY = 50;
     static COLOR = 0x818cf8;   // indigo — arena walls, motes
@@ -240,7 +240,24 @@ export default class Boss11 extends BaseEnemy {
     hoverY() { return this.groundTop - 330; }
     exposedY() { return this.groundTop - 220; }
 
+    // Three distinct summon patterns, rotating by cycle so the fight
+    // never repeats the same wave twice in a row:
+    //  choir     — even spread of swarmers (+ranged by phase)
+    //  pincer    — swarmers split to both walls, spitter centre
+    //  artillery — fewer swarmers, needler/spitter perch fire
+    pattern() { return ['choir', 'pincer', 'artillery'][this.stats.cycles % 3]; }
     waveTypes() {
+        const pat = this.pattern();
+        if (pat === 'artillery') {
+            if (this.phase === 1) return ['swarmer', 'needler', 'swarmer'];
+            if (this.phase === 2) return ['needler', 'swarmer', 'spitter', 'needler'];
+            return ['needler', 'spitter', 'swarmer', 'spitter', 'needler'];
+        }
+        if (pat === 'pincer') {
+            if (this.phase === 1) return ['swarmer', 'swarmer', 'swarmer', 'swarmer'];
+            if (this.phase === 2) return ['swarmer', 'swarmer', 'spitter', 'swarmer', 'swarmer'];
+            return ['swarmer', 'swarmer', 'spitter', 'needler', 'swarmer', 'swarmer'];
+        }
         if (this.phase === 1) return ['swarmer', 'swarmer', 'swarmer'];
         if (this.phase === 2) return ['swarmer', 'swarmer', 'swarmer', 'spitter'];
         return ['swarmer', 'swarmer', 'swarmer', 'spitter', 'needler'];
@@ -264,8 +281,11 @@ export default class Boss11 extends BaseEnemy {
         const L = this.arenaLeft + 110, R = this.arenaRight - 110;
         const players = [];
         this.forEachLivePlayer((pl) => players.push(pl));
+        const pat = this.pattern();
         return types.slice(0, room).map((type, i) => {
             let x = L + (R - L) * (i + 0.5) / types.length + (Math.random() - 0.5) * 50;
+            if (pat === 'pincer' && type === 'swarmer') x = i % 2 ? R - 30 - i * 18 : L + 30 + i * 18;
+            if (pat === 'artillery' && type !== 'swarmer') x = i % 2 ? R - 60 : L + 60;
             for (const pl of players) {
                 if (Math.abs(x - pl.x) < 150) x = Phaser.Math.Clamp(pl.x + (x >= pl.x ? 170 : -170), L, R);
             }
@@ -285,7 +305,7 @@ export default class Boss11 extends BaseEnemy {
         ];
         this.setTexture('conductorIdle');
         this.restoreTint();
-        this.note('call', { wave: this.wavePlan.map((w) => w.type).join('+'), phase: this.phase });
+        this.note('call', { pattern: this.pattern(), wave: this.wavePlan.map((w) => w.type).join('+'), phase: this.phase });
         playSound(this.scene, 'energysound', { detune: -500, volume: 0.35 });
     }
 

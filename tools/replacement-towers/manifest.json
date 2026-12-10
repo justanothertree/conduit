@@ -1,0 +1,74 @@
+[
+ {
+  "slug": "the-long-climb",
+  "title": "The Long Climb",
+  "file": "the-long-climb.json",
+  "replacesCode": "63SMAR",
+  "size": "76x350",
+  "lintOk": true,
+  "note": "Local replacement candidate. NOT published; Evan decides."
+ },
+ {
+  "slug": "lava-triangles-rising",
+  "title": "Lava Triangles Rising",
+  "file": "lava-triangles-rising.json",
+  "replacesCode": "XE8T88",
+  "size": "76x322",
+  "lintOk": true,
+  "note": "Local replacement candidate. NOT published; Evan decides."
+ },
+ {
+  "slug": "pressure-tower",
+  "title": "Pressure Tower",
+  "file": "pressure-tower.json",
+  "replacesCode": "JM8U2G",
+  "size": "76x392",
+  "lintOk": true,
+  "note": "Local replacement candidate. NOT published; Evan decides."
+ },
+ {
+  "slug": "the-long-sightline",
+  "title": "The Long Sightline",
+  "file": "the-long-sightline.json",
+  "replacesCode": "YGPSW4",
+  "size": "76x336",
+  "lintOk": true,
+  "note": "Local replacement candidate. NOT published; Evan decides."
+ },
+ {
+  "slug": "upside-downstairs",
+  "title": "Upside Downstairs",
+  "file": "upside-downstairs.json",
+  "replacesCode": "9JFP3U",
+  "size": "76x364",
+  "lintOk": true,
+  "note": "Local replacement candidate. NOT published; Evan decides."
+ },
+ {
+  "slug": "mote-ascent",
+  "title": "Mote Ascent",
+  "file": "mote-ascent.json",
+  "replacesCode": "CY3GFD",
+  "size": "76x322",
+  "lintOk": true,
+  "note": "Local replacement candidate. NOT published; Evan decides."
+ },
+ {
+  "slug": "hall-of-masks",
+  "title": "Hall of Masks",
+  "file": "hall-of-masks.json",
+  "replacesCode": "JTVBXB",
+  "size": "76x336",
+  "lintOk": true,
+  "note": "Local replacement candidate. NOT published; Evan decides."
+ },
+ {
+  "slug": "the-route-rebuilt",
+  "title": "The Route Rebuilt",
+  "file": "the-route-rebuilt.json",
+  "replacesCode": "QFCETS",
+  "size": "76x392",
+  "lintOk": true,
+  "note": "Local replacement candidate. NOT published; Evan decides."
+ }
+]

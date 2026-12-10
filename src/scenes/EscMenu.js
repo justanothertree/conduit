@@ -45,6 +45,16 @@ export default class EscMenu extends Phaser.Scene {
         // panel space (invisible — no visual change). Phaser hit areas
         // are in the object's frame space (top-left = 0,0), so negative
         // padding origins are correct for Text (origin 0,0) and Shapes.
+        // Compact touch layout (phone pass 2026-12-09): the desktop
+        // 800x600 panel scales to 0.45x at 360px wide, so even padded
+        // hit areas landed at 19-33px — under the 44px phone target —
+        // and the donate/instructions text overlapped. Touch devices
+        // get a taller 800x760 panel with rows spaced 110px apart and
+        // padding sized so every hit area is >=44px at phone scale
+        // (0.45 portrait / 0.47 landscape). Desktop layout unchanged.
+        const compact = isTouchDevice();
+        this.panelW = 800;
+        this.panelH = compact ? 760 : 600;
         const padHit = (obj, padX, padY, shape) => {
             const w = obj.width, h = obj.height;
             // Circle branch uses an ellipse: the four slider handles sit
@@ -57,6 +67,7 @@ export default class EscMenu extends Phaser.Scene {
             const cb = shape === 'circle' ? Phaser.Geom.Ellipse.Contains : Phaser.Geom.Rectangle.Contains;
             obj.setInteractive({ hitArea, hitAreaCallback: cb, useHandCursor: true });
         };
+        this.compact = compact;
         this.menuPanel = this.add.container(0, 0);
         this.fitMenu();
         // The game uses Phaser.Scale.RESIZE, so re-fit on viewport change.
@@ -66,7 +77,7 @@ export default class EscMenu extends Phaser.Scene {
         this.events.once('shutdown', () => this.scale.off('resize', this.fitMenu, this));
 
         // Background
-        this.bg = this.add.rectangle(0, 0, 800, 600, 0x000000, 0.8).setOrigin(0, 0);
+        this.bg = this.add.rectangle(0, 0, this.panelW, this.panelH, 0x000000, 0.8).setOrigin(0, 0);
         this.menuPanel.add(this.bg);
 
         // The four volume sliders share geometry; createSlider builds each one
@@ -74,7 +85,8 @@ export default class EscMenu extends Phaser.Scene {
         const createSlider = (y, name) => {
             // Center the label over its own track so each of the four
             // labels lines up with its slider (kept at setOrigin(0.5)).
-            const label = this.add.text(600, y - 10, name).setOrigin(0.5);
+            const label = this.add.text(600, y - (compact ? 32 : 10), name,
+                compact ? { fontSize: '24px' } : undefined).setOrigin(0.5);
             const track = this.add.rectangle(600, y, 200, 10, 0xffffff).setOrigin(0.5);
             // Touch: a bigger handle and a generous hit area — at the
             // phone panel scale (0.45x) the 10px handle was a ~9px drag
@@ -85,7 +97,10 @@ export default class EscMenu extends Phaser.Scene {
             // Wide horizontal / narrow vertical padding: the handles sit
             // 50px apart, so vertical padding stays small to avoid
             // neighboring hit areas overlapping (see padHit).
-            padHit(handle, 24, 6, 'circle');
+            // Compact rows sit 110px apart, so vertical padding can
+            // grow until the hit ellipse is 44px+ at phone scale.
+            if (compact) padHit(handle, 40, 36, 'circle');
+            else padHit(handle, 24, 6, 'circle');
             this.input.setDraggable(handle);
             handle.name = name;
             // Container.add takes ONE child or an array — passing
@@ -96,20 +111,24 @@ export default class EscMenu extends Phaser.Scene {
             return { track, handle };
         };
 
+        const sliderYs = compact ? [350, 460, 570, 680] : [400, 450, 500, 550];
         this.sliders = {
-            master: createSlider(400, 'master'),
-            music: createSlider(450, 'music'),
-            voice: createSlider(500, 'voice'),
-            mic: createSlider(550, 'mic'),
+            master: createSlider(sliderYs[0], 'master'),
+            music: createSlider(sliderYs[1], 'music'),
+            voice: createSlider(sliderYs[2], 'voice'),
+            mic: createSlider(sliderYs[3], 'mic'),
         };
 
-        const donate = this.add.text(300, 25,
-            'Made by: Josh Massarella\nDonate to help me make more games!', {
+        const donate = this.add.text(compact ? 16 : 300, compact ? 12 : 25,
+            compact
+                ? 'Made by: Josh Massarella\nDonate to help make games!'
+                : 'Made by: Josh Massarella\nDonate to help me make more games!', {
             fontSize: '24px',
             color: '#FFFFFF',
         });
         // Padded tap target for the scaled-down phone panel (padHit above).
-        padHit(donate, 16, 12);
+        if (compact) padHit(donate, 16, 28);
+        else padHit(donate, 16, 12);
         donate
             .on('pointerdown', () => {
                 window.open('https://buymeacoffee.com/krazay', '_blank', 'noopener');
@@ -122,18 +141,18 @@ export default class EscMenu extends Phaser.Scene {
             })
         this.menuPanel.add(donate);
 
-        const instructions = this.add.text(0, 50,
-            isTouchDevice()
-                ? 'Left thumb - Move / Crouch\nRight buttons - Jump / Dash / Attack\nPause menu - Heal, Items, Home, Voice, Chat'
+        const instructions = this.add.text(compact ? 16 : 0, compact ? 76 : 50,
+            compact
+                ? 'Left thumb - Move / Crouch\nRight side - Jump / Dash / ATK\nPause menu - Heal, Items, Home,\nVoice, Chat'
                 : 'ASD - Move\nW - Heal\nSPACE - Jump\nSHIFT - dash\nL/R Click - Attack\nC -Inventory\nT - Home\n<-/-> - Spectate Others\nUpArrow^ - Spectate Self', {
-            fontSize: '28px',
+            fontSize: compact ? '22px' : '28px',
             color: '#4fffff',
         });
         instructions.setScrollFactor(0);
         this.menuPanel.add(instructions);
 
         // Name display
-        this.nameDisplay = this.add.text(600, 250, GameManager.name.text || 'Hunter', {
+        this.nameDisplay = this.add.text(600, compact ? 28 : 250, GameManager.name.text || 'Hunter', {
             fontSize: '32px',
             fontStyle: 'bold',
             color: GameManager.name.color || '#FFFFFF',
@@ -178,6 +197,7 @@ export default class EscMenu extends Phaser.Scene {
         const toggleSettings = () => {
             this.visible = !this.visible;
             setKeyBarHidden(this.visible);
+            document.body.classList.toggle('conduit-esc-open', this.visible);
 
             if (this.visible) {
                 this.scene.pause(this.gameScene);
@@ -219,6 +239,7 @@ export default class EscMenu extends Phaser.Scene {
             if (!this.visible) return;
             this.visible = false;
             setKeyBarHidden(false);
+            document.body.classList.remove('conduit-esc-open');
             this.scene.resume(this.gameScene);
             this.input.enabled = false;
             this.scene.setVisible(false);
@@ -239,14 +260,15 @@ export default class EscMenu extends Phaser.Scene {
         // opts lets one entry differ (RESET: bigger tap target, red
         // armed colors) without changing the others' behavior.
         const menuAction = (label, y, onTap, opts = {}) => {
-            const entry = this.add.text(0, y, label, {
+            const entry = this.add.text(compact ? 16 : 0, y, label, {
                 fontSize: opts.fontSize || '28px',
                 color: opts.color || '#FFFFFF',
             });
             // Padded tap target for the scaled-down phone panel (padHit
             // above). padY is 10 (not larger) so the three entries'
             // hit areas barely touch instead of overlapping.
-            padHit(entry, opts.padX ?? 28, opts.padY ?? 10);
+            if (compact) padHit(entry, opts.compactPadX ?? 28, opts.compactPadY ?? 38);
+            else padHit(entry, opts.padX ?? 28, opts.padY ?? 10);
             const baseColor = () => (opts.baseColor ? opts.baseColor() : '#FFFFFF');
             const hoverColor = () => (opts.hoverColor ? opts.hoverColor() : '#00FF00');
             entry
@@ -257,7 +279,8 @@ export default class EscMenu extends Phaser.Scene {
             return entry;
         };
 
-        menuAction('INVENTORY', 320, () => {
+        const entryYs = compact ? [350, 460, 570, 680] : [320, 370, 420, 500];
+        menuAction('INVENTORY', entryYs[0], () => {
             const inv = this.gameScene.invMenu;
             if (!inv) return;
             // The inventory is a DOM panel now; toggle via its controller.
@@ -266,7 +289,7 @@ export default class EscMenu extends Phaser.Scene {
             closeMenu();
         });
 
-        menuAction('HOME', 370, () => {
+        menuAction('HOME', entryYs[1], () => {
             const player = this.gameScene.player;
             if (player && ((this.gameScene.scene.key !== 'Home' && player.body.blocked.down && !player.chatting) || !player.alive)) {
                 GameManager.useLastLocation = false;
@@ -281,7 +304,7 @@ export default class EscMenu extends Phaser.Scene {
             }
         });
 
-        menuAction('RESPAWN', 420, () => {
+        menuAction('RESPAWN', entryYs[2], () => {
             const player = this.gameScene.player;
             if (player && ((player.body.blocked.down && !player.chatting) || !player.alive)) {
                 player.respawnPlayer();
@@ -299,13 +322,16 @@ export default class EscMenu extends Phaser.Scene {
         // with a ~98px hit height: at the 0.45x phone panel scale that
         // is a 44px physical tap target, with no overlap into RESPAWN
         // above or the Discord link below.
-        resetEntry = menuAction('RESET', 500, () => {
+        resetEntry = menuAction('RESET', entryYs[3], () => {
             if (!resetArmed) {
                 resetArmed = true;
-                resetEntry.setText('Tap again to wipe ALL progress');
+                resetEntry.setText(compact
+                    ? 'Tap again to WIPE ALL'
+                    : 'Tap again to wipe ALL progress');
                 // Re-pad: the armed label is wider than 'RESET' and the
                 // whole visible label must be tappable for the 2nd tap.
-                padHit(resetEntry, 60, 33);
+                if (compact) padHit(resetEntry, 28, 38);
+                else padHit(resetEntry, 60, 33);
                 resetEntry.setColor('#FF3333');
                 // Auto-disarm if the second tap never comes.
                 resetDisarmTimer = this.time.delayedCall(3000, disarmReset);
@@ -319,19 +345,22 @@ export default class EscMenu extends Phaser.Scene {
         }, {
             padX: 60,
             padY: 33,
+            compactPadX: 28,
+            compactPadY: 38,
             baseColor: () => (resetArmed ? '#FF3333' : '#FFFFFF'),
             hoverColor: () => (resetArmed ? '#FF3333' : '#00FF00'),
         });
 
         // Small, out-of-the-way text link to Yaya's Discord invite (text
         // only — the Discord widget iframe was removed on purpose).
-        const discord = this.add.text(16, 572, 'Join our Discord', {
-            fontSize: '16px',
+        const discord = this.add.text(16, compact ? 200 : 572, 'Join our Discord', {
+            fontSize: compact ? '24px' : '16px',
             color: '#9aa3ff',
         });
         // Padded tap target: at the phone panel scale the raw 16px text
         // is a ~7px target. Padding is invisible (padHit above).
-        padHit(discord, 20, 14);
+        if (compact) padHit(discord, 20, 36);
+        else padHit(discord, 20, 14);
         discord
             .on('pointerdown', () => {
                 // 'noopener': like the donate link above, a bare _blank lets
@@ -385,11 +414,12 @@ export default class EscMenu extends Phaser.Scene {
     // container's local space, so the slider drag math below is
     // unchanged.
     fitMenu() {
-        const s = Math.min(1, this.scale.width / 800, this.scale.height / 600);
+        const w = this.panelW || 800, h = this.panelH || 600;
+        const s = Math.min(1, this.scale.width / w, this.scale.height / h);
         this.menuPanel.setScale(s);
         this.menuPanel.setPosition(
-            Math.max(0, (this.scale.width - 800 * s) / 2),
-            Math.max(0, (this.scale.height - 600 * s) / 2)
+            Math.max(0, (this.scale.width - w * s) / 2),
+            Math.max(0, (this.scale.height - h * s) / 2)
         );
     }
 
@@ -406,10 +436,13 @@ export default class EscMenu extends Phaser.Scene {
     }
 
     openNameInput() {
-        this.nameInput = this.add.dom(600, 300).createFromHTML(`
+        // Compact: 320x100 panel px renders ~144x45 at phone scale.
+        this.nameInput = this.add.dom(600, this.compact ? 100 : 300).createFromHTML(`
             <input type="text" id="nameInput" name="name" placeholder="Enter name"
                    aria-label="Player name" maxlength="64" enterkeyhint="done"
-                   style="font-size: 20px; width: 200px; padding: 5px;" />
+                   style="${this.compact
+                       ? 'font-size: 36px; width: 320px; height: 100px; padding: 5px; box-sizing: border-box;'
+                       : 'font-size: 20px; width: 200px; padding: 5px;'}" />
         `).setOrigin(0.5);
         this.menuPanel.add(this.nameInput);
 
@@ -460,10 +493,12 @@ export default class EscMenu extends Phaser.Scene {
     }
 
     openColorInput() {
-        this.colorInput = this.add.dom(600, 350).createFromHTML(`
+        this.colorInput = this.add.dom(600, this.compact ? 205 : 350).createFromHTML(`
             <input type="color" id="nameColor" value="${GameManager.name.color || '#ffffff'}"
                    aria-label="Player name color"
-                   style="width: 80px; height: 40px; border: none;" />
+                   style="${this.compact
+                       ? 'width: 160px; height: 100px; border: none;'
+                       : 'width: 80px; height: 40px; border: none;'}" />
         `).setOrigin(0.5);
         this.menuPanel.add(this.colorInput);
 

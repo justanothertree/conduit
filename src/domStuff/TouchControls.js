@@ -21,7 +21,10 @@ export function isTouchDevice() {
     return window.matchMedia('(pointer: coarse)').matches;
 }
 
-function loadSettings() {
+// Single clamped reader for the touch-settings blob: minimap.js and
+// playerUI.js read the same key, and raw reads there bypassed these
+// clamps (a corrupted size could lift the Slot 2 icon off-screen).
+export function loadTouchSettings() {
     let stored = {};
     try {
         stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') || {};
@@ -102,7 +105,7 @@ function clearMoveFlags() {
 }
 
 export function setupTouchControls() {
-    const settings = loadSettings();
+    const settings = loadTouchSettings();
 
     // Attack flags read by Player (document.attackButton?.isClicked for
     // Slot 1, document.attackButton2?.isClicked for Slot 2 / Whip).
@@ -475,6 +478,13 @@ export function setupTouchControls() {
 
     let overlayBlocked = false;
     const updateOverlayBlock = () => {
+        // Scrolled to the card grid: overlay is hidden (CSS), so a
+        // held button's touchend may never arrive — release inputs
+        // and close the slide-out instead of leaving them stuck.
+        if (document.body.classList.contains('conduit-scrolled-away')) {
+            if (menuOpen) toggleMenu(false);
+            releaseAllInputs();
+        }
         // DOM panels (inventory / shard shop / World 3 pick) block the
         // overlay — check the DOM, not the Phaser scenes (domPanels.js).
         const blocked = escMenuOpen() || chatOpen() || isDomPanelOpen();

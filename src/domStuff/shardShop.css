@@ -23,6 +23,9 @@
 #shard-shop .ss-panel {
     position: relative;
     pointer-events: auto;
+    /* border-box, same as inventory/world3-pick: 92vw includes
+       padding+border instead of rendering edge-to-edge at 360px. */
+    box-sizing: border-box;
     width: min(420px, 92vw);
     max-height: 88vh;
     overflow-y: auto;

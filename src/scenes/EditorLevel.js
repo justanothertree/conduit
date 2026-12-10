@@ -286,7 +286,7 @@ function cornerButton(id, label, top, onClick) {
         'position:fixed',
         `top:calc(env(safe-area-inset-top, 0px) + ${top}px)`,
         'left:calc(env(safe-area-inset-left, 0px) + 10px)',
-        'z-index:100000',
+        'z-index:16', // below DOM panels (20): finish panel covers these, not vice versa
         'min-height:44px',
         'padding:10px 16px',
         'font:600 15px system-ui, sans-serif',

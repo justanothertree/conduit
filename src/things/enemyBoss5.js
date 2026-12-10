@@ -333,7 +333,7 @@ export default class Boss5 extends BaseEnemy {
         ],
     };
 
-    teleMs() { return this.phase === 1 ? 1000 : this.phase === 2 ? 900 : 800; }
+    teleMs() { return this.phase === 1 ? 1000 : this.phase === 2 ? 920 : 840; }
     slideSpeed() { return (this.phase === 1 ? 210 : this.phase === 2 ? 250 : 290) / this.rateMult; }
 
     tickPattern() {

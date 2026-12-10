@@ -4,7 +4,7 @@ import * as K from "./_bossKit.js";
 
 // THE FLIP — the room turns over (Yalo, 2026-12-07).
 //
-// A small, fragile imp (HP 300) that fights by inverting the arena.
+// A small, fragile imp (HP 320) that fights by inverting the arena.
 // HOW THE INVERSION WORKS (player physics untouched): gravity, jump and
 // movement are never changed. Instead the boss owns the room's inner
 // geometry and hazards and MIRRORS THEM top-to-bottom about the
@@ -31,7 +31,7 @@ import * as K from "./_bossKit.js";
 // is DAZED on the spot (gold) for 1.8/1.6/1.4s — the only time it takes
 // damage. Step off the shadow, then punish.
 //
-// Phases (HP 300): P1 upright only, dives. P2 the room flips every
+// Phases (HP 320): P1 upright only, dives. P2 the room flips every
 // 6.5s. P3 every 4.8s, double dives, shorter daze.
 //
 // Body: 44x44 in a 128x128 frame — the smallest boss — no gravity, no
@@ -43,7 +43,7 @@ import * as K from "./_bossKit.js";
 // [x, y, 140, 4], slam [x, y, 140, 5]. Non-hosts rebuild the same
 // solid ledges and judge their own player; daze rides shieldDown.
 export default class Boss10 extends BaseEnemy {
-    static MAX_HEALTH = 300;
+    static MAX_HEALTH = 320;
     static FRAME = 128;
     static BODY = 44;
     static COLOR = 0xa3e635;   // lime — arena walls, ledges

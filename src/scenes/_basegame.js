@@ -29,7 +29,7 @@ const SPAWN_ALLOWLIST = new Set([
   'spawnSwarmer', 'spawnText', 'spawnTurret', 'spawnWisp',
   // Interaction pieces (puzzlePieces.js).
   'spawnSwitch', 'spawnPressurePlate', 'spawnDoor',
-  'spawnMovingPlatform', 'spawnKey', 'spawnSpikes',
+  'spawnMovingPlatform', 'spawnKey', 'spawnSpikes', 'spawnCrumbleFloor',
 ]);
 
 // Enemy/boss spawns skipped on race maps (map mode property

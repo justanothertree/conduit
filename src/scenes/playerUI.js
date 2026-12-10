@@ -1,7 +1,7 @@
 import GameManager from "../things/GameManager.js";
 import NetworkManager from "../things/NetworkManager.js";
 import { getRank } from "../things/RankSystem.js";
-import { isTouchDevice } from "../domStuff/TouchControls.js";
+import { isTouchDevice, loadTouchSettings } from "../domStuff/TouchControls.js";
 import { minimapBox } from "../domStuff/minimap.js";
 
 // Reads env(safe-area-inset-left) — 0 on devices without a notch. The
@@ -35,11 +35,9 @@ function resetSafeAreaCache() {
 // the buttons on touch devices; 0 on desktop.
 function touchClusterLift() {
     if (!isTouchDevice()) return 0;
-    let size = 1;
-    try {
-        size = JSON.parse(localStorage.getItem('conduitTouchSettings') || '{}').size || 1;
-    } catch { /* default */ }
-    return Math.ceil(16 + 190 * size) + 8;
+    // Clamped reader: a raw size here bypassed TouchControls' clamp,
+    // so a corrupted blob could lift the icon far off-screen.
+    return Math.ceil(16 + 190 * loadTouchSettings().size) + 8;
 }
 
 export default class PlayerUI extends Phaser.Scene {

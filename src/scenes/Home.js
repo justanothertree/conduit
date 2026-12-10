@@ -175,6 +175,26 @@ export default class Home extends BaseGame {
                 tint: 0xFF2D78,
                 targetScene: 'World3',
             },
+            // World 4 — crumble causeway + Sniper. Amber, east of
+            // spawn on plaza floor (top y=3200), 600px east of
+            // World 1 portal so 140px boxes never overlap.
+            portalWorld4: {
+                x: 3400,
+                y: 3090,
+                tex: 'portal3',
+                tint: 0xF59E0B,
+                targetScene: 'World4',
+            },
+            // World 5 — switch/key doors + Reshuffler. Teal, between
+            // the World 3 and World 2 portals on the same y=3090
+            // line: 550px from each, so 140px boxes never overlap.
+            portalWorld5: {
+                x: 1150,
+                y: 3090,
+                tex: 'portal3',
+                tint: 0x2dd4bf,
+                targetScene: 'World5',
+            },
         }
 
         Object.entries(this.portalData).forEach(([key, data]) => {
@@ -207,6 +227,16 @@ export default class Home extends BaseGame {
         this.add.text(600, 3010, 'WORLD 3', {
             fontSize: '18px',
             color: '#FF2D78',
+            fontStyle: 'bold',
+        }).setOrigin(.5);
+        this.add.text(3400, 3010, 'WORLD 4', {
+            fontSize: '18px',
+            color: '#F59E0B',
+            fontStyle: 'bold',
+        }).setOrigin(.5);
+        this.add.text(1150, 3010, 'WORLD 5', {
+            fontSize: '18px',
+            color: '#2dd4bf',
             fontStyle: 'bold',
         }).setOrigin(.5);
 
@@ -278,6 +308,14 @@ export default class Home extends BaseGame {
                 case 'World3':
                     x = this.portalData['portalWorld3'].x;
                     y = this.portalData['portalWorld3'].y;
+                    break;
+                case 'World4':
+                    x = this.portalData['portalWorld4'].x;
+                    y = this.portalData['portalWorld4'].y;
+                    break;
+                case 'World5':
+                    x = this.portalData['portalWorld5'].x;
+                    y = this.portalData['portalWorld5'].y;
                     break;
                 case 'Level2':
                     x = this.portalData['portal2'].x;

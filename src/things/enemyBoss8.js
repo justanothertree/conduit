@@ -13,7 +13,7 @@ import { playSound } from "./soundUtils.js";
 // each volley it DESCENDS, shield down, for a punish window — that
 // is the only time it takes damage.
 //
-// Phases (HP 540):
+// Phases (HP 340):
 //  P1  4 echoes per volley, one volley, descend 2.0s
 //  P2  6 echoes, TWO volleys, descend 1.8s
 //  P3  8 echoes, TWO overlapping volleys, descend 1.6s
@@ -31,7 +31,7 @@ import { playSound } from "./soundUtils.js";
 // Non-hosts draw the same rings and judge their own player on live
 // rows. The punish window rides shieldDown.
 export default class Boss8 extends BaseEnemy {
-    static MAX_HEALTH = 540;
+    static MAX_HEALTH = 340;
     static FRAME = 192;
     static BODY = 64;
     static COLOR = 0x38bdf8;   // sky — arena walls
@@ -235,25 +235,12 @@ export default class Boss8 extends BaseEnemy {
             const sway = Math.sin(now / 900) * Math.min(220, (this.arenaRight - this.arenaLeft) / 4);
             this.driftTo(cx + sway, this.perchY(), 150);
             this.setTexture('remembererIdle');
-            // Stream: one small echo every 600ms at where the player
-            // stood 1.2s ago, so recording is never idle.
-            if (now - (this._lastStreamAt ?? 0) >= 600 && this.orbs.length < 8) {
-                this._lastStreamAt = now;
-                let best = null, bestErr = Infinity;
-                for (const t of this.trail) {
-                    const err = Math.abs((now - t.t) - 1200);
-                    if (err < bestErr) { bestErr = err; best = t; }
-                }
-                if (best && bestErr <= 700) {
-                    const x = Phaser.Math.Clamp(best.x, this.arenaLeft + 64, this.arenaRight - 64);
-                    const y = Phaser.Math.Clamp(best.y, this.ceilingY + 64, this.groundTop - 40);
-                    this.spawnOrb(x, y, now, 950, 60);
-                }
-            }
+            this.streamOrb(now); // constant pressure, fair 950ms telegraph
             if (now >= this.modeUntil) this.startVolley(now);
             return;
         }
         if (this.mode === 'volley') {
+            this.streamOrb(now);
             this.driftTo(cx, this.perchY(), 90);
             // P3: second volley overlaps the first one's tail.
             if (this.phase === 3 && !this.secondVolley &&
@@ -276,13 +263,31 @@ export default class Boss8 extends BaseEnemy {
             this.driftTo(cx, this.descendY(), 260);
             if (now >= this.modeUntil) {
                 this.mode = 'record';
-                this.modeUntil = now + (this.phase === 1 ? 1100 : this.phase === 2 ? 900 : 700) * this.rateMult;
+                this.modeUntil = now + (this.phase === 1 ? 900 : this.phase === 2 ? 750 : 600) * this.rateMult;
                 this.setTexture('remembererIdle');
                 this.restoreTint();
             }
             return;
         }
         this.setVelocity(0, 0);
+    }
+
+    // One small echo every 500ms at where the player stood 1.2s ago.
+    // Runs in record AND volley so pressure never lapses; 950ms
+    // telegraph + 8-orb cap keep a safe tile always available.
+    streamOrb(now) {
+        if (now - (this._lastStreamAt ?? 0) < 500 || this.orbs.length >= 8) return;
+        this._lastStreamAt = now;
+        let best = null, bestErr = Infinity;
+        for (const t of this.trail) {
+            const err = Math.abs((now - t.t) - 1200);
+            if (err < bestErr) { bestErr = err; best = t; }
+        }
+        if (best && bestErr <= 700) {
+            const x = Phaser.Math.Clamp(best.x, this.arenaLeft + 64, this.arenaRight - 64);
+            const y = Phaser.Math.Clamp(best.y, this.ceilingY + 64, this.groundTop - 40);
+            this.spawnOrb(x, y, now, 950, 60);
+        }
     }
 
     startVolley(now, second = false) {

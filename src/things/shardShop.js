@@ -107,6 +107,15 @@ export const SHARD_UPGRADES = {
     // Maxing all nine lines now costs 69 shards vs ~56 in the world
     // (12 Flowline + 12 World 1 + 12 World 2 + 12 World 3 + boss loot) — still a
     // real build choice, not a checklist.
+    // World 4 card tier: raises boss-card rarity floor per level
+    // (read live in cardPickup.rollBossCard). Premium 2/3/4.
+    cardLuck: {
+        name: 'Card Luck',
+        desc: (level) => level === 0
+            ? 'Boss cards roll rarer (floor +1 tier per level)'
+            : `Boss card floor +${level} tier${level > 1 ? 's' : ''}`,
+        cost: (level) => level + 2,
+    },
     chain: {
         name: 'Chain',
         desc: (level) => `Shurikans chain onto +${level} more enem${level === 1 ? 'y' : 'ies'} per throw`,
@@ -204,6 +213,10 @@ function render(player) {
         && !id.startsWith('w2boss-')).length;
     const w3Found = found.filter((id) => typeof id === 'string' && id.startsWith('w3-')
         && !id.startsWith('w3boss-')).length;
+    const w4Found = found.filter((id) => typeof id === 'string' && id.startsWith('w4-')
+        && !id.startsWith('w4boss-')).length;
+    const w5Found = found.filter((id) => typeof id === 'string' && id.startsWith('w5-')
+        && !id.startsWith('w5boss-')).length;
     const bossFound = found.filter((id) => typeof id === 'string'
         && (id.startsWith('bossloot-') || id.startsWith('w1boss-')
             || id.startsWith('miniboss-') || id.startsWith('w3boss-'))).length;
@@ -219,8 +232,10 @@ function render(player) {
     const totalsLine2 = document.createElement('div');
     totalsLine2.textContent = `World 2 ◆ ${w2Found}/12 · World 3 ◆ ${w3Found}/12`;
     const totalsLine3 = document.createElement('div');
-    totalsLine3.textContent = `Boss loot ◆ ${bossFound}`;
-    totalsEl.append(totalsLine1, totalsLine2, totalsLine3);
+    totalsLine3.textContent = `World 4 ◆ ${w4Found}/12 · World 5 ◆ ${w5Found}/12`;
+    const totalsLine4 = document.createElement('div');
+    totalsLine4.textContent = `Boss loot ◆ ${bossFound}`;
+    totalsEl.append(totalsLine1, totalsLine2, totalsLine3, totalsLine4);
     const rows = root.querySelector('.ss-rows');
     rows.innerHTML = '';
 

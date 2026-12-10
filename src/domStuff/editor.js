@@ -42,7 +42,7 @@ const TILE_LAYERS = ['layer1', 'walls', 'layer2', 'walls2']; // draw order
 const SHIPPED_MAPS = [
     'tilemapHome', 'tilemap1', 'tilemap2', 'tilemap3', 'tilemap4',
     'tilemap5', 'tilemap6', 'tilemap7', 'tilemap8', 'tilemapYaya1',
-    'tilemapFlow', 'tilemapWorld1', 'tilemapWorld2', 'tilemapWorld3',
+    'tilemapFlow', 'tilemapWorld1', 'tilemapWorld2', 'tilemapWorld3', 'tilemapWorld4', 'tilemapWorld5',
 ];
 
 // Placeable objects: [spawn name, palette label, marker colour, tag,
@@ -93,6 +93,7 @@ const OBJECT_TYPES = [
     ['spawnMovingPlatform', 'Moving platform', '#38bdf8', 'MP', '🛗', 'Platform travelling dx,dy tiles — place at start, top edge'],
     ['spawnKey', 'Key', '#fde68a', 'KY', '🗝', 'Key pickup — id matches a locked door'],
     ['spawnSpikes', 'Spikes', '#f87171', 'SK', '▲', 'Spike hazard — damages on touch'],
+    ['spawnCrumbleFloor', 'Crumble floor', '#f59e0b', 'CF', '▭', 'Timed floor — falls after you stand on it, then reforms'],
     ['spawnText', 'Sign text', '#e2e8f0', 'TX', 'T', 'Text sign'],
 ];
 const OBJECT_STYLE = Object.fromEntries(
@@ -110,7 +111,7 @@ const OBJECT_CATEGORIES = [
     ['Traversal', ['spawnBooster', 'spawnPortal', 'spawnLaser',
         'spawnMovingPlatform']],
     ['Puzzle', ['spawnSwitch', 'spawnPressurePlate', 'spawnDoor',
-        'spawnKey', 'spawnSpikes']],
+        'spawnKey', 'spawnSpikes', 'spawnCrumbleFloor']],
     ['Enemies', ['spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
         'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
         'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler']],

@@ -14,27 +14,9 @@
 import './minimap.css';
 import GameManager from '../things/GameManager.js';
 import { isDomPanelOpen } from './domPanels.js';
+import { loadTouchSettings } from './TouchControls.js';
 
-const SETTINGS_KEY = 'conduitTouchSettings';
 const VIEW_TILES = 44; // tiles across in follow view
-
-function loadSettings() {
-    try {
-        const stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
-        // This reads the touch-settings blob raw, bypassing the
-        // clamp TouchControls applies on its own load (Day 107) —
-        // a stale/corrupted minimapSize could size the canvas to
-        // NaN or thousands of px. Same range as the slider.
-        const size = Number(stored.minimapSize);
-        return {
-            minimap: stored.minimap !== false,
-            minimapSize: Number.isFinite(size)
-                ? Math.min(1.6, Math.max(0.7, size)) : 1,
-        };
-    } catch {
-        return { minimap: true, minimapSize: 1 };
-    }
-}
 
 let root = null;
 let canvas = null;
@@ -139,7 +121,7 @@ const ICON_STYLE = {
 
 function draw() {
     const scene = document.activeGameScene;
-    const settings = loadSettings();
+    const settings = loadTouchSettings();
     const show = settings.minimap !== false && scene?.player
         && !menuOpen(scene) && buildCache(scene);
     root.style.display = show ? 'block' : 'none';

@@ -29,6 +29,10 @@
     }
 }
 
+body.conduit-scrolled-away #minimap {
+    visibility: hidden;
+}
+
 #minimap canvas {
     display: block;
     width: 100%;

@@ -129,6 +129,8 @@ export function rollBossCard(rematch) {
         { type: 'CardFalcion', weight: 300 }, { type: 'CardPistol', weight: 100 },
         { type: 'CardScytheYang', weight: 10 }, { type: 'CardScythe', weight: 5 },
     ];
-    const pool = rematch ? all : all.slice(2);
+    const luck = Math.min(3, Math.max(0,
+        GameManager.upgrades?.shardShop?.cardLuck ?? 0));
+    const pool = all.slice((rematch ? 0 : 2) + luck);
     return getWeightedRandomCard(pool).type;
 }

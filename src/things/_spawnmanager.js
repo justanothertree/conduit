@@ -38,7 +38,7 @@ import Shard from "./shard.js";
 import GameManager from "./GameManager.js";
 import {
     PuzzleSwitch, PressurePlate, PuzzleDoor, MovingPlatform,
-    PuzzleKey, SpikeTrap,
+    PuzzleKey, SpikeTrap, CrumbleFloor,
 } from "./puzzlePieces.js";
 
 // The 23 physics groups, one table row each: [property, classType,
@@ -707,6 +707,7 @@ export default class SpawnManager {
     spawnMovingPlatform(x, y, obj) { new MovingPlatform(this.scene, x, y, obj); }
     spawnKey(x, y, obj) { new PuzzleKey(this.scene, x, y, obj); }
     spawnSpikes(x, y, obj) { new SpikeTrap(this.scene, x, y, obj); }
+    spawnCrumbleFloor(x, y, obj) { new CrumbleFloor(this.scene, x, y, obj); }
 
     spawnCard(x, y, obj, type = null, value = null) {
         const props = getProperty(obj);

@@ -24,7 +24,7 @@ import { playSound } from "./soundUtils.js";
 // No waves in the window. Then it rises, the nodes reset with a new,
 // longer-to-run sequence (round 1 sweeps left→right, round 2 is a
 // shuffle, round 3+ crosses the room every step), and wave cadence
-// tightens. HP 360 ≈ three rounds at a normal damage rate.
+// tightens. HP 420 ≈ three rounds at a normal damage rate.
 //
 // Body: 76x76 centred in a 192x192 frame, floats, no tile collision
 // (walls=false group). It hovers ~230px up over the arena centre and
@@ -40,7 +40,7 @@ import { playSound } from "./soundUtils.js";
 // against their own player. shieldDown carries the vulnerable window.
 // Ledges are derived locally from the arena at the intro.
 export default class Boss6 extends BaseEnemy {
-    static MAX_HEALTH = 360;
+    static MAX_HEALTH = 420;
     static FRAME = 192;
     static BODY = 76;
     static LEDGE_H = 112;    // ledge top above floor (jump rise ~144)
@@ -404,7 +404,7 @@ export default class Boss6 extends BaseEnemy {
     // ---------- shockwaves ----------
 
     waveGap() { return (this.round === 1 ? 2700 : this.round === 2 ? 2200 : 1800) * this.rateMult; }
-    waveTele() { return this.round >= 3 ? 700 : 800; }
+    waveTele() { return this.round >= 3 ? 780 : 850; } // telegraph floor
     waveSpeed(phase = this.phase) { return phase === 1 ? 300 : phase === 2 ? 350 : 400; }
 
     tickWaves() {

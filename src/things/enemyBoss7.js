@@ -29,7 +29,7 @@ import { playSound } from "./soundUtils.js";
 // crossing a phase line during a window ends it with a 1s roar (no
 // damage, no attack) and the next phase's strings start.
 //
-// Strings by phase (HP 420):
+// Strings by phase (HP 360):
 //  P1  slash·slash·overhead | thrust·slash | overhead·slash
 //  P2  slash·overhead·thrust | spin·slash·slash·overhead | thrust·spin·overhead
 //  P3  slash·slash·thrust·overhead·leap | spin·thrust·overhead·leap | leap·slash·spin·overhead
@@ -45,7 +45,7 @@ import { playSound } from "./soundUtils.js";
 // and judge their own player on live rows. The punish window rides
 // shieldDown.
 export default class Boss7 extends BaseEnemy {
-    static MAX_HEALTH = 420;
+    static MAX_HEALTH = 360;
     static FRAME = 192;
     static BODY_W = 56;
     static BODY_H = 100;

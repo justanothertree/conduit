@@ -22,6 +22,14 @@
    joystick zone and action buttons drop out of the pointer path so taps
    reach the panels. The pause button and slide-out menu stay live so
    Inventory can still be closed from touch. */
+/* Scrolled down to the card grid (main.js body class): the fixed
+   overlay (invisible joystick zone included) must not swallow card
+   taps or float over the grid. TouchControls' poll also releases
+   held inputs and closes the slide-out while scrolled away. */
+body.conduit-scrolled-away #touch-controls {
+    visibility: hidden;
+}
+
 #touch-controls.menu-open #tc-joystick-zone,
 #touch-controls.menu-open #tc-actions {
     pointer-events: none;
@@ -238,6 +246,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    /* The label row is the tap target for its checkbox/range. */
+    min-height: 48px;
+    box-sizing: border-box;
     padding: 8px 4px;
     color: #fff;
     font-size: 15px;

@@ -17,6 +17,8 @@
 //                      width:tiles (default 3), phase:0..1
 //   spawnKey           link:str key id (scene-only, never persists)
 //   spawnSpikes        width:tiles, damage (default 5)
+//   spawnCrumbleFloor  width:tiles, delay:sec stood-on before it
+//                      falls (default 0.9), respawn:sec (default 3)
 //
 // Object x/y is the centre of the placement tile (editor) — for a
 // door that is the bottom tile, for a platform the top surface is
@@ -548,5 +550,98 @@ export class SpikeTrap {
         scene.events.once('shutdown', () => {
             this.gfx.destroy(); this.zone.destroy(); this.overlap.destroy();
         });
+    }
+}
+
+// --- crumbling floor (World 4 mechanic) --------------------------------
+// Timed floor: stand on it and it shakes, cracks, then drops away
+// after `delay` seconds; reforms after `respawn` seconds. Visible
+// cracked amber slab the whole time — never invisible. Local only
+// (like other puzzle pieces, no multiplayer sync).
+export class CrumbleFloor {
+    constructor(scene, x, y, obj) {
+        const props = getProperty(obj) ?? {};
+        this.scene = scene;
+        this.delay = clampNum(props.delay, 0.4, 5, 0.9) * 1000;
+        this.respawn = clampNum(props.respawn, 1, 15, 3) * 1000;
+        register(scene, this);
+        const widthTiles = Math.round(clampNum(props.width, 2, 10, 4));
+        this.w = widthTiles * TILE;
+        this.h = 16;
+        this.topY = y - TILE / 2;         // tile-aligned top surface
+        this.state = 'solid';             // solid | shaking | gone
+        this.stoodSince = null;
+        this.goneAt = null;
+        this.gfx = scene.add.graphics().setDepth(4);
+        this.draw(0);
+        this.gfx.setPosition(x, this.topY);
+        this.zone = scene.add.zone(x, this.topY + this.h / 2, this.w, this.h);
+        scene.physics.add.existing(this.zone);
+        this.zone.body.setAllowGravity(false);
+        this.zone.body.setImmovable(true);
+        this.collider = scene.physics.add.collider(scene.player, this.zone);
+        const bus = getBus(scene);
+        const tick = (time) => this.step(time);
+        bus.updaters.add(tick);
+        scene.events.once('shutdown', () => {
+            bus.updaters.delete(tick);
+            this.gfx.destroy(); this.zone.destroy(); this.collider.destroy();
+        });
+    }
+
+    draw(crack) {  // crack 0..1
+        const g = this.gfx;
+        g.clear();
+        g.fillStyle(0x92400e, 1).fillRect(-this.w / 2, 0, this.w, this.h);
+        g.fillStyle(0xf59e0b, 1).fillRect(-this.w / 2, 0, this.w, 5);
+        g.lineStyle(2, 0x451a03, 0.9);
+        const n = 2 + Math.round(crack * 5);
+        for (let i = 0; i < n; i++) {
+            const cx = -this.w / 2 + (i + 0.5) * (this.w / n);
+            g.lineBetween(cx - 6, 2, cx + 4, this.h - 2);
+            g.lineBetween(cx + 4, 8, cx + 12, this.h - 2);
+        }
+    }
+
+    step(time) {
+        const p = this.scene.player;
+        if (this.state === 'gone') {
+            if (time - this.goneAt >= this.respawn) {
+                this.state = 'solid';
+                this.stoodSince = null;
+                this.zone.body.enable = true;
+                this.gfx.setVisible(true).setAlpha(1).setY(this.topY);
+                this.draw(0);
+            }
+            return;
+        }
+        const standing = p?.body && p.body.velocity.y > -60
+            && Math.abs(p.body.bottom - this.topY) < 14
+            && p.x > this.zone.x - this.w / 2 - 8
+            && p.x < this.zone.x + this.w / 2 + 8;
+        if (!standing) {
+            if (this.state === 'shaking') {
+                this.state = 'solid'; this.stoodSince = null;
+                this.gfx.setX(this.zone.x); this.draw(0);
+            }
+            return;
+        }
+        if (this.stoodSince === null) {
+            this.stoodSince = time; this.state = 'shaking';
+        }
+        const k = (time - this.stoodSince) / this.delay;
+        if (k >= 1) {
+            this.state = 'gone'; this.goneAt = time;
+            this.zone.body.enable = false;
+            this.scene.tweens.add({
+                targets: this.gfx, y: this.topY + 90, alpha: 0,
+                duration: 350, ease: 'quad.in',
+                onComplete: () => this.gfx.setVisible(false),
+            });
+            playSound(this.scene, 'pickup2', { volume: 0.4, rate: 0.6 });
+            return;
+        }
+        this.draw(k);
+        this.gfx.setX(this.zone.x + Math.sin(time / 28) * 2 * k);
     }
 }

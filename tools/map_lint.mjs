@@ -37,6 +37,16 @@ export function parseMap(map) {
       });
     } else if (layer.type === 'objectgroup') objects = layer.objects;
   }
+  // Crumbling floors are standable route geometry (timed, but the
+  // route crosses them): count their slab as solid for the graph.
+  for (const o of objects) {
+    if (o.name !== 'spawnCrumbleFloor') continue;
+    const w = Math.round(Math.min(10, Math.max(2, props(o).width ?? 4)));
+    const [cx, cy] = objTile(o);
+    for (let x = cx - Math.floor(w / 2); x < cx - Math.floor(w / 2) + w; x++) {
+      if (x >= 0 && x < W && cy >= 0 && cy < H) solid[cy * W + x] = 1;
+    }
+  }
   return { W, H, solid, lava, objects };
 }
 
@@ -45,12 +55,15 @@ const props = (o) => Object.fromEntries(
   (o.properties || []).map((p) => [p.name, p.value]));
 
 // Standable: open cell, solid below, two open cells above (body).
-function standableGrid({ W, H, solid }) {
+// Lava below does not count: standing in fire is not a route.
+function standableGrid({ W, H, solid, lava }) {
+  const lavaSet = new Set(lava.map(([x, y]) => y * W + x));
   const st = new Uint8Array(W * H);
   for (let y = 2; y < H - 1; y++) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
-      if (!solid[i] && solid[i + W] && !solid[i - W] && !solid[i - 2 * W]) {
+      if (!solid[i] && solid[i + W] && !lavaSet.has(i + W)
+        && !solid[i - W] && !solid[i - 2 * W]) {
         st[i] = 1;
       }
     }
@@ -128,12 +141,22 @@ function shortestPath(ctx, st, { portals = true, blocked = null } = {}) {
       const [tx, ty] = objTile(o);
       if (o.name === 'spawnBooster') {
         const rot = Math.abs(((o.rotation ?? 0) + 180) % 360 - 180);
-        if (rot > 45) continue;
         const power = props(o).power ?? 1000;
-        const rise = Math.floor(power * power / (2 * 720) / 32);
-        for (let y = Math.max(2, ty - rise); y < ty; y++)
-          for (let x = Math.max(0, tx - 6); x <= Math.min(W - 1, tx + 6); x++)
-            if (st[y * W + x]) addEdge(cellsNear(tx, ty, 3), y * W + x);
+        if (rot <= 45) { // upward fan: ledges above
+          const rise = Math.floor(power * power / (2 * 720) / 32);
+          for (let y = Math.max(2, ty - rise); y < ty; y++)
+            for (let x = Math.max(0, tx - 6); x <= Math.min(W - 1, tx + 6); x++)
+              if (st[y * W + x]) addEdge(cellsNear(tx, ty, 3), y * W + x);
+        } else if (rot >= 45 && rot <= 135) { // east/west fan
+          const dir = Math.sin((o.rotation ?? 0) * Math.PI / 180) >= 0
+            ? 1 : -1;
+          for (let d = 4; d <= 16; d++)
+            for (let y = Math.max(2, ty - 4); y <= ty + 4; y++) {
+              const x = tx + dir * d;
+              if (x >= 0 && x < W && y < H && st[y * W + x])
+                addEdge(cellsNear(tx, ty, 3), y * W + x);
+            }
+        }
       } else if (o.name === 'spawnMovingPlatform') {
         const p = props(o);
         const dx = p.dx ?? 6, dy = p.dy ?? 0;
@@ -141,7 +164,7 @@ function shortestPath(ctx, st, { portals = true, blocked = null } = {}) {
           ...[]);
         const landNear = (lx, ly) => {
           for (let y = Math.max(2, ly - 3); y < H - 1; y++)
-            for (let x = Math.max(0, lx - 3); x <= Math.min(W - 1, lx + 3); x++)
+            for (let x = Math.max(0, lx - 6); x <= Math.min(W - 1, lx + 6); x++)
               if (st[y * W + x]) return y * W + x;
           return -1;
         };

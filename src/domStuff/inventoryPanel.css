@@ -23,6 +23,9 @@
 #inventory-panel .inv-panel {
     position: relative;
     pointer-events: auto;
+    /* border-box: 94vw must include padding+border, or the panel
+       renders edge-to-edge (flex-shrunk) on a 360px phone. */
+    box-sizing: border-box;
     width: min(480px, 94vw);
     max-height: 90vh;
     overflow-y: auto;
@@ -118,6 +121,12 @@
 
 /* Talent rows: tap to inspect, then buy */
 #inventory-panel .inv-talent {
+    /* 44px+ tap target (was 35px tall: 8px padding + one text line). */
+    box-sizing: border-box;
+    min-height: 44px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
     padding: 8px;
     border-top: 1px solid #24405a;
     border-radius: 8px;

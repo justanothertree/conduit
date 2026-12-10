@@ -1,0 +1,352 @@
+[
+ {
+  "slug": "ember-switchback",
+  "title": "Ember Switchback",
+  "author": "Yodo",
+  "difficulty": "medium",
+  "pitch": "Lava hops, a climb, a dash flat and a fan finish.",
+  "mode": "race",
+  "file": "ember-switchback.json",
+  "route": [
+   [
+    "goto",
+    22,
+    40,
+    {
+     "jumpAt": 23
+    }
+   ],
+   [
+    "goto",
+    28,
+    40,
+    {
+     "jumpAt": 29
+    }
+   ],
+   [
+    "goto",
+    34,
+    38,
+    {
+     "jumpAt": 35
+    }
+   ],
+   [
+    "goto",
+    45,
+    36
+   ],
+   [
+    "goto",
+    66,
+    42,
+    {
+     "jumpAt": 57
+    }
+   ],
+   [
+    "goto",
+    78,
+    42
+   ],
+   [
+    "goto",
+    83,
+    40
+   ],
+   [
+    "goto",
+    86,
+    38
+   ],
+   [
+    "goto",
+    95,
+    36
+   ],
+   [
+    "goto",
+    110,
+    36,
+    {
+     "jumpAt": 105
+    }
+   ],
+   [
+    "goto",
+    116,
+    34,
+    {
+     "jumpAt": 111
+    }
+   ],
+   [
+    "goto",
+    121,
+    36,
+    {
+     "jumpAt": 117
+    }
+   ],
+   [
+    "goto",
+    130,
+    38,
+    {
+     "jumpAt": 121
+    }
+   ],
+   [
+    "goto",
+    141,
+    38,
+    {
+     "pass": true
+    }
+   ],
+   [
+    "goto",
+    154,
+    38
+   ]
+  ]
+ },
+ {
+  "slug": "lava-metronome",
+  "title": "Lava Metronome",
+  "author": "Yodo",
+  "difficulty": "medium",
+  "pitch": "Moving-platform timing over a lava lake. Ride the beat.",
+  "mode": "race",
+  "file": "lava-metronome.json",
+  "route": [
+   [
+    "goto",
+    20,
+    40
+   ],
+   [
+    "waitPlat",
+    25,
+    "low",
+    0.05
+   ],
+   [
+    "goto",
+    25,
+    40,
+    {
+     "noNeedUp": true,
+     "tol": 10,
+     "jumpAt": 22
+    }
+   ],
+   [
+    "waitPlat",
+    25,
+    "high",
+    0.85
+   ],
+   [
+    "goto",
+    45,
+    40
+   ],
+   [
+    "goto",
+    50,
+    40,
+    {
+     "jumpAt": 51
+    }
+   ],
+   [
+    "goto",
+    55,
+    38,
+    {
+     "jumpAt": 56
+    }
+   ],
+   [
+    "goto",
+    60,
+    36,
+    {
+     "jumpAt": 60
+    }
+   ],
+   [
+    "goto",
+    70,
+    34
+   ],
+   [
+    "goto",
+    84,
+    36,
+    {
+     "jumpAt": 79
+    }
+   ],
+   [
+    "goto",
+    90,
+    38,
+    {
+     "jumpAt": 85
+    }
+   ],
+   [
+    "goto",
+    102,
+    40,
+    {
+     "jumpAt": 91
+    }
+   ],
+   [
+    "goto",
+    108,
+    40
+   ],
+   [
+    "waitPlat",
+    113,
+    "low",
+    0.05
+   ],
+   [
+    "goto",
+    113,
+    40,
+    {
+     "noNeedUp": true,
+     "tol": 10,
+     "jumpAt": 110
+    }
+   ],
+   [
+    "waitPlat",
+    113,
+    "high",
+    0.85
+   ],
+   [
+    "goto",
+    142,
+    40
+   ]
+  ]
+ },
+ {
+  "slug": "triangle-descent",
+  "title": "Triangle Descent",
+  "author": "Yodo",
+  "difficulty": "easy",
+  "pitch": "One long descending line under the lava triangles.",
+  "mode": "race",
+  "file": "triangle-descent.json",
+  "route": [
+   [
+    "goto",
+    18,
+    16
+   ],
+   [
+    "goto",
+    27,
+    19,
+    {
+     "jumpAt": 20
+    }
+   ],
+   [
+    "goto",
+    37,
+    22,
+    {
+     "jumpAt": 30
+    }
+   ],
+   [
+    "goto",
+    47,
+    25,
+    {
+     "jumpAt": 40
+    }
+   ],
+   [
+    "goto",
+    57,
+    28,
+    {
+     "jumpAt": 50
+    }
+   ],
+   [
+    "goto",
+    67,
+    31,
+    {
+     "jumpAt": 60
+    }
+   ],
+   [
+    "goto",
+    77,
+    34,
+    {
+     "jumpAt": 70
+    }
+   ],
+   [
+    "goto",
+    87,
+    37,
+    {
+     "jumpAt": 80
+    }
+   ],
+   [
+    "goto",
+    97,
+    40,
+    {
+     "jumpAt": 90
+    }
+   ],
+   [
+    "goto",
+    107,
+    43,
+    {
+     "jumpAt": 100
+    }
+   ],
+   [
+    "goto",
+    118,
+    45,
+    {
+     "jumpAt": 110
+    }
+   ],
+   [
+    "goto",
+    132,
+    45,
+    {
+     "jumpAt": 120
+    }
+   ],
+   [
+    "goto",
+    158,
+    45
+   ]
+  ]
+ }
+]

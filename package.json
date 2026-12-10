@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "smoke": "node tools/smoke-test.mjs",
-    "mp-test": "node tools/mp-test.mjs"
+    "mp-test": "node tools/mp-test.mjs",
+    "phone-pass": "node tools/phone-pass.mjs"
   },
   "repository": {
     "type": "git",

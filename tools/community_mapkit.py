@@ -27,6 +27,7 @@ class MapBuilder:
         self.layer1 = [0] * (width * height)
         self.layer2 = [0] * (width * height)
         self.objects = []
+        self.properties = []  # Tiled map properties (e.g. mode)
         self._next_id = 1
         self._ckpt = 0
         # Shell.
@@ -184,7 +185,9 @@ class MapBuilder:
         lid[0] += 1
         tilelayer("walls", self.walls)
         tilelayer("walls2", self.walls2)
-        return {
+        extra = ({"properties": self.properties}
+                 if self.properties else {})
+        return {**extra,
             "compressionlevel": -1, "height": self.H,
             "infinite": False, "layers": layers,
             "nextlayerid": lid[0], "nextobjectid": self._next_id,

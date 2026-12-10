@@ -3,7 +3,7 @@ import BaseEnemy from "./_baseEnemy.js";
 // FLOWLINE's first real boss — a bigger, meaner duck holding the arena at
 // the end of Flowline, replacing the old scaled-duck mini-boss.
 //
-// Boss HP 500 (documented where it's spawned). Bullet-hell direction:
+// Boss HP 520 (documented where it's spawned). Bullet-hell direction:
 // every volley is telegraphed (yellow flash, same convention as the turret),
 // every pattern leaves a dodgeable gap, and concurrent projectiles are
 // capped so phones stay readable and fast.
@@ -29,7 +29,7 @@ import BaseEnemy from "./_baseEnemy.js";
 // for respawn. The big HP bar lives in PlayerUI; the boss shows it on
 // activate and hides it on death/deactivate.
 export default class Boss extends BaseEnemy {
-    static MAX_HEALTH = 500;
+    static MAX_HEALTH = 520;
     static MAX_SHOTS = 36; // concurrent boss projectiles — phone-friendly cap
 
     constructor(scene, x, y, health = Boss.MAX_HEALTH) {

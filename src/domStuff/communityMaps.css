@@ -86,6 +86,7 @@
 
 .cm-sort {
   flex: 1;
+  min-width: 0;
   min-height: 44px;
   font-size: 15px;
   font-weight: 600;
@@ -140,7 +141,28 @@
   cursor: default;
 }
 
+.cm-row-delete {
+  min-width: 64px;
+  min-height: 56px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fca5a5;
+  background: #3d2a2a;
+  border: 1px solid #7f1d1d;
+  border-radius: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* Only the body shrinks/scrolls; head, controls, finish time and
+   actions keep their height. Without this, short landscape squeezed
+   the finish title/board to zero height instead of scrolling. */
+.cm-panel > * {
+  flex-shrink: 0;
+}
+
 .cm-body {
+  flex: 1 1 auto;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   min-height: 0;
@@ -338,10 +360,27 @@
   white-space: nowrap;
 }
 
+/* Scrolled down to the card grid (main.js body class): the fixed
+   Home buttons would float over the cards — hide until back at top. */
+body.conduit-scrolled-away #home-map-buttons {
+  visibility: hidden;
+}
+
 /* Narrow portrait: HUD title/score text sits top-left (~50-110px),
    health bar below it (150-175px), minimap top-right from 184px.
    Stack the buttons in a left column under the health bar so they
    clear the HUD title and the minimap. */
+/* Short landscape: shrink the finish panel's fixed rows so the
+   leaderboard body keeps a scrollable slice instead of vanishing. */
+@media (max-height: 500px) {
+  #community-maps .cm-panel,
+  #community-finish .cm-panel { max-height: min(94vh, 720px); }
+  .cm-head { margin-bottom: 6px; }
+  .cm-finish-time { font-size: 32px; margin: 2px 0 6px; }
+  .cm-note { padding: 6px; }
+  .cm-actions { margin-top: 8px; }
+}
+
 @media (max-width: 520px) {
   #home-map-buttons {
     top: calc(env(safe-area-inset-top, 0px) + 184px);

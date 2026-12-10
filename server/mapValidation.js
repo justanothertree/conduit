@@ -42,7 +42,7 @@ export const SPAWN_ALLOWLIST = new Set([
   'spawnSourceBlock', 'spawnSpitter', 'spawnSplitter', 'spawnSunman',
   'spawnSwarmer', 'spawnText', 'spawnTurret', 'spawnWisp',
   'spawnSwitch', 'spawnPressurePlate', 'spawnDoor',
-  'spawnMovingPlatform', 'spawnKey', 'spawnSpikes',
+  'spawnMovingPlatform', 'spawnKey', 'spawnSpikes', 'spawnCrumbleFloor',
 ]);
 
 // Map mode (D2): Tiled custom property on the map itself,
@@ -358,6 +358,19 @@ class MapSim {
     } : null;
     this.hitFinish = false;
     for (const o of objects) {
+      if (o.name === 'spawnCrumbleFloor') {
+        // Timed floor: standable slab (top tile-aligned).
+        const w = Math.round(clampNum(objProps(o).width, 2, 10, 4));
+        const cx = Math.floor(o.x / TILE), cy = Math.floor(o.y / TILE);
+        for (let tx = cx - Math.floor(w / 2); tx < cx - Math.floor(w / 2) + w; tx++) {
+          if (tx >= 0 && tx < width && cy >= 0 && cy < height) {
+            this.solid[cy * width + tx] = 1;
+            this.rowChunks[cy * this.chunksPerRow + (tx >> 5) + 1]
+              |= 1 << (tx & 31);
+          }
+        }
+        continue;
+      }
       if (o.name !== 'spawnMovingPlatform') continue;
       const props = objProps(o);
       const dx = clampNum(props.dx, -30, 30, 6);

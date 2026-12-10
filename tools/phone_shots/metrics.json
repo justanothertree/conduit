@@ -1,0 +1,592 @@
+{
+  "devices": [
+    {
+      "name": "pixel-portrait",
+      "width": 360,
+      "height": 740
+    },
+    {
+      "name": "pixel-landscape",
+      "width": 740,
+      "height": 360
+    },
+    {
+      "name": "iphone-small",
+      "width": 375,
+      "height": 667
+    }
+  ],
+  "metrics": {
+    "pixel-portrait": {
+      "home": {
+        "vw": 360,
+        "vh": 740,
+        "docScrollW": 360,
+        "overflow": [],
+        "small": [],
+        "panel": null
+      },
+      "touch-menu": {
+        "vw": 360,
+        "vh": 740,
+        "docScrollW": 360,
+        "overflow": [],
+        "small": [],
+        "panel": null
+      },
+      "inventory": {
+        "vw": 360,
+        "vh": 740,
+        "docScrollW": 360,
+        "overflow": [],
+        "small": [],
+        "panel": {
+          "left": 11,
+          "right": 349,
+          "top": 37,
+          "bottom": 703,
+          "scrollable": "auto",
+          "bodyScrollable": "fits"
+        }
+      },
+      "shard-shop": {
+        "vw": 360,
+        "vh": 740,
+        "docScrollW": 360,
+        "overflow": [],
+        "small": [],
+        "panel": {
+          "left": 14,
+          "right": 346,
+          "top": 44,
+          "bottom": 696,
+          "scrollable": "auto",
+          "bodyScrollable": "fits"
+        }
+      },
+      "esc": {
+        "scale": 0.45,
+        "x": 0,
+        "y": 199,
+        "items": [
+          {
+            "label": "master",
+            "w": 49.5,
+            "h": 45.9
+          },
+          {
+            "label": "music",
+            "w": 49.5,
+            "h": 45.9
+          },
+          {
+            "label": "voice",
+            "w": 49.5,
+            "h": 45.9
+          },
+          {
+            "label": "mic",
+            "w": 49.5,
+            "h": 45.9
+          },
+          {
+            "label": "Made by: Josh Massarella",
+            "w": 183.2,
+            "h": 47.7
+          },
+          {
+            "label": "INVENTORY",
+            "w": 93.6,
+            "h": 47.3
+          },
+          {
+            "label": "HOME",
+            "w": 55.8,
+            "h": 47.3
+          },
+          {
+            "label": "RESPAWN",
+            "w": 78.3,
+            "h": 47.3
+          },
+          {
+            "label": "RESET",
+            "w": 63.5,
+            "h": 47.3
+          },
+          {
+            "label": "Join our Discord",
+            "w": 122,
+            "h": 43.7
+          }
+        ],
+        "dom": [
+          {
+            "label": "nameInput",
+            "w": 144,
+            "h": 45
+          },
+          {
+            "label": "nameColor",
+            "w": 72,
+            "h": 45
+          }
+        ],
+        "vw": 360,
+        "vh": 740
+      },
+      "esc-menu-dom": {
+        "vw": 360,
+        "vh": 740,
+        "docScrollW": 360,
+        "overflow": [],
+        "small": [],
+        "panel": null
+      },
+      "community-maps": {
+        "vw": 360,
+        "vh": 740,
+        "docScrollW": 360,
+        "overflow": [],
+        "small": [],
+        "panel": {
+          "left": 11,
+          "right": 349,
+          "top": 180,
+          "bottom": 560,
+          "scrollable": "fits",
+          "bodyScrollable": "fits"
+        }
+      },
+      "community-times": {
+        "vw": 360,
+        "vh": 740,
+        "docScrollW": 360,
+        "overflow": [],
+        "small": [],
+        "panel": {
+          "left": 11,
+          "right": 349,
+          "top": 52,
+          "bottom": 688,
+          "scrollable": "fits",
+          "bodyScrollable": "auto"
+        }
+      },
+      "card-scroll": {
+        "scrollY": 0,
+        "bodyTop": 390,
+        "htmlTop": 0,
+        "scrollingTag": "HTML",
+        "iconTop": 350,
+        "innerHeight": 740,
+        "bodyClass": "conduit-scrolled-away",
+        "touchVisibility": "hidden"
+      },
+      "card-grid": {
+        "vw": 360,
+        "vh": 740,
+        "docScrollW": 360,
+        "overflow": [],
+        "small": [],
+        "panel": null
+      },
+      "community-finish": {
+        "vw": 360,
+        "vh": 740,
+        "docScrollW": 360,
+        "overflow": [],
+        "small": [],
+        "panel": {
+          "left": 11,
+          "right": 349,
+          "top": 52,
+          "bottom": 688,
+          "scrollable": "fits",
+          "bodyScrollable": "auto"
+        }
+      }
+    },
+    "pixel-landscape": {
+      "home": {
+        "vw": 740,
+        "vh": 360,
+        "docScrollW": 740,
+        "overflow": [],
+        "small": [],
+        "panel": null
+      },
+      "touch-menu": {
+        "vw": 740,
+        "vh": 360,
+        "docScrollW": 740,
+        "overflow": [],
+        "small": [],
+        "panel": null
+      },
+      "inventory": {
+        "vw": 740,
+        "vh": 360,
+        "docScrollW": 740,
+        "overflow": [],
+        "small": [],
+        "panel": {
+          "left": 130,
+          "right": 610,
+          "top": 18,
+          "bottom": 342,
+          "scrollable": "auto",
+          "bodyScrollable": "fits"
+        }
+      },
+      "shard-shop": {
+        "vw": 740,
+        "vh": 360,
+        "docScrollW": 740,
+        "overflow": [],
+        "small": [],
+        "panel": {
+          "left": 160,
+          "right": 580,
+          "top": 22,
+          "bottom": 338,
+          "scrollable": "auto",
+          "bodyScrollable": "fits"
+        }
+      },
+      "esc": {
+        "scale": 0.47368421052631576,
+        "x": 180.5263157894737,
+        "y": 0,
+        "items": [
+          {
+            "label": "master",
+            "w": 52.1,
+            "h": 48.3
+          },
+          {
+            "label": "music",
+            "w": 52.1,
+            "h": 48.3
+          },
+          {
+            "label": "voice",
+            "w": 52.1,
+            "h": 48.3
+          },
+          {
+            "label": "mic",
+            "w": 52.1,
+            "h": 48.3
+          },
+          {
+            "label": "Made by: Josh Massarella",
+            "w": 192.8,
+            "h": 50.2
+          },
+          {
+            "label": "INVENTORY",
+            "w": 98.5,
+            "h": 49.7
+          },
+          {
+            "label": "HOME",
+            "w": 58.7,
+            "h": 49.7
+          },
+          {
+            "label": "RESPAWN",
+            "w": 82.4,
+            "h": 49.7
+          },
+          {
+            "label": "RESET",
+            "w": 66.8,
+            "h": 49.7
+          },
+          {
+            "label": "Join our Discord",
+            "w": 128.4,
+            "h": 45.9
+          }
+        ],
+        "dom": [
+          {
+            "label": "nameInput",
+            "w": 152,
+            "h": 47
+          },
+          {
+            "label": "nameColor",
+            "w": 76,
+            "h": 47
+          }
+        ],
+        "vw": 740,
+        "vh": 360
+      },
+      "esc-menu-dom": {
+        "vw": 740,
+        "vh": 360,
+        "docScrollW": 740,
+        "overflow": [],
+        "small": [],
+        "panel": null
+      },
+      "community-maps": {
+        "vw": 740,
+        "vh": 360,
+        "docScrollW": 740,
+        "overflow": [],
+        "small": [],
+        "panel": {
+          "left": 130,
+          "right": 610,
+          "top": 11,
+          "bottom": 349,
+          "scrollable": "fits",
+          "bodyScrollable": "auto"
+        }
+      },
+      "community-times": {
+        "vw": 740,
+        "vh": 360,
+        "docScrollW": 740,
+        "overflow": [],
+        "small": [],
+        "panel": {
+          "left": 130,
+          "right": 610,
+          "top": 11,
+          "bottom": 349,
+          "scrollable": "fits",
+          "bodyScrollable": "auto"
+        }
+      },
+      "card-scroll": {
+        "scrollY": 0,
+        "bodyTop": 222,
+        "htmlTop": 0,
+        "scrollingTag": "HTML",
+        "iconTop": 138,
+        "innerHeight": 360,
+        "bodyClass": "conduit-scrolled-away",
+        "touchVisibility": "hidden"
+      },
+      "card-grid": {
+        "vw": 740,
+        "vh": 360,
+        "docScrollW": 740,
+        "overflow": [],
+        "small": [],
+        "panel": null
+      },
+      "community-finish": {
+        "vw": 740,
+        "vh": 360,
+        "docScrollW": 740,
+        "overflow": [],
+        "small": [],
+        "panel": {
+          "left": 130,
+          "right": 610,
+          "top": 11,
+          "bottom": 349,
+          "scrollable": "fits",
+          "bodyScrollable": "auto"
+        }
+      }
+    },
+    "iphone-small": {
+      "home": {
+        "vw": 375,
+        "vh": 667,
+        "docScrollW": 375,
+        "overflow": [],
+        "small": [],
+        "panel": null
+      },
+      "touch-menu": {
+        "vw": 375,
+        "vh": 667,
+        "docScrollW": 375,
+        "overflow": [],
+        "small": [],
+        "panel": null
+      },
+      "inventory": {
+        "vw": 375,
+        "vh": 667,
+        "docScrollW": 375,
+        "overflow": [],
+        "small": [],
+        "panel": {
+          "left": 11,
+          "right": 364,
+          "top": 33,
+          "bottom": 634,
+          "scrollable": "auto",
+          "bodyScrollable": "fits"
+        }
+      },
+      "shard-shop": {
+        "vw": 375,
+        "vh": 667,
+        "docScrollW": 375,
+        "overflow": [],
+        "small": [],
+        "panel": {
+          "left": 15,
+          "right": 360,
+          "top": 40,
+          "bottom": 627,
+          "scrollable": "auto",
+          "bodyScrollable": "fits"
+        }
+      },
+      "esc": {
+        "scale": 0.46875,
+        "x": 0,
+        "y": 155.375,
+        "items": [
+          {
+            "label": "master",
+            "w": 51.6,
+            "h": 47.8
+          },
+          {
+            "label": "music",
+            "w": 51.6,
+            "h": 47.8
+          },
+          {
+            "label": "voice",
+            "w": 51.6,
+            "h": 47.8
+          },
+          {
+            "label": "mic",
+            "w": 51.6,
+            "h": 47.8
+          },
+          {
+            "label": "Made by: Josh Massarella",
+            "w": 190.8,
+            "h": 49.7
+          },
+          {
+            "label": "INVENTORY",
+            "w": 97.5,
+            "h": 49.2
+          },
+          {
+            "label": "HOME",
+            "w": 58.1,
+            "h": 49.2
+          },
+          {
+            "label": "RESPAWN",
+            "w": 81.6,
+            "h": 49.2
+          },
+          {
+            "label": "RESET",
+            "w": 66.1,
+            "h": 49.2
+          },
+          {
+            "label": "Join our Discord",
+            "w": 127,
+            "h": 45.5
+          }
+        ],
+        "dom": [
+          {
+            "label": "nameInput",
+            "w": 150,
+            "h": 47
+          },
+          {
+            "label": "nameColor",
+            "w": 75,
+            "h": 47
+          }
+        ],
+        "vw": 375,
+        "vh": 667
+      },
+      "esc-menu-dom": {
+        "vw": 375,
+        "vh": 667,
+        "docScrollW": 375,
+        "overflow": [],
+        "small": [],
+        "panel": null
+      },
+      "community-maps": {
+        "vw": 375,
+        "vh": 667,
+        "docScrollW": 375,
+        "overflow": [],
+        "small": [],
+        "panel": {
+          "left": 11,
+          "right": 364,
+          "top": 144,
+          "bottom": 524,
+          "scrollable": "fits",
+          "bodyScrollable": "fits"
+        }
+      },
+      "community-times": {
+        "vw": 375,
+        "vh": 667,
+        "docScrollW": 375,
+        "overflow": [],
+        "small": [],
+        "panel": {
+          "left": 11,
+          "right": 364,
+          "top": 47,
+          "bottom": 620,
+          "scrollable": "fits",
+          "bodyScrollable": "auto"
+        }
+      },
+      "card-scroll": {
+        "scrollY": 0,
+        "bodyTop": 361,
+        "htmlTop": 0,
+        "scrollingTag": "HTML",
+        "iconTop": 306,
+        "innerHeight": 667,
+        "bodyClass": "conduit-scrolled-away",
+        "touchVisibility": "hidden"
+      },
+      "card-grid": {
+        "vw": 375,
+        "vh": 667,
+        "docScrollW": 375,
+        "overflow": [],
+        "small": [],
+        "panel": null
+      },
+      "community-finish": {
+        "vw": 375,
+        "vh": 667,
+        "docScrollW": 375,
+        "overflow": [],
+        "small": [],
+        "panel": {
+          "left": 11,
+          "right": 364,
+          "top": 47,
+          "bottom": 620,
+          "scrollable": "fits",
+          "bodyScrollable": "auto"
+        }
+      }
+    }
+  },
+  "failures": []
+}

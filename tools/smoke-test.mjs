@@ -200,6 +200,79 @@ try {
       if (!ok) failures.push(`World3: ${name}`);
     }
   }
+  // --- World 4: crumble floor drops + reforms; boss9 present ---
+  const w4errors = await bootScene(page, 'World4');
+  if (w4errors.length) failures.push(`World4 boot: ${w4errors.join(' | ')}`);
+  const w4 = await page.evaluate(async () => {
+    const scene = window.__conduitGame.scene.getScene('World4');
+    const boss = [...scene.spawnManager.netEnemies.values()]
+      .find((e) => e.netType === 'boss9');
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // Stand on first crumble bridge (tile 61,70 -> centre x, top y).
+    scene.player.health = 999;
+    scene.player.setPosition(61 * 32 + 16, 70 * 32 - 60);
+    scene.player.setVelocity(0, 0);
+    let dropped = false;
+    for (let i = 0; i < 16 && !dropped; i++) {
+      await sleep(300);
+      dropped = scene.player.y > 70 * 32 + 40
+        || scene.puzzleBus?.pieces.some((p) => p.state === 'gone');
+    }
+    return { boss: !!boss, dropped };
+  });
+  for (const [name, ok] of [['boss9 present', w4.boss],
+      ['crumble floor drops player', w4.dropped]]) {
+    console.log(`  ${ok ? 'ok' : 'FAIL'} World4: ${name}`);
+    if (!ok) failures.push(`World4: ${name}`);
+  }
+  // --- World 5: switch opens gate1, key opens key door; boss13 ---
+  const w5errors = await bootScene(page, 'World5');
+  if (w5errors.length) failures.push(`World5 boot: ${w5errors.join(' | ')}`);
+  const w5 = await page.evaluate(async () => {
+    const scene = window.__conduitGame.scene.getScene('World5');
+    const boss = [...scene.spawnManager.netEnemies.values()]
+      .find((e) => e.netType === 'boss13');
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const pieces = scene.puzzleBus?.pieces ?? [];
+    const gate = pieces.find((p) => p.link === 'gate1' && p.openAmount !== undefined);
+    const keyDoor = pieces.find((p) => p.keyId === 'w5key');
+    scene.player.health = 999;
+    // Touch the gate1 switch (tile 52,61).
+    scene.player.setPosition(52 * 32 + 16, 61 * 32);
+    scene.player.setVelocity(0, 0);
+    await sleep(1200);
+    const gateOpen = !!gate && gate.openAmount > 0.9;
+    // Key door stays shut without the key, opens after collecting
+    // it (key tile 86,80, door tile 126,75).
+    scene.player.setPosition(126 * 32 - 60, 75 * 32);
+    scene.player.setVelocity(0, 0);
+    await sleep(600);
+    const lockedFirst = !!keyDoor && !keyDoor.unlocked;
+    scene.player.setPosition(86 * 32 + 16, 80 * 32);
+    scene.player.setVelocity(0, 0);
+    await sleep(600);
+    scene.player.setPosition(126 * 32 - 60, 75 * 32);
+    scene.player.setVelocity(0, 0);
+    await sleep(1200);
+    const keyOpen = !!keyDoor && keyDoor.unlocked
+      && keyDoor.openAmount > 0.9;
+    // Arena entry: intro fires and the lock seals.
+    scene.player.setPosition(150 * 32, 75 * 32);
+    scene.player.setVelocity(0, 0);
+    await sleep(1500);
+    const arenaLock = !!boss && boss.introShown === true
+      && Array.isArray(boss._arenaLockZones)
+      && boss._arenaLockZones.length > 0;
+    return { boss: !!boss, gateOpen, lockedFirst, keyOpen, arenaLock };
+  });
+  for (const [name, ok] of [['boss13 present', w5.boss],
+      ['switch opens gate1', w5.gateOpen],
+      ['key door locked without key', w5.lockedFirst],
+      ['key opens key door', w5.keyOpen],
+      ['arena intro + lock', w5.arenaLock]]) {
+    console.log(`  ${ok ? 'ok' : 'FAIL'} World5: ${name}`);
+    if (!ok) failures.push(`World5: ${name}`);
+  }
 } finally {
   await browser.close();
   server.close();

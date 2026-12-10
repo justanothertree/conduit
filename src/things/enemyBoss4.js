@@ -46,7 +46,7 @@ import { playSound } from "./soundUtils.js";
 //    the dive it is VENTED for 1.6s near the floor: grey, still, and
 //    taking 1.5x damage — the punish window.
 //
-// Phases (HP 750): P1 > 66% hovers ~170px up (jump-reachable),
+// Phases (HP 560): P1 > 66% hovers ~170px up (jump-reachable),
 // pylons + arc. P2 > 33% hovers ~300px up (reach it from pylon tops /
 // wall-runs / whip), adds the surge. P3 hovers ~240px up, adds the
 // dive, faster cadence. Each transition is the shared 1.2s OVERLOAD
@@ -67,7 +67,7 @@ import { playSound } from "./soundUtils.js";
 // same entry as a 0/1/2 state (netSurge/syncRemoteSurge): non-hosts
 // draw the strip and tickSurge against their local player.
 export default class Boss4 extends BaseEnemy {
-    static MAX_HEALTH = 750;
+    static MAX_HEALTH = 560;
     static MAX_SHOTS = 30;
     static MAX_PYLONS = 5;
     static FRAME = 192;      // sprite frame (px, square)
@@ -497,7 +497,7 @@ export default class Boss4 extends BaseEnemy {
         }
         const g = this.gen;
         this.pendingPylons = spots.map((s) => ({ x: s.x, h: s.h, ground: this.groundTop }));
-        const tele = this.phase === 3 ? 650 : 800;
+        const tele = this.phase === 3 ? 720 : 800; // telegraph floor (Sniper lesson)
         this.windingUp = true;
         this.setTint(0x9ffcef);
         playSound(this.scene, 'energysound', { detune: -900, volume: 0.35 });

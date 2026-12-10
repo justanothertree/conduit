@@ -20,6 +20,7 @@
 
 import './communityMaps.css';
 import { activateModal, closeModalById } from './domPanels.js';
+import { dailyProcSeed } from '../things/procgen.js';
 
 export const COMMUNITY_META_KEY = 'conduit-community-map';
 // Beat-it-to-publish: editor playtest stores {fingerprint, time}
@@ -329,11 +330,18 @@ export function openCommunityMaps(openerOverride) {
     const sortNew = el('button', 'cm-sort cm-sort-active', 'Newest');
     const sortPlays = el('button', 'cm-sort', 'Most played');
     const raceOnlyBtn = el('button', 'cm-sort', 'Race only');
-    sortNew.type = sortPlays.type = raceOnlyBtn.type = 'button';
+    // Daily procedural run: today's #proc seed (same map for
+    // everyone, derived client-side — no server round-trip).
+    const dailyBtn = el('button', 'cm-sort', 'Daily seed');
+    sortNew.type = sortPlays.type = raceOnlyBtn.type = dailyBtn.type = 'button';
     sortNew.setAttribute('aria-pressed', 'true');
     sortPlays.setAttribute('aria-pressed', 'false');
     raceOnlyBtn.setAttribute('aria-pressed', 'false');
-    controls.append(sortNew, sortPlays, raceOnlyBtn);
+    dailyBtn.addEventListener('click', () => {
+        navigateWithReload(
+            `${window.location.pathname}#proc=${dailyProcSeed()}`);
+    });
+    controls.append(sortNew, sortPlays, raceOnlyBtn, dailyBtn);
     panel.appendChild(controls);
 
     const searchRow = el('div', 'cm-search');

@@ -7,7 +7,43 @@
     height: 200px;
     width: 450px;
     max-width: 100vw;
-    z-index: 2;
+    /* Above the touch overlay (10) so the input is tappable — the
+       invisible joystick zone covered its left half — but the
+       section itself never blocks: only the input (and the message
+       list while chat is open) take pointer events. Below the DOM
+       panels (20) and minimap (15). */
+    z-index: 11;
+    pointer-events: none;
+}
+
+body.conduit-scrolled-away #chat-section {
+    visibility: hidden;
+}
+
+/* Narrow portrait: lift the chat strip above the touch action
+   cluster (190px tall + 16px bottom offset) — at bottom:150px the
+   input covered the WHIP button's center. Landscape chat is only
+   450px wide and never reaches the cluster, so it stays put. */
+@media (max-width: 520px) {
+    #chat-section {
+        bottom: calc(216px + env(safe-area-inset-bottom));
+    }
+}
+
+/* Touch: chat opens from the pause menu (which focuses the input),
+   so the unfocused strip must never eat taps meant for the slide-out
+   menu or action buttons underneath it. Focused = chatting, when
+   the touch overlay is already blocked. */
+@media (pointer: coarse) {
+    #chatInput { pointer-events: none; }
+    #chatInput:focus { pointer-events: auto; }
+}
+
+/* Hide the chat strip while the pause slide-out or Esc menu is open
+   — it floated across both. */
+body:has(#tc-menu.open) #chat-section,
+body.conduit-esc-open #chat-section {
+    visibility: hidden;
 }
 
 #chatMessages {
@@ -21,6 +57,7 @@
 #chatMessages.active {
     height: 100%;
     background-color: rgba(0, 0, 0, .4);
+    pointer-events: auto;
 }
 #chatMessages::-webkit-scrollbar {
     display: none;
@@ -34,7 +71,10 @@
 
 #chatInput {
     display: flex;
-    font-size: large;
+    pointer-events: auto;
+    /* 44px tap target; 16px stops iOS focus zoom. */
+    min-height: 44px;
+    font-size: 16px;
     width: 98%;
     /* 98% + default input padding/border overflowed 360px by 1px. */
     box-sizing: border-box;

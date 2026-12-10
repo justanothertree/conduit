@@ -80,6 +80,16 @@ class MapSim:
         # ride, so its swept top surface counts as floor. Values
         # clamped exactly as the game clamps them.
         for o in self.objects:
+            if o["name"] == "spawnCrumbleFloor":
+                # Timed floor: standable route geometry (top surface
+                # tile-aligned like moving platforms).
+                props = obj_props(o)
+                w = int(clamp(props.get("width"), 2, 10, 4))
+                cx, cy = int(o["x"] // TILE), int(o["y"] // TILE)
+                for tx in range(cx - w // 2, cx - w // 2 + w):
+                    if 0 <= tx < self.W and 0 <= cy < self.H:
+                        self.solid[cy][tx] = True
+                continue
             if o["name"] != "spawnMovingPlatform":
                 continue
             props = obj_props(o)

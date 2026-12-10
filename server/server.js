@@ -172,7 +172,7 @@ app.get('/healthz', (_req, res) => res.status(200).send('ok'));
 
 app.use(cors({
   origin: ['https://krazay17.github.io', 'https://justanothertree.github.io'],
-  methods: ['GET', 'POST'],
+  methods: ['GET', 'POST', 'DELETE'],
   credentials: true
 }));
 

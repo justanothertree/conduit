@@ -52,6 +52,8 @@ const memTimes = [];       // rows
 
 async function sb(path, options = {}) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    // A hung DB must not hang map routes (or /healthz/deep).
+    signal: AbortSignal.timeout(5000),
     ...options,
     headers: {
       apikey: SUPABASE_SERVICE_KEY,
@@ -213,7 +215,36 @@ const store = {
       + `&map_code=eq.${encodeURIComponent(code)}`
       + '&order=time_seconds.asc&limit=50');
   },
+
+  // Cheapest possible liveness probe for /healthz/deep.
+  async ping() {
+    if (!useSupabase) return;
+    await sb('maps?select=code&limit=1');
+  },
 };
+
+// Never throws, never leaks credentials or DB error detail.
+export async function mapsHealth() {
+  const backend = useSupabase ? 'supabase' : 'memory';
+  try {
+    await store.ping();
+    return { ok: true, backend };
+  } catch (e) {
+    console.error('maps health check failed:', e.message);
+    return { ok: false, backend };
+  }
+}
+
+// Any storage failure (missing column past the fallbacks, unknown
+// PostgREST/Postgres error, network, timeout) is a retryable 503,
+// never a 500 — the 2026-12-09 list outage must not repeat in
+// another shape. Detail stays in server logs only.
+function storageError(res, where, e) {
+  console.error(`${where} failed:`, e.message);
+  return res.status(503).json({
+    error: 'maps storage unavailable, try again shortly',
+  });
+}
 
 // Client IP for rate limits. Render sits behind Cloudflare plus
 // its own load balancer, so 'trust proxy' 1 makes req.ip a proxy
@@ -277,6 +308,13 @@ function publicMode(m) {
 }
 
 export function registerMapsApi(app) {
+  // Deep health: process up AND maps storage answering one cheap
+  // query. /healthz stays the shallow Render check.
+  app.get('/healthz/deep', async (_req, res) => {
+    const h = await mapsHealth();
+    return res.status(h.ok ? 200 : 503)
+      .json({ ok: h.ok, maps: h.ok ? 'ok' : 'error', backend: h.backend });
+  });
   // 1536kb: a max-area tall map (200x400, 4 tile layers) is ~640kb
   // of mostly-zero tile data compacted, more when densely painted.
   const jsonBody = express.json({ limit: '1536kb' });
@@ -390,10 +428,9 @@ export function registerMapsApi(app) {
           return res.status(201).json({ code, deleteToken });
         }
       }
-      return res.status(500).json({ error: 'could not allocate a map code' });
+      return res.status(503).json({ error: 'could not allocate a map code, try again' });
     } catch (e) {
-      console.error('POST /api/maps failed:', e.message);
-      return res.status(500).json({ error: 'server error' });
+      return storageError(res, 'POST /api/maps', e);
     }
   });
 
@@ -407,8 +444,7 @@ export function registerMapsApi(app) {
         plays: m.plays, created_at: m.created_at,
       })) });
     } catch (e) {
-      console.error('GET /api/maps failed:', e.message);
-      return res.status(500).json({ error: 'server error' });
+      return storageError(res, 'GET /api/maps', e);
     }
   });
 
@@ -424,8 +460,7 @@ export function registerMapsApi(app) {
         plays: m.plays, created_at: m.created_at,
       });
     } catch (e) {
-      console.error('GET /api/maps/:code failed:', e.message);
-      return res.status(500).json({ error: 'server error' });
+      return storageError(res, 'GET /api/maps/:code', e);
     }
   });
 
@@ -441,8 +476,7 @@ export function registerMapsApi(app) {
       await store.incrementPlays(code);
       return res.json({ ok: true });
     } catch (e) {
-      console.error('POST /api/maps/:code/play failed:', e.message);
-      return res.status(500).json({ error: 'server error' });
+      return storageError(res, 'POST /api/maps/:code/play', e);
     }
   });
 
@@ -479,8 +513,7 @@ export function registerMapsApi(app) {
       });
       return res.status(201).json({ ok: true });
     } catch (e) {
-      console.error('POST /api/maps/:code/times failed:', e.message);
-      return res.status(500).json({ error: 'server error' });
+      return storageError(res, 'POST /api/maps/:code/times', e);
     }
   });
 
@@ -495,8 +528,7 @@ export function registerMapsApi(app) {
         name: t.player_name, time: t.time_seconds, created_at: t.created_at,
       })) });
     } catch (e) {
-      console.error('GET /api/maps/:code/times failed:', e.message);
-      return res.status(500).json({ error: 'server error' });
+      return storageError(res, 'GET /api/maps/:code/times', e);
     }
   });
 
@@ -530,8 +562,7 @@ export function registerMapsApi(app) {
       await store.hideMap(code);
       return res.status(204).end();
     } catch (e) {
-      console.error('DELETE /api/maps/:code failed:', e.message);
-      return res.status(500).json({ error: 'server error' });
+      return storageError(res, 'DELETE /api/maps/:code', e);
     }
   });
 

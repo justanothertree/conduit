@@ -17,6 +17,8 @@ import LevelFlow from './scenes/LevelFlow.js';
 import World1 from './scenes/World1.js';
 import World2 from './scenes/World2.js';
 import World3 from './scenes/World3.js';
+import World4 from './scenes/World4.js';
+import World5 from './scenes/World5.js';
 import Level7 from './scenes/Level7.js';
 import Level8 from './scenes/Level8.js';
 import EditorLevel, { installBackToEditorButton, installCommunityMapButtons } from './scenes/EditorLevel.js';
@@ -79,7 +81,7 @@ const config = {
 
   scene: [Boot, Preloader, Home,
     Level1, Level2, Level3, Level4, Level5, Level6, Level7, Level8,
-    LevelYaya1, LevelFlow, World1, World2, World3,
+    LevelYaya1, LevelFlow, World1, World2, World3, World4, World5,
     ...(isEditorPlay || communityCode ? [EditorLevel] : []),
     ...(procMatch ? [ProceduralLevel] : []),
     PlayerUI, Inventory, EscMenu],
@@ -177,6 +179,26 @@ if ('ResizeObserver' in window) {
 window.addEventListener('resize', () => {
   setTimeout(resizeGame, 50); // delay helps when toggling F12
 });
+
+// The page scrolls from the sticky game down to the card grid.
+// Fixed game chrome (touch overlay, minimap, Home buttons, chat)
+// must not float over / swallow taps on the cards, so flag the
+// scrolled-away state on <body> for the CSS to hide them; scrolling
+// back to the game restores everything.
+const updateScrolledAway = () => {
+  // The scrolling box is <body> (height:100% + overflow-y:scroll in
+  // index.html), so window.scrollY stays 0 — read the scrolling
+  // element, and listen in capture phase since body scroll events
+  // do not bubble to window.
+  const top = Math.max(window.scrollY, document.body.scrollTop,
+    document.documentElement.scrollTop);
+  document.body.classList.toggle(
+    'conduit-scrolled-away', top > window.innerHeight * 0.4);
+};
+window.addEventListener('scroll', updateScrolledAway,
+  { passive: true, capture: true });
+window.addEventListener('resize', updateScrolledAway);
+updateScrolledAway();
 
 window.addEventListener('keydown', function (e) {
   if (e.code === 'Space' && e.target === document.body) {

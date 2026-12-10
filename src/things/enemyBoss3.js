@@ -42,7 +42,7 @@ import BaseEnemy from "./_baseEnemy.js";
 // on death/deactivate. Delayed volleys are generation-guarded so a stale
 // wind-up from before a death/deactivate can never fire.
 export default class Boss3 extends BaseEnemy {
-    static MAX_HEALTH = 700;
+    static MAX_HEALTH = 640;
     static MAX_SHOTS = 36; // concurrent boss projectiles — phone-friendly cap
 
     constructor(scene, x, y, health = Boss3.MAX_HEALTH) {

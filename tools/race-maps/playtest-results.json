@@ -1,0 +1,32 @@
+[
+ {
+  "slug": "ember-switchback",
+  "title": "Ember Switchback",
+  "clearTime": 28.97,
+  "arena": null,
+  "health": 20,
+  "endPos": "153,36",
+  "minFeetRow": 29,
+  "errors": []
+ },
+ {
+  "slug": "lava-metronome",
+  "title": "Lava Metronome",
+  "clearTime": 38.72,
+  "arena": null,
+  "health": 20,
+  "endPos": "141,36",
+  "minFeetRow": 28,
+  "errors": []
+ },
+ {
+  "slug": "triangle-descent",
+  "title": "Triangle Descent",
+  "clearTime": 30.58,
+  "arena": null,
+  "health": 25,
+  "endPos": "157,41",
+  "minFeetRow": 13,
+  "errors": []
+ }
+]
