@@ -41,6 +41,12 @@ const gridContainerHandlers = [
     ['touchend', gridTouchEnd, { passive: false }],
 ];
 
+// Where keyboard focus goes when the grid empties under it: the Sort
+// button heads the card section, so focus stays in the same controls
+// instead of dropping to the page body (which also hands Enter back
+// to the chat handler mid-card-session).
+const focusCardSection = () => document.getElementById('sortCards-btn')?.focus?.();
+
 export function setupIconGrid(containerId, icons, onClickHandler) {
     const container = document.getElementById(containerId);
     iconGrid = container;
@@ -51,11 +57,26 @@ export function setupIconGrid(containerId, icons, onClickHandler) {
         iconGrid.addEventListener(type, fn, opts);
     }
 
+    // Re-renders (sort / consume-unlocked / level load) rebuild every
+    // card element, so a focused card is destroyed and focus drops to
+    // the body. Remember its index and restore focus to the card now
+    // at that spot (clamped to the new last card); focus outside the
+    // grid is left alone.
+    const focusedIndex = container.contains(document.activeElement)
+        ? [...container.children].indexOf(document.activeElement)
+        : -1;
+
     container.innerHTML = ''; // clear existing content
 
     icons.forEach(icon => {
         addCard(icon, onClickHandler)
     });
+
+    if (focusedIndex >= 0) {
+        const target = container.children[Math.min(focusedIndex, container.children.length - 1)];
+        if (target) target.focus();
+        else focusCardSection();
+    }
     return container;
 }
 export function addCard(icon, onClickHandler) {
@@ -126,11 +147,18 @@ export function addCard(icon, onClickHandler) {
             return;
         }
         onClickHandler(icon, img);
-        // Keyboard users: keep focus in the grid — move to the next card
-        // so consuming doesn't drop focus to the page body.
-        const nextCard = fromKeyboard ? wrapper.nextElementSibling : null;
+        // Keyboard users: keep focus in the grid — move to the next
+        // card, or the previous one when consuming the last card, or
+        // the card section's Sort button when it was the only card —
+        // so consuming never drops focus to the page body.
+        const focusTarget = fromKeyboard
+            ? wrapper.nextElementSibling ?? wrapper.previousElementSibling
+            : null;
         wrapper.remove(); // remove whole card container
-        nextCard?.focus?.();
+        if (fromKeyboard) {
+            if (focusTarget) focusTarget.focus();
+            else focusCardSection();
+        }
     };
 
     wrapper.appendChild(img);
@@ -255,9 +283,23 @@ function setupToolbarButton(buttonId, onClickHandler) {
         document.getElementById('chatInput')?.blur();
         onClickHandler();
     };
+    // Keyboard / assistive-tech activation fires click with detail 0
+    // and never touches mousedown/touchstart, so without this the
+    // buttons are dead from the keyboard. Pointer clicks carry
+    // detail >= 1 and already fired via mousedown/touchstart above —
+    // ignore those so a press never runs the handler twice. Focus
+    // stays on the button (no blur): a keyboard user is mid-controls,
+    // unlike a mouse user being handed back to the game keys.
+    const onClick = (e) => {
+        if (e.detail !== 0) return;
+        e.stopPropagation();
+        document.getElementById('chatInput')?.blur();
+        onClickHandler();
+    };
     button._conduitHandlers = [
         ['mousedown', onMouseDown],
         ['touchstart', onTouchStart, { passive: false }],
+        ['click', onClick],
     ];
     button._conduitHandlers.forEach(([type, fn, opts]) => button.addEventListener(type, fn, opts));
     return button;

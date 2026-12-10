@@ -929,8 +929,19 @@ io.on('connection', (socket) => {
     if (!checkRate(socket, 'pvpDamageRequest')) return;
     if (!data || typeof data !== 'object') return;
     if (typeof data.id !== 'string' || data.id.length > 64) return;
+    // Damage cap scales with the attacker's Source: weapon damage
+    // is base * damageScaling(money) * shard/pick mults (client
+    // _weaponbase.js), unbounded as money grows, so a flat cap
+    // silently cancelled legit high-Source hits. Money here is
+    // client-reported (playerLevel) — same trust as the damage
+    // itself; this only rejects absurd values, generously.
+    const money = players[socket.id]?.data?.power?.money;
+    const scaling = !Number.isFinite(money) || money <= 0 ? 1
+      : money < 100000 ? 1 + money / 100000 : 2 + money / 500000;
+    const damageCap = 50 + 100 * scaling;
     if (!Number.isFinite(data.x) || !Number.isFinite(data.y)
-      || !Number.isFinite(data.damage) || data.damage > 50
+      || !Number.isFinite(data.damage) || data.damage <= 0
+      || data.damage > damageCap
       || !Number.isFinite(data.stunDuration)) return;
     if (players[socket.id]) {
       //socket.broadcast.emit('pvpDamageUpdate', { id: socket.id, data });
@@ -994,9 +1005,12 @@ io.on('connection', (socket) => {
   socket.on('globalChatMessageRequest', (data) => {
     if (!checkRate(socket, 'globalChatMessageRequest')) return;
     if (!data || typeof data !== 'object') return;
-    // Caps match the client inputs (name 64, chat 200).
+    // Caps match the client inputs (name 64, chat 200) — but the
+    // message the client sends is "name: text", so its cap is
+    // 64 + 2 + 200. At a flat 200, any near-full chat box was
+    // silently dropped for everyone else while the sender saw it.
     if (typeof data.player !== 'string' || data.player.length > 64) return;
-    if (typeof data.message !== 'string' || data.message.length > 200) return;
+    if (typeof data.message !== 'string' || data.message.length > 266) return;
     if (players[socket.id]) {
       socket.broadcast.emit('globalChatMessageUpdate', { id: socket.id, data });
     }

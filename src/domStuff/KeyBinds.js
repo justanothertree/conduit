@@ -145,6 +145,14 @@ export function addButton(imgSrc, key, action = 'Interact', row = 1, col = 1, wi
     button.addEventListener('touchend', releaseTouch);
     button.addEventListener('touchcancel', releaseTouch);
 
+    // Lost keyup (window blur / tab hidden while held) would leave
+    // activeButton latched and the button dead until reload.
+    const releaseAll = () => { activeTouches.clear(); inActive?.(); };
+    window.addEventListener('blur', releaseAll);
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) releaseAll();
+    });
+
     return button;
 }
 
@@ -172,12 +180,21 @@ export function addSettingsButton(callbackActive, callbackInActive, texture = 'S
     button.setAttribute('role', 'button');
     button.setAttribute('aria-label', texture.replace(/Button$/, ''));
 
+    // Pressed guard, same as addButton: a second finger (or key +
+    // click) on an already-pressed button must not re-fire the
+    // callback — Settings would toggle twice and cancel itself,
+    // Voice would join twice.
+    let pressed = false;
     const active = () => {
+        if (pressed) return;
+        pressed = true;
         img.src = 'assets/' + texture + 'Press' + '.png';
         callbackActive?.();
     }
 
     const inActive = () => {
+        if (!pressed) return;
+        pressed = false;
         img.src = 'assets/' + texture + '.png';
         callbackInActive?.();
     }
@@ -185,23 +202,38 @@ export function addSettingsButton(callbackActive, callbackInActive, texture = 'S
     button.addEventListener('mousedown', (e) => {
         active();
     })
-    button.addEventListener('mouseup', (e) => {
+    // Release on window mouseup, not just the button: press, drag
+    // off, and let go used to leave the pressed image latched.
+    window.addEventListener('mouseup', (e) => {
         inActive();
     })
 
     // Touch mirrors of the mouse handlers above (same pattern as addButton):
     // preventDefault suppresses the browser's synthesized mouse events, so a
     // tap fires the callback once, with no tap delay or scroll/zoom gesture.
+    // Fingers tracked by identifier so lifting one of two fingers
+    // doesn't release the press early.
+    const activeTouches = new Set();
     button.addEventListener('touchstart', (e) => {
         e.preventDefault();
+        for (const t of e.changedTouches) activeTouches.add(t.identifier);
         active();
     }, { passive: false });
     const releaseTouch = (e) => {
         e.preventDefault();
-        inActive();
+        for (const t of e.changedTouches) activeTouches.delete(t.identifier);
+        if (activeTouches.size === 0) inActive();
     };
     button.addEventListener('touchend', releaseTouch, { passive: false });
     button.addEventListener('touchcancel', releaseTouch, { passive: false });
+
+    // Lost mouseup/touchend (window blur / tab hidden while held)
+    // would leave the button latched pressed, same as addButton.
+    const releaseAll = () => { activeTouches.clear(); inActive(); };
+    window.addEventListener('blur', releaseAll);
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) releaseAll();
+    });
 
     return button;
 }

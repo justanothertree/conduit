@@ -70,8 +70,13 @@ async function sb(path, options = {}) {
 
 // Live table may predate an optional column (migration not run
 // yet): PostgREST reports it as a schema-cache/column error.
+// Special case: `mode` is also a Postgres ordered-set aggregate
+// function, so selecting it before the column exists fails with
+// SQLSTATE 42809 ("mode is an ordered-set aggregate function ...
+// WITHIN GROUP") instead of a column error — that 500'd the live
+// list on 2026-12-09. Match that shape too.
 function missingColumn(e) {
-  return /needs_review|delete_token_hash|column|PGRST204|schema cache/i
+  return /needs_review|delete_token_hash|column|PGRST204|schema cache|42809|WITHIN GROUP|ordered-set/i
     .test(e.message);
 }
 
@@ -158,9 +163,14 @@ const store = {
       const m = memMaps.get(code);
       return m && !m.hidden ? (m.delete_token_hash ?? null) : undefined;
     }
-    const rows = await sb('maps?select=delete_token_hash'
-      + `&code=eq.${encodeURIComponent(code)}&hidden=eq.false`);
-    return rows?.[0] ? (rows[0].delete_token_hash ?? null) : undefined;
+    try {
+      const rows = await sb('maps?select=delete_token_hash'
+        + `&code=eq.${encodeURIComponent(code)}&hidden=eq.false`);
+      return rows?.[0] ? (rows[0].delete_token_hash ?? null) : undefined;
+    } catch (e) {
+      if (!missingColumn(e)) throw e;
+      return null; // pre-migration: no tokens exist, delete 404s
+    }
   },
 
   async hideMap(code) {
