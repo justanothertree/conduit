@@ -39,7 +39,11 @@ export function playerTakeDamage(player, x, y, damage, stunDuration, actor) {
     // player invulnerable). Read live from the save so it applies
     // without re-equipping; applied here, before adjustHealth, so the
     // Second Wind fatal-hit check below sees the reduced damage.
-    damage = Math.max(1, Math.round(damage * world3PickDamageTakenMult()));
+    // 0 damage is stun/knockback-only: Guard's min-1 applies to
+    // damaging hits only, never invents damage from a 0 hit.
+    damage = damage > 0
+        ? Math.max(1, Math.round(damage * world3PickDamageTakenMult()))
+        : 0;
 
     player.hitCD = true;
     player.setTint('0xFF0000');
@@ -56,7 +60,7 @@ export function playerTakeDamage(player, x, y, damage, stunDuration, actor) {
         }
     });
 
-    if (player.adjustHealth(-damage) === 0) {
+    if (damage > 0 && player.adjustHealth(-damage) === 0) {
         // Shard-shop Second Wind: cheat death once per life. A fatal hit
         // instead leaves the player standing at 5 + 5 per level HP
         // (10/15/20 — must match the Second Wind desc in shardShop.js),

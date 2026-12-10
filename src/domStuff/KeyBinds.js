@@ -4,6 +4,61 @@ import { isDomPanelOpen } from './domPanels.js';
 let kbGrid = null;
 let hidden = false;
 
+// Global listeners registered ONCE at module level over a Set of
+// live buttons (was: window mouseup/blur + document
+// visibilitychange/keydown/keyup per button, never removed --
+// settings buttons are recreated per scene, so listeners and
+// stale closures accumulated). Entries whose button left the DOM
+// are pruned on registration and on every dispatch.
+const liveButtons = new Set();
+let globalListenersReady = false;
+
+function pruneLiveButtons() {
+    for (const entry of liveButtons) {
+        if (!entry.button.isConnected) liveButtons.delete(entry);
+    }
+}
+
+function registerLiveButton(entry) {
+    pruneLiveButtons();
+    liveButtons.add(entry);
+    if (globalListenersReady) return;
+    globalListenersReady = true;
+
+    document.addEventListener('keydown', (e) => {
+        // Key repeat would re-fire callbacks ~30x/sec (the '/'
+        // Hide button would flicker); DOM panels and text fields
+        // must not fire mirrored keys. Keyup stays unguarded.
+        if (e.repeat) return;
+        if (isDomPanelOpen()) return;
+        const el = document.activeElement;
+        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'
+            || el.tagName === 'SELECT' || el.isContentEditable)) return;
+        pruneLiveButtons();
+        for (const entry of liveButtons) {
+            if (entry.key === e.code) entry.active?.();
+        }
+    });
+    document.addEventListener('keyup', (e) => {
+        pruneLiveButtons();
+        for (const entry of liveButtons) {
+            if (entry.key === e.code) entry.inActive?.();
+        }
+    });
+    window.addEventListener('mouseup', () => {
+        pruneLiveButtons();
+        for (const entry of liveButtons) entry.inActive?.();
+    });
+    const releaseAll = () => {
+        pruneLiveButtons();
+        for (const entry of liveButtons) entry.releaseAll?.();
+    };
+    window.addEventListener('blur', releaseAll);
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) releaseAll();
+    });
+}
+
 export function setupKeybindWindow() {
     const section = document.getElementById('kb-section');
 
@@ -94,40 +149,8 @@ export function addButton(imgSrc, key, action = 'Interact', row = 1, col = 1, wi
         }
     }
 
-    document.addEventListener('keydown', (e) => {
-        // Ignore key repeat: holding a key re-fires keydown ~30x/sec and
-        // each one re-runs the button's callback — the '/' Hide button
-        // would flicker the whole bar. Movement keys only set a flag read
-        // per frame, so repeat adds nothing there either (same class as
-        // the chat Enter fix and the Phaser keydown-repeat guards).
-        if (e.repeat) return;
-        // A DOM panel pauses game input — mirrored keys must not fire
-        // behind it either ('/' toggling the key bar, movement flags
-        // latching while the panel is up). Keyup stays unguarded so a
-        // key held from before the panel opened still releases.
-        if (isDomPanelOpen()) return;
-        // Typing in chat / the name box / a search field must not fire the
-        // mirrored buttons — '/' would toggle the whole bar mid-message.
-        // Same guard as the minimap's M key. Keyup stays unguarded so a
-        // key pressed in-game still releases if focus moved into a field.
-        const el = document.activeElement;
-        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'
-            || el.tagName === 'SELECT' || el.isContentEditable)) return;
-        if (e.code === key) {
-            active?.();
-        }
-    });
-    document.addEventListener('keyup', (e) => {
-        if (e.code === key) {
-            inActive?.();
-        }
-    });
-
     button.addEventListener('mousedown', (e) => {
         active?.();
-    });
-    window.addEventListener('mouseup', (e) => {
-        inActive?.();
     });
 
     // --- Touch support (multi-touch): each finger tracked by identifier so
@@ -148,10 +171,7 @@ export function addButton(imgSrc, key, action = 'Interact', row = 1, col = 1, wi
     // Lost keyup (window blur / tab hidden while held) would leave
     // activeButton latched and the button dead until reload.
     const releaseAll = () => { activeTouches.clear(); inActive?.(); };
-    window.addEventListener('blur', releaseAll);
-    document.addEventListener('visibilitychange', () => {
-        if (document.hidden) releaseAll();
-    });
+    registerLiveButton({ button, key, active, inActive, releaseAll });
 
     return button;
 }
@@ -204,9 +224,6 @@ export function addSettingsButton(callbackActive, callbackInActive, texture = 'S
     })
     // Release on window mouseup, not just the button: press, drag
     // off, and let go used to leave the pressed image latched.
-    window.addEventListener('mouseup', (e) => {
-        inActive();
-    })
 
     // Touch mirrors of the mouse handlers above (same pattern as addButton):
     // preventDefault suppresses the browser's synthesized mouse events, so a
@@ -230,10 +247,7 @@ export function addSettingsButton(callbackActive, callbackInActive, texture = 'S
     // Lost mouseup/touchend (window blur / tab hidden while held)
     // would leave the button latched pressed, same as addButton.
     const releaseAll = () => { activeTouches.clear(); inActive(); };
-    window.addEventListener('blur', releaseAll);
-    document.addEventListener('visibilitychange', () => {
-        if (document.hidden) releaseAll();
-    });
+    registerLiveButton({ button, active, inActive, releaseAll });
 
     return button;
 }

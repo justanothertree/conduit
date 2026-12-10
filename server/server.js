@@ -791,9 +791,16 @@ io.on('connection', (socket) => {
     if (!checkRate(socket, 'enemyHitRequest')) return;
     if (!payload || typeof payload !== 'object') return;
     if (typeof payload.netId !== 'string' || !payload.netId || payload.netId.length > 64) return;
-    if (!Number.isFinite(payload.damage) || payload.damage <= 0) return;
+    // 0 damage is a legit stun/knockback-only hit when it carries
+    // a valid stun; negative/absurd damage and stun are dropped.
+    // (Audit 2026-12-10: no current weapon sends 0 — sword 5,
+    // whip/shurikan/dark-orb/aura >= 1 before multipliers >= 1 —
+    // but the route must not silently eat such a hit.)
+    if (!Number.isFinite(payload.damage) || payload.damage < 0 || payload.damage > 10000) return;
     if (!Number.isFinite(payload.kx) || !Number.isFinite(payload.ky)) return;
-    if (payload.stun !== undefined && !Number.isFinite(payload.stun)) return;
+    if (payload.stun !== undefined
+      && (!Number.isFinite(payload.stun) || payload.stun < 0 || payload.stun > 10000)) return;
+    if (payload.damage === 0 && !(payload.stun > 0)) return;
     const sceneKey = players[socket.id].data?.scene;
     if (typeof sceneKey !== 'string' || !sceneKey) return;
     const hostId = getLevelHostId(sceneKey);
@@ -947,10 +954,14 @@ io.on('connection', (socket) => {
     const scaling = !Number.isFinite(money) || money <= 0 ? 1
       : money < 100000 ? 1 + money / 100000 : 2 + money / 500000;
     const damageCap = 50 + 100 * scaling;
+    // 0 damage + valid stun = stun/knockback-only hit, allowed;
+    // negative damage, over-cap damage, and absurd stun dropped.
     if (!Number.isFinite(data.x) || !Number.isFinite(data.y)
-      || !Number.isFinite(data.damage) || data.damage <= 0
+      || !Number.isFinite(data.damage) || data.damage < 0
       || data.damage > damageCap
-      || !Number.isFinite(data.stunDuration)) return;
+      || !Number.isFinite(data.stunDuration)
+      || data.stunDuration < 0 || data.stunDuration > 10000
+      || (data.damage === 0 && !(data.stunDuration > 0))) return;
     if (players[socket.id]) {
       //socket.broadcast.emit('pvpDamageUpdate', { id: socket.id, data });
       // send damage to id

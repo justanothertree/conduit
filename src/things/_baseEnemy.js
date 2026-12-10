@@ -251,7 +251,9 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         this.scene?.time?.delayedCall(100, () => {
             if (!this.dead) this.restoreTint();
         });
-        if (!this.netId || !Number.isFinite(damage) || damage <= 0) return;
+        // 0 damage routes only as a stun/knockback-only hit.
+        if (!this.netId || !Number.isFinite(damage) || damage < 0) return;
+        if (damage === 0 && !(stunDuration > 0)) return;
         this.scene?.network?.socket?.volatile.emit('enemyHitRequest', {
             netId: this.netId,
             damage: Math.min(damage, 50),

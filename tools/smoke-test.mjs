@@ -208,13 +208,24 @@ try {
     const boss = [...scene.spawnManager.netEnemies.values()]
       .find((e) => e.netType === 'boss9');
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    // Stand on first crumble bridge (tile 61,70 -> centre x, top y).
+    // Stand on first crumble bridge (tile 61,70 centre x, top
+    // 70*32). Park every enemy first: the Spitter ~160px west
+    // knocks the player off before the 0.9s timer ends, which
+    // flaked this check (mechanic itself works). Pin x each poll
+    // too so knockback/drift can't walk the player off.
+    for (const e of scene.spawnManager.netEnemies.values()) {
+      e.deactivate?.();
+    }
     scene.player.health = 999;
     scene.player.setPosition(61 * 32 + 16, 70 * 32 - 60);
     scene.player.setVelocity(0, 0);
     let dropped = false;
     for (let i = 0; i < 16 && !dropped; i++) {
       await sleep(300);
+      if (!dropped && scene.player.y <= 70 * 32 + 40) {
+        scene.player.setPosition(61 * 32 + 16, scene.player.y);
+        scene.player.setVelocity(0, scene.player.body.velocity.y);
+      }
       dropped = scene.player.y > 70 * 32 + 40
         || scene.puzzleBus?.pieces.some((p) => p.state === 'gone');
     }
@@ -253,9 +264,13 @@ try {
     await sleep(600);
     scene.player.setPosition(126 * 32 - 60, 75 * 32);
     scene.player.setVelocity(0, 0);
-    await sleep(1200);
-    const keyOpen = !!keyDoor && keyDoor.unlocked
-      && keyDoor.openAmount > 0.9;
+    // Poll: headless game time lags wall clock under load, so a
+    // fixed sleep can read openAmount mid-animation.
+    let keyOpen = false;
+    for (let i = 0; i < 16 && !keyOpen; i++) {
+      await sleep(300);
+      keyOpen = !!keyDoor && keyDoor.unlocked && keyDoor.openAmount > 0.9;
+    }
     // Arena entry: intro fires and the lock seals.
     scene.player.setPosition(150 * 32, 75 * 32);
     scene.player.setVelocity(0, 0);

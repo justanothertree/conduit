@@ -1,6 +1,6 @@
 // Headless two-client multiplayer test (item 1, 2026-12-09).
 // Both clients run the real game in headless Chromium against a
-// LOCAL game server (never Evan's): revive F-hold, dark-orb
+// LOCAL game server (never Evan's): revive F-hold, sword PvP, dark-orb
 // position sync, host-only Level1 bat/sun spawns, Swarm Conductor
 // summons, Decoy bodies, and boss HP sync for bosses 8-13.
 //
@@ -205,6 +205,40 @@ try {
     return p.alive && !p.downed && p.health > 0;
   }, null, 5000);
   check('F-hold revives A at >0 HP', revived);
+
+  // ---------- sword PvP: A swings, B takes the hit ----------
+  // Evan reported the sword doesn't work in PvP. Real fire() ->
+  // fireRayAttack -> GhostPlayer.TakeDamage -> pvpDamageRequest
+  // -> server -> B's playerTakeDamage. Aura timers paused so a
+  // zap can't be the thing that damaged B.
+  console.log('mp-test: sword PvP');
+  await teleport(A, 1100, 780); await teleport(B, 1160, 780);
+  await sleep(1500); // ghost positions sync
+  for (const c of [A, B]) {
+    await ev(c, 'EditorLevel', () => {
+      const p = window.__conduitGame.scene.getScene('EditorLevel').player;
+      p.alive = true; p.downed = false; p.health = p.healthMax;
+      p.iFrame = false; p.hitCD = false; p._secondWindIFramesUntil = 0;
+      if (p.aura?.zapTimer) p.aura.zapTimer.paused = true;
+    });
+  }
+  const bHealthBefore = await ev(B, 'EditorLevel', () =>
+    window.__conduitGame.scene.getScene('EditorLevel').player.health);
+  await ev(A, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const w = s.player.equipWeapon('sword', 0);
+    // Aim at B's ghost (60px east); fake pointer only supplies
+    // the world point calculateShot reads.
+    const ghost = Object.values(s.network.otherPlayers)[0];
+    w.fire({ positionToCamera: () => ({ x: ghost.x, y: ghost.y }) });
+  });
+  const swordHit = await waitFor(B, (before) =>
+    window.__conduitGame.scene.getScene('EditorLevel').player.health < before,
+  bHealthBefore, 5000);
+  const bHealthAfter = await ev(B, 'EditorLevel', () =>
+    window.__conduitGame.scene.getScene('EditorLevel').player.health);
+  check('sword swing damages B in PvP', swordHit,
+    `B health ${bHealthBefore} -> ${bHealthAfter}`);
 
   // ---------- black hole orb sync ----------
   console.log('mp-test: dark orb');
