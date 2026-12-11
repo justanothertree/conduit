@@ -99,18 +99,43 @@ export function apiBase() {
     return 'https://webconduit-server-w2e3.onrender.com';
 }
 
+// A hung connection (dead Render instance, captive-portal wifi)
+// otherwise leaves every caller spinning forever — worst on a share
+// link, where main.js blocks boot behind fetchMap and the loading
+// screen never resolves or errors. 45s is generous enough for a
+// Render cold start; past that, fail with a plain message the
+// callers already know how to show. Publish is deduped server-side,
+// so retrying after a timeout cannot mint a duplicate map.
+const API_TIMEOUT_MS = 45000;
+
 async function api(path, options = {}) {
+    const controller = typeof AbortController === 'function'
+        ? new AbortController() : null;
+    const timer = controller
+        ? setTimeout(() => controller.abort(), API_TIMEOUT_MS) : null;
     let res;
+    let data = null;
     try {
         res = await fetch(apiBase() + path, {
             ...options,
+            ...(controller ? { signal: controller.signal } : {}),
             headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
         });
-    } catch {
+        // Timer stays armed while the body parses: a response that
+        // sends headers then stalls is the same hang.
+        try { data = await res.json(); } catch (e) {
+            if (controller?.signal.aborted) throw e;
+            /* non-JSON body */
+        }
+    } catch (e) {
+        if (controller?.signal.aborted) {
+            throw new Error('The map server took too long to answer. '
+                + 'Check your connection and try again.');
+        }
         throw new Error('Could not reach the map server. Try again in a bit.');
+    } finally {
+        if (timer) clearTimeout(timer);
     }
-    let data = null;
-    try { data = await res.json(); } catch { /* non-JSON body */ }
     if (!res.ok) {
         throw new Error(
             (data && typeof data.error === 'string' && data.error)
@@ -122,16 +147,24 @@ async function api(path, options = {}) {
 // Author delete tokens, saved per code at publish (D1). The token
 // is a secret: localStorage only, never rendered or logged.
 const MAP_TOKENS_KEY = 'conduit-map-tokens';
-export function mapDeleteToken(code) {
+// A corrupted store that parses to a non-object (string, number,
+// array) must not swallow the next token: assigning a named key to
+// it throws or is dropped by JSON.stringify. Start fresh instead.
+function readMapTokens() {
     try {
         const all = JSON.parse(localStorage.getItem(MAP_TOKENS_KEY));
-        return typeof all?.[code] === 'string' ? all[code] : null;
-    } catch { return null; }
+        return all && typeof all === 'object' && !Array.isArray(all)
+            ? all : {};
+    } catch { return {}; }
+}
+export function mapDeleteToken(code) {
+    const token = readMapTokens()[code];
+    return typeof token === 'string' ? token : null;
 }
 function saveMapDeleteToken(code, token) {
     if (!code || !token) return;
     try {
-        const all = JSON.parse(localStorage.getItem(MAP_TOKENS_KEY)) || {};
+        const all = readMapTokens();
         all[code] = token;
         localStorage.setItem(MAP_TOKENS_KEY, JSON.stringify(all));
     } catch { /* delete just won't be offered */ }
@@ -143,7 +176,7 @@ export async function deleteMap(code) {
         method: 'DELETE', headers: { 'X-Delete-Token': token },
     }).catch((e) => { throw e; });
     try {
-        const all = JSON.parse(localStorage.getItem(MAP_TOKENS_KEY)) || {};
+        const all = readMapTokens();
         delete all[code];
         localStorage.setItem(MAP_TOKENS_KEY, JSON.stringify(all));
     } catch { /* ignore */ }
@@ -254,10 +287,18 @@ export function consumeStashFlag(code) {
 }
 
 export function stashFetchedMap(code, data) {
-    localStorage.setItem(PLAYMAP_KEY, JSON.stringify(data.map));
-    localStorage.setItem(COMMUNITY_META_KEY, JSON.stringify({
-        code, title: data.title ?? '', author: data.author ?? '',
-    }));
+    // The stash is the only channel to EditorLevel on a share link,
+    // so a quota/blocked-storage throw must surface as a plain
+    // message, not the browser's raw DOMException text.
+    try {
+        localStorage.setItem(PLAYMAP_KEY, JSON.stringify(data.map));
+        localStorage.setItem(COMMUNITY_META_KEY, JSON.stringify({
+            code, title: data.title ?? '', author: data.author ?? '',
+        }));
+    } catch {
+        throw new Error('Could not save this map to browser storage. '
+            + 'Free up space or allow site storage, then reload.');
+    }
 }
 
 function el(tag, className, text) {

@@ -113,7 +113,13 @@ async function loadHighScores() {
   try {
     const res = await fetch(BASE_URL, {
       headers: { 'X-Master-Key': API_KEY },
+      // A hung JSONBin must not stall startup score loading forever.
+      signal: AbortSignal.timeout(10000),
     });
+    // fetch resolves on HTTP errors too: a 401/500 body has no
+    // record, and treating it as an empty store would let the first
+    // debounced PUT overwrite the real boards with near-empty ones.
+    if (!res.ok) throw new Error(`JSONBin load HTTP ${res.status}`);
     const json = await res.json();
     highScores = toScoreStore(json.record);
     console.log('✅ High scores loaded from JSONBin');
@@ -124,19 +130,28 @@ async function loadHighScores() {
 
 // Save scores to JSONBin
 async function saveHighScores() {
-  if (!API_KEY || !BIN_ID) return;
+  if (!API_KEY || !BIN_ID) return true;
   try {
-    await fetch(BASE_URL, {
+    const res = await fetch(BASE_URL, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
         'X-Master-Key': API_KEY,
       },
       body: JSON.stringify(highScores),
+      // Bounds the SIGTERM flush too: a hung PUT would otherwise
+      // hold shutdown open until Render force-kills the process.
+      signal: AbortSignal.timeout(10000),
     });
+    // fetch resolves on HTTP errors: without this check a 401/500
+    // logged as "saved" and the dirty flag stayed cleared, so those
+    // scores were silently never retried.
+    if (!res.ok) throw new Error(`JSONBin save HTTP ${res.status}`);
     console.log('✅ High scores saved to JSONBin');
+    return true;
   } catch (e) {
     console.error('❌ Failed to save high scores:', e);
+    return false;
   }
 }
 
@@ -156,7 +171,10 @@ function scheduleSaveHighScores() {
     scoresSaveTimer = null;
     if (!scoresDirty) return;
     scoresDirty = false;
-    await saveHighScores();
+    // A failed save re-marks dirty and re-arms the debounce, so a
+    // transient JSONBin outage retries instead of dropping scores
+    // until the next new one happens to arrive.
+    if (!(await saveHighScores())) scheduleSaveHighScores();
   }, SAVE_DEBOUNCE_MS);
   // A pending save must not hold the process open on its own; the
   // HTTP server is what keeps it alive.

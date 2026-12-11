@@ -45,7 +45,21 @@ const communityCode = mapMatch ? mapMatch[1].toUpperCase() : null;
 // ProceduralLevel (same seed, same map, every client).
 const procMatch = window.location.hash.match(/^#proc=([A-Za-z0-9_-]{1,32})$/);
 if (isEditor) {
-  import('./domStuff/editor.js').then((m) => m.initEditor());
+  import('./domStuff/editor.js')
+    .then((m) => m.initEditor())
+    .catch(() => {
+      // A stale cached index.html after a deploy points at a chunk
+      // hash that no longer exists: without this the editor route
+      // is a silent blank page. Say so, with the way out.
+      const box = document.createElement('div');
+      box.textContent = 'The editor failed to load — this can happen '
+        + 'right after an update. Reload the page to try again.';
+      box.style.cssText = 'position:fixed;inset:0;z-index:100000;'
+        + 'display:flex;align-items:center;justify-content:center;'
+        + 'background:#101018;color:#eee;font:600 17px system-ui,sans-serif;'
+        + 'padding:24px;text-align:center;box-sizing:border-box';
+      document.body.appendChild(box);
+    });
 }
 
 const config = {

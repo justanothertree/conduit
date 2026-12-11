@@ -1368,7 +1368,11 @@ export function initEditor() {
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
             a.download = 'conduit-level.json';
+            // Some browsers (Firefox, Safari) ignore a download
+            // click on an anchor that isn't in the document.
+            document.body.appendChild(a);
             a.click();
+            a.remove();
             setTimeout(() => URL.revokeObjectURL(a.href), 5000);
         }
     });
@@ -1565,7 +1569,11 @@ export function initEditor() {
             }
         } else if (act === 'publish-copy') {
             pubLink.select();
-            navigator.clipboard?.writeText(pubLink.value)
+            // No Clipboard API (insecure context, older browser):
+            // ?. yields undefined and .then would throw, leaving no
+            // feedback at all. Route it into the same catch.
+            Promise.resolve()
+                .then(() => navigator.clipboard.writeText(pubLink.value))
                 .then(() => { pubStatus.textContent = 'Link copied.'; })
                 .catch(() => { pubStatus.textContent = 'Copy the link above.'; });
         }
