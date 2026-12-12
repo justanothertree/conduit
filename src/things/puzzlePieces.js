@@ -136,6 +136,8 @@ function register(scene, piece, kind = null, x = 0, y = 0) {
     if (kind) {
         piece.netKind = kind;
         piece.netId = `${kind}:${Math.round(x)}:${Math.round(y)}`;
+        piece.netX = x;
+        piece.netY = y;
     }
     getBus(scene).pieces.push(piece);
 }
@@ -146,14 +148,28 @@ function sendInteract(scene, piece, action) {
         { id: piece.netId, kind: piece.netKind, action });
 }
 
-// Host snapshot rows: {id, kind, state}. State per kind:
+// Host snapshot rows: {id, kind, state, t?}. State per kind:
 // switch/plate/key 0|1, door 0 shut | 1 open | 2 key-unlocked,
-// crumble 0 solid | 1 shaking | 2 gone.
+// crumble 0 solid | 1 shaking | 2 gone. A timed switch that is on
+// also carries t = ms remaining, so guests can run the same
+// countdown (and auto-off if the host dies mid-timer).
+//
+// Cap: 128 rows per packet (~12Hz). A map with more pieces than
+// that rotates its window each packet, so every piece still
+// syncs within ceil(n/128) packets instead of pieces past the cap
+// never syncing at all (the old flat 64 cap).
+export const PUZZLE_ROW_CAP = 128;
 export function puzzleSnapshot(scene) {
-    const pieces = scene.puzzleBus?.pieces ?? [];
+    const bus = scene.puzzleBus;
+    const pieces = (bus?.pieces ?? []).filter((p) => p.netId);
     const rows = [];
-    for (const piece of pieces) {
-        if (!piece.netId || rows.length >= 64) continue;
+    const start = pieces.length > PUZZLE_ROW_CAP
+        ? (bus._snapOffset ?? 0) % pieces.length : 0;
+    if (bus && pieces.length > PUZZLE_ROW_CAP) {
+        bus._snapOffset = start + PUZZLE_ROW_CAP;
+    }
+    for (let i = 0; i < pieces.length && rows.length < PUZZLE_ROW_CAP; i++) {
+        const piece = pieces[(start + i) % pieces.length];
         let state = null;
         if (piece.netKind === 'switch' || piece.netKind === 'plate') {
             state = piece.on ? 1 : 0;
@@ -165,7 +181,12 @@ export function puzzleSnapshot(scene) {
             state = piece.state === 'gone' ? 2
                 : piece.state === 'shaking' ? 1 : 0;
         }
-        if (state !== null) rows.push({ id: piece.netId, kind: piece.netKind, state });
+        if (state === null) continue;
+        const row = { id: piece.netId, kind: piece.netKind, state };
+        if (piece.netKind === 'switch' && piece.on && piece.offAt) {
+            row.t = Math.max(0, Math.round(piece.offAt - scene.time.now));
+        }
+        rows.push(row);
     }
     return rows;
 }
@@ -173,26 +194,53 @@ export function puzzleSnapshot(scene) {
 export function applyPuzzleSnapshot(scene, rows) {
     if (!Array.isArray(rows)) return;
     const pieces = scene.puzzleBus?.pieces ?? [];
-    for (const row of rows.slice(0, 64)) {
+    for (const row of rows.slice(0, PUZZLE_ROW_CAP)) {
         if (!row || typeof row.id !== 'string' || row.id.length > 48) continue;
         if (!Number.isInteger(row.state) || row.state < 0 || row.state > 2) continue;
+        const t = Number.isFinite(row.t)
+            ? Math.max(0, Math.min(120000, row.t)) : null;
         const piece = pieces.find((q) => q.netId === row.id
             && q.netKind === row.kind);
-        piece?.applyNetState?.(row.state);
+        piece?.applyNetState?.(row.state, t);
     }
 }
 
-// Host applies a routed non-host interaction.
+// Host applies a routed non-host interaction. The server stamps
+// the sender's last known location (data.x/y); a guest further
+// than ~150px from the piece (plus the piece's own half-extent,
+// so standing at the end of a wide crumble floor or the top of a
+// tall door still counts) is rejected — a forged interact can't
+// flip switches across the map. No stamped location (old server)
+// = no check, same as before.
 export function applyPuzzleInteract(scene, data) {
     const pieces = scene.puzzleBus?.pieces ?? [];
     const piece = pieces.find((q) => q.netId === data.id
         && q.netKind === data.kind);
     if (!piece) return;
+    if (Number.isFinite(data.x) && Number.isFinite(data.y)
+        && Number.isFinite(piece.netX)) {
+        const allowX = 150 + (piece.w ? piece.w / 2 : 0);
+        const allowY = 150 + (piece.h ? piece.h / 2 : 0);
+        if (Math.abs(data.x - piece.netX) > allowX
+            || Math.abs(data.y - piece.netY) > allowY) return;
+    }
     const now = scene.time.now;
     if (data.kind === 'switch' && data.action === 'touch') {
-        piece.armed = true; piece.touch();
+        // Guests re-send while standing in the zone (lost/rejected
+        // touch recovery); toggle once per entry — a resend gap
+        // over 1.2s means they stepped off and back on.
+        const gap = now - (piece._guestTouchAt ?? -1e9);
+        piece._guestTouchAt = now;
+        if (gap > 1200) { piece.armed = true; piece.touch(); }
     } else if (data.kind === 'plate' && data.action === 'press') {
-        piece.lastTouch = now;
+        // Explicit press/release (guests refresh press every
+        // 500ms): the host holds the plate for 2s past the last
+        // refresh, so clock skew / packet delay between clients
+        // can't flicker it. Release clears immediately; a lost
+        // release still times out in 2s.
+        piece.remoteUntil = now + 2000;
+    } else if (data.kind === 'plate' && data.action === 'release') {
+        piece.remoteUntil = 0;
     } else if (data.kind === 'key' && data.action === 'collect') {
         piece.collect();
     } else if (data.kind === 'door' && data.action === 'unlock') {
@@ -252,14 +300,24 @@ export class PuzzleSwitch {
 
     touch() {
         this.lastTouch = this.scene.time.now;
-        if (!this.armed) return;
-        this.armed = false;
         if (!isAuthority(this.scene)) {
-            sendInteract(this.scene, this, 'touch');
+            // Re-send while standing in the zone (like plate/key):
+            // a single routed touch can be lost or rejected (the
+            // host's 150px check reads the server's last known
+            // location, up to ~500ms stale), and consuming `armed`
+            // on the guest left the switch dead until step-off.
+            // The host's own armed gate prevents double-toggles.
+            if (this.lastTouch - (this._lastTouchSent ?? 0) > 500) {
+                this._lastTouchSent = this.lastTouch;
+                sendInteract(this.scene, this, 'touch');
+            }
             return;
         }
+        if (!this.armed) return;
+        this.armed = false;
         if (this.duration > 0) {
             this.setOn(true);
+            this.offAt = this.scene.time.now + this.duration * 1000;
             this.timer?.remove();
             this.timer = this.scene.time.delayedCall(
                 this.duration * 1000, () => this.setOn(false));
@@ -269,6 +327,7 @@ export class PuzzleSwitch {
     }
 
     setOn(on) {
+        if (!on) this.offAt = 0;
         if (this.on === on) return;
         this.on = on;
         this.draw(linkColor(this.link));
@@ -276,7 +335,25 @@ export class PuzzleSwitch {
         setSignal(this.scene, this.link, this.source, on);
     }
 
-    applyNetState(state) { this.setOn(state === 1); }
+    applyNetState(state, remainingMs = null) {
+        this.setOn(state === 1);
+        // Timed switch: mirror the host countdown so the guest
+        // door closes on time even if host packets stop (host
+        // death/failover). Rows arrive ~12Hz; only re-arm when the
+        // deadline moved materially, so timer churn stays low.
+        if (state === 1 && remainingMs !== null && this.duration > 0) {
+            const offAt = this.scene.time.now + remainingMs;
+            if (!this.offAt || Math.abs(offAt - this.offAt) > 300) {
+                this.offAt = offAt;
+                this.timer?.remove();
+                this.timer = this.scene.time.delayedCall(
+                    Math.max(0, remainingMs), () => this.setOn(false));
+            }
+        } else if (state === 0) {
+            this.timer?.remove();
+            this.timer = null;
+        }
+    }
 }
 
 // --- pressure plate ---------------------------------------------------
@@ -303,14 +380,23 @@ export class PressurePlate {
             () => { this.lastTouch = scene.time.now; });
         const bus = getBus(scene);
         const tick = (time) => {
-            const pressed = time - this.lastTouch < 150;
+            // Local press window 300ms (overlap fires per frame).
+            // Remote press is explicit press/release with a 2s
+            // refresh timeout (applyPuzzleInteract) — the old
+            // re-send-vs-window scheme flickered under clock skew.
+            const localPressed = time - this.lastTouch < 300;
             if (!isAuthority(scene)) {
-                if (pressed && time - (this._lastPressSent ?? 0) > 200) {
+                if (localPressed !== !!this._guestPressed
+                    || (localPressed
+                        && time - (this._lastPressSent ?? 0) > 500)) {
+                    this._guestPressed = localPressed;
                     this._lastPressSent = time;
-                    sendInteract(scene, this, 'press');
+                    sendInteract(scene, this,
+                        localPressed ? 'press' : 'release');
                 }
                 return;
             }
+            const pressed = localPressed || time < (this.remoteUntil ?? 0);
             if (pressed) this.pressedUntil = time + this.hold * 1000;
             const on = pressed || time < this.pressedUntil;
             if (on !== this.on) {

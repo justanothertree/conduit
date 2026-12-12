@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Generate public/assets/tilemapWorld6.json — WORLD 6 for Conduit.
+
+Hand-designed (not procgen): a long eastward route in Krazay17's
+style, 160x88 tiles, built around HEIGHT:
+  A camp -> stairs to B terraces (Perchers guard the route below
+  their ledges) -> plate-gate island -> descent to C flats behind
+  a key door (key in the lower branch, past a timed switch) ->
+  D THE COUNTERWEIGHT (boss14) in a tall vertical shaft arena
+  with staggered ledges up both walls -> dais at the top east.
+Mechanics woven through: pressure plate + hold (first shipped
+plate), timed switch, key door, Perchers (new enemy), weapon-mod
+choice at checkpoints (world6Mods.js). No portals in-level, so
+nothing skips danger. 12 w6 shards, 4 checkpoints. Main-route
+stairs rise <=2, treads >=5; arena ledges rise 3 (ground-jump
+climb, clearance-optional rect).
+"""
+import json, sys, os
+W, H = 160, 88
+STONE, LAVA = 157, 329
+walls=[0]*(W*H); walls2=[0]*(W*H); layer1=[0]*(W*H); layer2=[0]*(W*H)
+def rect(layer,x0,y0,x1,y1,gid):
+    for y in range(y0,y1+1):
+        for x in range(x0,x1+1):
+            if 0<=x<W and 0<=y<H: layer[y*W+x]=gid
+def platform(x,y,w): rect(walls,x,y,x+w-1,y,STONE)
+objects=[]; _id=[1]
+def prop(n,t,v): return {"name":n,"type":t,"value":v}
+def add(name,tx,ty,props=None,text=None):
+    o={"height":32,"id":_id[0],"name":name,"rotation":0,"type":"",
+       "visible":True,"width":32,"x":tx*32,"y":ty*32}
+    _id[0]+=1
+    if props: o["properties"]=props
+    if text: o["text"]={"text":text,"wrap":True}
+    objects.append(o)
+_shard=[0]
+def shard(tx,ty):
+    _shard[0]+=1
+    add("spawnShard",tx,ty,[prop("id","string",f"w6-{_shard[0]:02d}")])
+_ck=[0]
+def checkpoint(tx,ty):
+    add("spawnCheckpoint",tx,ty,[prop("index","int",_ck[0])]); _ck[0]+=1
+def coins(x0,x1,y,step=2):
+    for x in range(x0,x1+1,step): add("spawnCoin",x,y)
+
+# shell: borders + ceiling caps (no wall-run shaft out)
+rect(walls,0,0,1,H-1,STONE); rect(walls,W-2,0,W-1,H-1,STONE)
+rect(walls,0,0,W-1,1,STONE)
+rect(walls,2,84,W-3,87,STONE)          # foundation / lower branch floor
+
+# A camp floor y76
+rect(walls,2,76,30,83,STONE)
+add("spawnPlayer",8,72); add("spawnText",7,71,text="WORLD 6")
+checkpoint(12,73); add("spawnDuck",20,73); add("spawnCharger",26,73)
+coins(14,28,73); shard(28,70)
+platform(4,68,6); shard(6,65)          # camp secret hop
+add("spawnText",22,71,text="PERCHERS DIVE - KEEP MOVING")
+
+# stairs up to the terraces y68 (rise 2, tread 6)
+platform(32,74,6); platform(38,72,6); platform(44,70,6)
+# B terrace 1 (solid block), Percher ledge above the route
+rect(walls,50,68,65,83,STONE)
+add("spawnSpitter",54,65); shard(63,65); coins(51,63,65)
+platform(58,62,5); add("spawnPercher",60,59)
+# upper branch over the terraces (optional)
+platform(52,58,6); platform(60,54,8)
+add("spawnNeedler",63,51); shard(66,51)
+platform(72,50,6); add("spawnHarrier",74,47); shard(76,47)
+coins(53,76,55,4)
+# gap x66-69 (drop to the lower branch), then the plate island
+rect(walls,70,68,85,69,STONE)
+add("spawnPressurePlate",73,65,[prop("link","string","gate6"),
+    prop("hold","float",7)])
+add("spawnText",71,63,text="PLATE HOLDS THE GATE")
+shard(76,64); coins(70,80,65)
+rect(walls,82,48,82,63,STONE)          # wall above the gate door
+add("spawnDoor",82,67,[prop("link","string","gate6"),
+    prop("height","int",4)])
+checkpoint(84,65)
+# descent to the flats, Percher over the drop
+platform(88,72,6); add("spawnPercher",92,61)
+platform(90,64,5)
+# lower branch: lava floor, timed switch, key at the east end,
+# stairs back up to the flats (west of the key door)
+rect(walls2,70,83,76,83,LAVA)
+add("spawnSwitch",68,80,[prop("link","string","lowgate"),
+    prop("duration","float",8)])
+rect(walls,78,70,78,79,STONE)          # wall above the timed door
+add("spawnDoor",78,82,[prop("link","string","lowgate"),
+    prop("height","int",3)])
+platform(74,76,5); add("spawnPercher",76,73)
+shard(70,80); coins(67,84,81,3)
+add("spawnKey",82,80,[prop("link","string","w6key")])
+platform(84,82,6); platform(87,80,6); platform(90,78,6)
+
+# C flats y76: checkpoint + splitter west of the key door
+rect(walls,92,76,117,83,STONE)  # through to the arena divider
+checkpoint(96,73); add("spawnSplitter",100,73)
+platform(98,68,6); add("spawnWisp",102,61); shard(99,70)
+coins(93,102,73)
+rect(walls,104,56,104,71,STONE)        # wall above the key door
+add("spawnDoor",104,75,[prop("link","string","w6key"),
+    prop("key","string","w6key"),prop("height","int",4)])
+add("spawnSpitter",108,73); shard(110,70); coins(106,114,73)
+checkpoint(113,73); add("spawnDashBuff",115,73)
+add("spawnText",111,71,text="THE COUNTERWEIGHT AWAITS")
+
+# D Counterweight arena: tall shaft x118-146, floor y76, ceiling
+# y42, divider doorway west (rows 72-75), exit doorway east at the
+# high ledge (rows 57-60) onto the dais. Ledges rise 3 tiles,
+# zigzag W-C-E-C-E, inset from the lock walls.
+rect(walls,117,42,149,43,STONE)        # ceiling
+rect(walls,117,44,117,71,STONE)        # divider (doorway rows 72-75)
+rect(walls,147,44,147,56,STONE)        # east wall above exit
+rect(walls,118,76,146,83,STONE)        # arena floor
+# Ledges rise 3 tiles (96px — inside the 144px ground jump).
+# Rise-2 steps were tried and fail the clearance body sim on
+# headroom (stacked treads); map_lint's rise<=2 graph therefore
+# reports the finish unreachable — same false negative as the
+# World 3 tower. Clearance (with the arena optional rect) is the
+# gate here. Safe tiers: floor / east-mid (67) / east-high (61).
+platform(120,73,6)                     # west ledge, 3 above floor
+platform(129,70,6)                     # centre, 6
+platform(138,67,6)                     # east mid tier, 9
+platform(129,64,6)                     # centre, 12
+platform(138,61,6)                     # east high tier, 15
+add("spawnBoss14",126,62)
+coins(121,144,73,3); shard(131,61); shard(140,73)
+# dais east at the high-ledge level
+rect(walls,147,61,157,83,STONE)
+add("spawnFinishLine",154,57)
+add("spawnCard",156,55,[prop("float","bool",True)])
+shard(151,58); coins(149,156,58)
+
+layers=[]; lid=[1]
+def tilelayer(name,data):
+    global lid
+    layers.append({"data":data,"height":H,"id":lid[0],"name":name,
+        "opacity":1,"type":"tilelayer","visible":True,"width":W,"x":0,"y":0})
+    lid[0]+=1
+tilelayer("layer1",layer1); tilelayer("layer2",layer2)
+layers.append({"draworder":"topdown","id":lid[0],"name":"objects",
+    "objects":objects,"opacity":1,"type":"objectgroup","visible":True,"x":0,"y":0})
+lid[0]+=1; tilelayer("walls",walls); tilelayer("walls2",walls2)
+m={"compressionlevel":-1,"height":H,"infinite":False,"layers":layers,
+ "nextlayerid":lid[0],"nextobjectid":_id[0],"orientation":"orthogonal",
+ "renderorder":"right-down","tiledversion":"1.10.2","tileheight":32,
+ "tilewidth":32,"tilesets":[{"columns":30,"firstgid":1,
+ "image":"tilesheet.png","imageheight":960,"imagewidth":960,"margin":0,
+ "name":"tilesheet","spacing":0,"tilecount":900,"tileheight":32,
+ "tilewidth":32}],"type":"map","version":"1.10","width":W}
+out="public/assets/tilemapWorld6.json"
+json.dump(m,open(out,"w"))
+print(f"wrote {out}: {len(objects)} objects, {_shard[0]} shards, {_ck[0]} checkpoints")
+errors=[]
+if _shard[0]!=12: errors.append(f"shards {_shard[0]}")
+if _ck[0]!=4: errors.append(f"checkpoints {_ck[0]}")
+names=[o["name"] for o in objects]
+for req in ["spawnPlayer","spawnFinishLine","spawnBoss14","spawnKey"]:
+    if names.count(req)!=1: errors.append(req)
+if names.count("spawnDoor")!=3: errors.append("doors")
+if names.count("spawnPercher")!=3: errors.append("perchers")
+if "spawnPortal" in names: errors.append("portal present")
+sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__))))
+import map_clearance
+OPTIONAL=[(4,68,9,68),(50,42,92,68),(66,70,92,83),(118,42,157,76)]
+errors+=map_clearance.validate(m,optional_rects=OPTIONAL,label="tilemapWorld6")
+json.dump({"optional_rects":OPTIONAL},open("public/assets/tilemapWorld6.clearance.json","w"))
+if errors:
+    print("ERRORS:"); [print(" -",e) for e in errors]; sys.exit(1)
+print("validation OK")

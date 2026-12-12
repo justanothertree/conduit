@@ -13,6 +13,8 @@ import Boss10 from "./enemyBoss10.js"
 import Boss11 from "./enemyBoss11.js"
 import Boss12, { Boss12Body } from "./enemyBoss12.js";
 import Boss13 from "./enemyBoss13.js"
+import Boss14 from "./enemyBoss14.js"
+import Percher from "./enemyPercher.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
 import Charger from "./enemyCharger.js"
@@ -75,6 +77,11 @@ const GROUP_DEFS = [
     // Decoy troupe bodies (D4c): real child bodies, float like the boss.
     ['boss12bGroup', Boss12Body, { allowGravity: false }, 'enemyHit', true, false],
     ['boss13Group', Boss13, { allowGravity: false }, 'enemyHit', true, false],
+    // The Counterweight floats on its chain like bosses 9-13.
+    ['boss14Group', Boss14, { allowGravity: false }, 'enemyHit', true, false],
+    // Percher: no gravity (perch/dive/return are scripted), walls
+    // on so the dive thuds into terrain.
+    ['percherGroup', Percher, { allowGravity: false }, 'enemyHit', true, true],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
     ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
@@ -124,6 +131,8 @@ const REMOTE_SPAWNS = [
     ['boss12', 'spawnBoss12', false],
     ['boss12b', 'spawnBoss12Body', true],
     ['boss13', 'spawnBoss13', false],
+    ['boss14', 'spawnBoss14', false],
+    ['percher', 'spawnPercher', true],
     ['miniboss', 'spawnMiniboss', false],
 ];
 
@@ -428,6 +437,11 @@ export default class SpawnManager {
         return this._spawnBoss(this.boss13Group, 'boss13', x, y, obj, Boss13.MAX_HEALTH, 'boss13RewardPaid', isRemote, id);
     }
 
+    // The Counterweight (World 6 vertical arena: swing bands + drop).
+    spawnBoss14(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss14Group, 'boss14', x, y, obj, Boss14.MAX_HEALTH, 'boss14RewardPaid', isRemote, id);
+    }
+
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —
     // bomb spreads, then aimed fans). A per-run set piece guarding the
     // antechamber before the Iron Warden — unlike regular bombers it does
@@ -588,6 +602,12 @@ export default class SpawnManager {
     // on, firing fast aimed needles (Needler class). Pooled like the turret.
     spawnNeedler(x, y, obj, health = 8, isRemote = false, id = null) {
         return this._spawnPooledFromProps(this.needlerGroup, Needler, 'needler', x, y, obj, health, isRemote, id);
+    }
+
+    // World 6 gargoyle: statue on a ledge, telegraphed dive, slow
+    // climb back (Percher class). Pooled like the harrier.
+    spawnPercher(x, y, obj, health = 16, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.percherGroup, Percher, 'percher', x, y, obj, health, isRemote, id);
     }
 
     // One swarmer, for the splitter's death split (see Splitter.die):

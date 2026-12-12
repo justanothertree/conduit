@@ -1,5 +1,6 @@
 import GameManager from "./GameManager.js";
 import { hasAvailableWorld3Pick, hasUnclaimedWorld3Pick, openWorld3PickPanel } from "./world3Picks.js";
+import { hasUnclaimedWorld6Mod, openWorld6ModPanel } from "./world6Mods.js";
 
 // WORLD 1 checkpoint: a per-run respawn marker.
 //
@@ -83,6 +84,13 @@ export default class Checkpoint {
         // picking leaves the claim unclaimed — a scene restart
         // (death/respawn, re-entry) offers it again, and the shard
         // shop sells the same levels anyway.
+        // World 6 weapon mod: same once-per-instance offer shape.
+        if (key === 'World6' && !this.pickOffered) {
+            this.pickOffered = true;
+            if (hasUnclaimedWorld6Mod(this.index)) {
+                openWorld6ModPanel({ checkpointIndex: this.index, scene: this.scene });
+            }
+        }
         if (key === 'World3' && !this.pickOffered) {
             this.pickOffered = true;
             // Skip the panel when every pick is already maxed: the

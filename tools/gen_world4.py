@@ -37,7 +37,7 @@ def shard(tx,ty):
 _ck=[0]
 def checkpoint(tx,ty):
     add("spawnCheckpoint",tx,ty,[prop("index","int",_ck[0])]); _ck[0]+=1
-def crumble(cx,ty,width=6,delay=0.9):
+def crumble(cx,ty,width=7,delay=0.9):
     # Tile-CENTRE x/y, the editor convention CrumbleFloor expects
     # (top = y-16 = ty*32, flush with neighbouring floor row ty).
     # add() emits tile-edge coords, so shift this object +16/+16.
@@ -62,7 +62,8 @@ add("spawnText",24,71,text="AMBER FLOORS CRUMBLE - KEEP MOVING")
 
 # stairs up to causeway y70
 platform(32,74,6); platform(38,72,6)
-# B causeway islands y70 + crumble bridges (gaps 6 wide, bridge 6)
+# B causeway islands y70 + crumble bridges (gaps 7 wide, bridge 7:
+# width 6 left 16px holes at both ends of each bridge)
 rect(walls,44,70,57,71,STONE)
 crumble(61,70); rect(walls,65,70,72,71,STONE)
 crumble(76,70); rect(walls,80,70,93,71,STONE)
@@ -88,7 +89,7 @@ checkpoint(110,73); add("spawnAegis",118,73); add("spawnSplitter",124,73)
 add("spawnSpitter",129,73); coins(109,130,73); shard(122,70)
 # upper branch over flats, drops at arena entry (west of divider)
 platform(108,72,6); platform(114,68,6); platform(121,64,12)
-crumble(130,66,6,0.7)                  # crumble exit over entry
+crumble(130,66,7,0.7)                  # crumble exit over entry
 add("spawnHarrier",124,61); add("spawnNeedler",130,61)
 shard(126,61); shard(116,65); coins(110,132,61,4)
 # arena entry

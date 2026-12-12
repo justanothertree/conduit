@@ -19,6 +19,7 @@ import World2 from './scenes/World2.js';
 import World3 from './scenes/World3.js';
 import World4 from './scenes/World4.js';
 import World5 from './scenes/World5.js';
+import World6 from './scenes/World6.js';
 import Level7 from './scenes/Level7.js';
 import Level8 from './scenes/Level8.js';
 import EditorLevel, { installBackToEditorButton, installCommunityMapButtons } from './scenes/EditorLevel.js';
@@ -47,7 +48,11 @@ const procMatch = window.location.hash.match(/^#proc=([A-Za-z0-9_-]{1,32})$/);
 if (isEditor) {
   import('./domStuff/editor.js')
     .then((m) => m.initEditor())
-    .catch(() => {
+    .catch((err) => {
+      // This catch also catches errors thrown INSIDE initEditor(),
+      // not just a stale chunk — log the real error so editor bugs
+      // aren't hidden behind the reload message below.
+      console.error('Editor failed to load/init:', err);
       // A stale cached index.html after a deploy points at a chunk
       // hash that no longer exists: without this the editor route
       // is a silent blank page. Say so, with the way out.
@@ -95,7 +100,7 @@ const config = {
 
   scene: [Boot, Preloader, Home,
     Level1, Level2, Level3, Level4, Level5, Level6, Level7, Level8,
-    LevelYaya1, LevelFlow, World1, World2, World3, World4, World5,
+    LevelYaya1, LevelFlow, World1, World2, World3, World4, World5, World6,
     ...(isEditorPlay || communityCode ? [EditorLevel] : []),
     ...(procMatch ? [ProceduralLevel] : []),
     PlayerUI, Inventory, EscMenu],

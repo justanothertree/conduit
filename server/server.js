@@ -6,6 +6,7 @@ import repl from 'repl';
 import fetch from 'node-fetch';
 import cors from 'cors';
 import { registerMapsApi } from './mapsApi.js';
+import { createScoreStore } from './scoreStore.js';
 
 // JSONBin credentials live in the environment, never in the repo: the
 // old hardcoded values are already in the public git history
@@ -19,167 +20,35 @@ if (!API_KEY || !BIN_ID) console.warn('⚠️ JSONBIN_KEY/JSONBIN_BIN_ID env var
 const BASE_URL = BIN_ID ? `https://api.jsonbin.io/v3/b/${BIN_ID}` : null;
 
 
-// Score maps are null-prototype objects (see toScoreStore): no level
-// or player name — "__proto__" included — can ever resolve through
-// Object.prototype.
-let highScores = Object.create(null);
-
 // Score floors: a time no real run of the level could beat, in
-// seconds. Flowline (160x100 tiles, mini-boss arena) and World 1
-// are full levels — even a perfect run takes far longer than 30s;
-// any other level defaults to 5s. A time at or below the floor (or
-// <= 0) is a forged or broken submission, not a run.
+// seconds. Flowline and Worlds 1-6 are full levels — even a
+// perfect run takes far longer than 30s; any other level defaults
+// to 5s. A time below the floor (or <= 0) is a forged or broken
+// submission, not a run.
 const MIN_SCORE_TIME_SECONDS = 5;
-const MIN_TIME_BY_LEVEL = { LevelFlow: 30, World1: 30, World2: 30, World3: 30 };
-// Score allowlist (review fix for 77a17a23, extended in the 53227cdf
-// review): the only levels that can legitimately submit scores are
-// the ones with a finish line AND a race timer — LevelFlow, World1,
-// World2 (finishLine.js only fires when scene.raceTimer exists), plus
-// LevelYaya1 (its map has a finish line and _basegame starts the timer
-// on spawn), plus Home and Level2–Level8 (all have finish lines, start
-// the race timer, and have Home scoreboards — Home.js:226+ — and the
-// client sends scene.key), plus World3 (same shape as World 1/2: race
-// timer + finish, built 2026-12-01, not yet pushed). Anything else is
-// forged or stale, not a level that ran out of room — so the old
-// "first 64 level names win" cap is gone: unknown levels are dropped
-// outright on submit, and a real level can never be crowded out by junk
-// keys. (LevelYaya1, Home, and Level2–Level8 have no per-level floor,
-// so they keep the 5s default.)
+const MIN_TIME_BY_LEVEL = { LevelFlow: 30, World1: 30, World2: 30, World3: 30,
+  World4: 30, World5: 30, World6: 30 };
+// Score allowlist: the only levels that can legitimately submit
+// scores are the ones with a finish line AND a race timer —
+// LevelFlow, World1-6, LevelYaya1, Home, and Level2–Level8 (all
+// have finish lines, start the race timer, and have Home
+// scoreboards; the client sends scene.key). Anything else is
+// forged or stale, so unknown levels are dropped outright on
+// submit and a real level can never be crowded out by junk keys.
+// (LevelYaya1, Home, and Level2–Level8 have no per-level floor,
+// so they keep the 5s default.) Stored boards for levels outside
+// this list are still preserved on load — see toScoreStore in
+// scoreStore.js.
 const SCORE_LEVELS = new Set(['LevelFlow', 'World1', 'World2', 'LevelYaya1',
   'Home', 'Level2', 'Level3', 'Level4', 'Level5', 'Level6', 'Level7', 'Level8',
-  'World3']);
-// Stored-score caps: one client must not be able to grow a level's
-// map unboundedly. Real players per level number far fewer than
-// this; the cap only bites on abuse — and a full level now drops its
-// worst time for a faster newcomer instead of rejecting them (see
-// highScoreRequest). The level cap bounds a hostile stored payload
-// (see toScoreStore) — it does not gate submissions, which use
-// SCORE_LEVELS above.
-const MAX_SCORE_PLAYERS_PER_LEVEL = 256;
-const MAX_SCORE_LEVELS = 64;
+  'World3', 'World4', 'World5', 'World6']);
 
-// Rebuild a score record into null-prototype maps, keeping only
-// well-formed entries (string level/player <= 64 chars, finite time).
-// Used for the JSONBin payload, so a hostile key in stored data can
-// never pollute Object.prototype. Enforces the stored-score caps
-// too, so a hostile payload can't smuggle in an unbounded map.
-// NOTE (53227cdf review fix): the allowlist gates *submissions*, not
-// stored data — levels the server doesn't know yet are PRESERVED here,
-// not dropped. The old code skipped any level outside SCORE_LEVELS,
-// so the first debounced PUT after a restart wiped the boards for
-// every level added since the last deploy (Home, Level2–Level8 all
-// lost their stored scores that way). Unknown levels are still fully
-// sanitized (string key, validated players, finite times, capped
-// counts), so a hostile payload can't smuggle junk through either.
-function toScoreStore(record) {
-  const store = Object.create(null);
-  if (!record || typeof record !== 'object') return store;
-  // Prototype-pollution keys are never legitimate board/player
-  // names: preserving them (the 53227cdf fix keeps unknown boards)
-  // shipped a __proto__ board to clients, where Home's plain-object
-  // scoreBoard map threw on every score update.
-  const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-  let levelCount = 0;
-  for (const [level, players] of Object.entries(record)) {
-    if (typeof level !== 'string' || !level || level.length > 64) continue;
-    if (FORBIDDEN_KEYS.has(level)) continue;
-    if (levelCount >= MAX_SCORE_LEVELS) continue;
-    if (!players || typeof players !== 'object') continue;
-    const levelStore = Object.create(null);
-    let playerCount = 0;
-    for (const [player, data] of Object.entries(players)) {
-      if (typeof player !== 'string' || !player || player.length > 64) continue;
-      if (FORBIDDEN_KEYS.has(player)) continue;
-      if (playerCount >= MAX_SCORE_PLAYERS_PER_LEVEL) break;
-      const t = data && typeof data === 'object' ? Number(data.time) : NaN;
-      if (!Number.isFinite(t)) continue;
-      levelStore[player] = { time: t };
-      playerCount += 1;
-    }
-    store[level] = levelStore;
-    levelCount += 1;
-  }
-  return store;
-}
-
-// Load scores from JSONBin at startup
-async function loadHighScores() {
-  // Evan hosts his own instance: with no JSONBin credentials the
-  // server still runs, scores just don't persist.
-  if (!API_KEY || !BIN_ID) {
-    console.log('ℹ️ JSONBin skipped (JSONBIN_KEY/JSONBIN_BIN_ID not set) — high scores will not persist.');
-    return;
-  }
-  try {
-    const res = await fetch(BASE_URL, {
-      headers: { 'X-Master-Key': API_KEY },
-      // A hung JSONBin must not stall startup score loading forever.
-      signal: AbortSignal.timeout(10000),
-    });
-    // fetch resolves on HTTP errors too: a 401/500 body has no
-    // record, and treating it as an empty store would let the first
-    // debounced PUT overwrite the real boards with near-empty ones.
-    if (!res.ok) throw new Error(`JSONBin load HTTP ${res.status}`);
-    const json = await res.json();
-    highScores = toScoreStore(json.record);
-    console.log('✅ High scores loaded from JSONBin');
-  } catch (e) {
-    console.error('❌ Failed to load high scores:', e);
-  }
-}
-
-// Save scores to JSONBin
-async function saveHighScores() {
-  if (!API_KEY || !BIN_ID) return true;
-  try {
-    const res = await fetch(BASE_URL, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Master-Key': API_KEY,
-      },
-      body: JSON.stringify(highScores),
-      // Bounds the SIGTERM flush too: a hung PUT would otherwise
-      // hold shutdown open until Render force-kills the process.
-      signal: AbortSignal.timeout(10000),
-    });
-    // fetch resolves on HTTP errors: without this check a 401/500
-    // logged as "saved" and the dirty flag stayed cleared, so those
-    // scores were silently never retried.
-    if (!res.ok) throw new Error(`JSONBin save HTTP ${res.status}`);
-    console.log('✅ High scores saved to JSONBin');
-    return true;
-  } catch (e) {
-    console.error('❌ Failed to save high scores:', e);
-    return false;
-  }
-}
-
-// Debounced JSONBin save (review fix for 77a17a23): every new score
-// used to fire its own PUT. Now a change only marks the store dirty
-// and a single PUT goes out at most once per SAVE_DEBOUNCE_MS while
-// changes keep coming. A process crash may lose up to ~30s of scores;
-// SIGINT/SIGTERM still flush immediately (see below), so a clean
-// deploy restart loses nothing.
-const SAVE_DEBOUNCE_MS = 30000;
-let scoresDirty = false;
-let scoresSaveTimer = null;
-function scheduleSaveHighScores() {
-  scoresDirty = true;
-  if (scoresSaveTimer) return;
-  scoresSaveTimer = setTimeout(async () => {
-    scoresSaveTimer = null;
-    if (!scoresDirty) return;
-    scoresDirty = false;
-    // A failed save re-marks dirty and re-arms the debounce, so a
-    // transient JSONBin outage retries instead of dropping scores
-    // until the next new one happens to arrive.
-    if (!(await saveHighScores())) scheduleSaveHighScores();
-  }, SAVE_DEBOUNCE_MS);
-  // A pending save must not hold the process open on its own; the
-  // HTTP server is what keeps it alive.
-  scoresSaveTimer.unref?.();
-}
+// The score store itself (load gate, retry/backoff, merge,
+// debounced save) lives in scoreStore.js — see the wipe-risk note
+// there. server.js only validates submissions and wires shutdown.
+const scoreStore = createScoreStore({
+  baseUrl: BASE_URL, apiKey: API_KEY, fetchImpl: fetch,
+});
 
 // App setup
 const app = express();
@@ -218,9 +87,8 @@ const io = new Server(server, {
 });
 
 const players = {};
-// (No file-based score store: the old one assigned the
-// loadHighScores() Promise to a filename and passed it to
-// fs.existsSync, so the path was dead. JSONBin is the only store.)
+// (No file-based score store: JSONBin via scoreStore.js is the
+// only store.)
 
 // Save on shutdown — await the flush before exiting, so a deploy
 // restart (Render sends SIGTERM) doesn't lose the latest scores.
@@ -232,29 +100,18 @@ const players = {};
 // anyway (the process exits right after the listeners run).
 let shutdownFlushDone = false;
 process.on('SIGINT', () => {
-  // Drop any pending debounced save — the flush below covers it.
-  if (scoresSaveTimer) { clearTimeout(scoresSaveTimer); scoresSaveTimer = null; }
   shutdownFlushDone = true;
-  saveHighScores().finally(() => process.exit(0));
+  scoreStore.flush().finally(() => process.exit(0));
 });
 process.on('SIGTERM', () => {
-  if (scoresSaveTimer) { clearTimeout(scoresSaveTimer); scoresSaveTimer = null; }
   shutdownFlushDone = true;
-  saveHighScores().finally(() => process.exit(0));
+  scoreStore.flush().finally(() => process.exit(0));
 });
 process.on('exit', () => {
-  if (!shutdownFlushDone) saveHighScores();
+  if (!shutdownFlushDone) scoreStore.flush();
 });
 
-function getScores() {
-  return Object.entries(highScores).map(([level, players]) => {
-    const sorted = Object.entries(players)
-      .map(([player, data]) => ({ player, time: data.time }))
-      .sort((a, b) => a.time - b.time);
-
-    return { level, scores: sorted };
-  });
-}
+const getScores = () => scoreStore.getScores();
 
 // Item 2/5 — the host for a level is its LONGEST-PRESENT player:
 // the earliest server-stamped scene-entry time among players whose
@@ -683,9 +540,9 @@ io.on('connection', (socket) => {
   // still lives on the receiving client.
   // Enemy types allowed to carry constructs rows (see below).
   const CONSTRUCT_TYPES = new Set(['boss4', 'boss5', 'boss6', 'boss7', 'boss8',
-    'boss9', 'boss10', 'boss11', 'boss12', 'boss13']);
+    'boss9', 'boss10', 'boss11', 'boss12', 'boss13', 'boss14', 'percher']);
   // Highest row state per type (default 0-2); mirrors NetworkManager.
-  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8 };
+  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3 };
   const ENEMY_STATE_FIELDS = ['netId', 'type', 'x', 'y', 'vx', 'vy', 'hp', 'alive',
     'dir', 'flip', 'solid', 'shieldDown', 'constructs', 'surge'];
   socket.on('enemyStateRequest', (payload) => {
@@ -795,13 +652,18 @@ io.on('connection', (socket) => {
     // crumble floors): capped, id/kind/state checked, junk dropped.
     const puzzle = [];
     if (Array.isArray(payload.puzzle)) {
-      for (const row of payload.puzzle.slice(0, 64)) {
+      for (const row of payload.puzzle.slice(0, 128)) {
         if (!row || typeof row !== 'object') continue;
         if (typeof row.id !== 'string' || row.id.length > 48
           || !/^(switch|plate|door|key|crumble):-?\d+:-?\d+$/.test(row.id)) continue;
         if (!row.id.startsWith(row.kind + ':')) continue;
         if (!Number.isInteger(row.state) || row.state < 0 || row.state > 2) continue;
-        puzzle.push({ id: row.id, kind: row.kind, state: row.state });
+        const out = { id: row.id, kind: row.kind, state: row.state };
+        // Timed-switch remaining ms (guests mirror the countdown).
+        if (row.kind === 'switch' && Number.isFinite(row.t)) {
+          out.t = Math.max(0, Math.min(120000, Math.round(row.t)));
+        }
+        puzzle.push(out);
       }
     }
     socket.to(levelRoom(payload.sceneKey)).emit('enemyStateUpdate', {
@@ -856,8 +718,8 @@ io.on('connection', (socket) => {
   // a puzzle interaction to the level host (same pattern as
   // enemyHitRequest). Kind/action combos allowlisted; host applies.
   const PUZZLE_ACTIONS = {
-    switch: 'touch', plate: 'press', key: 'collect',
-    door: 'unlock', crumble: 'stand',
+    switch: ['touch'], plate: ['press', 'release'],
+    key: ['collect'], door: ['unlock'], crumble: ['stand'],
   };
   socket.on('puzzleInteractRequest', (payload) => {
     if (!players[socket.id]) return;
@@ -866,7 +728,7 @@ io.on('connection', (socket) => {
     if (typeof payload.id !== 'string' || payload.id.length > 48
       || !/^(switch|plate|door|key|crumble):-?\d+:-?\d+$/.test(payload.id)) return;
     if (!Object.hasOwn(PUZZLE_ACTIONS, payload.kind)
-      || PUZZLE_ACTIONS[payload.kind] !== payload.action
+      || !PUZZLE_ACTIONS[payload.kind].includes(payload.action)
       || !payload.id.startsWith(payload.kind + ':')) return;
     const sceneKey = players[socket.id].data?.scene;
     if (typeof sceneKey !== 'string' || !sceneKey) return;
@@ -874,9 +736,15 @@ io.on('connection', (socket) => {
     if (!hostId || hostId === socket.id) return;
     const hostSocket = io.sockets.sockets.get(hostId);
     if (!hostSocket) return;
+    // Stamp the sender's last known location so the host can
+    // reject interacts from across the map (applyPuzzleInteract's
+    // ~150px check). Server-known, never trusted from the payload.
+    const loc = players[socket.id].data?.location;
     hostSocket.emit('puzzleInteractUpdate', {
       sender: socket.id, id: payload.id,
       kind: payload.kind, action: payload.action,
+      ...(loc && Number.isFinite(loc.x) && Number.isFinite(loc.y)
+        ? { x: loc.x, y: loc.y } : {}),
     });
   });
 
@@ -939,42 +807,10 @@ io.on('connection', (socket) => {
         ? MIN_TIME_BY_LEVEL[level] : MIN_SCORE_TIME_SECONDS;
       if (typeof level === 'string' && SCORE_LEVELS.has(level)
         && typeof player === 'string' && player && player.length <= 64
+        && !['__proto__', 'constructor', 'prototype'].includes(player)
         && Number.isFinite(parsedTime) && parsedTime >= minTime) {
-        if (!Object.hasOwn(highScores, level)) {
-          // Allowlisted levels always have room — the old 64-level cap
-          // is gone (see SCORE_LEVELS above).
-          highScores[level] = Object.create(null);
-        }
-        const levelScores = highScores[level];
-        if (levelScores) {
-          if (!Object.hasOwn(levelScores, player)) {
-            if (Object.keys(levelScores).length < MAX_SCORE_PLAYERS_PER_LEVEL) {
-              levelScores[player] = { time: parsedTime };
-              changed = true;
-              scheduleSaveHighScores(); // Debounced — one PUT per ~30s
-            } else {
-              // Level full: the newcomer displaces the worst time only
-              // if they beat it. A slower newcomer is dropped, not the
-              // board — so a full board still accepts faster players.
-              let worstPlayer = null;
-              let worstTime = -Infinity;
-              for (const [p, d] of Object.entries(levelScores)) {
-                if (d.time > worstTime) { worstTime = d.time; worstPlayer = p; }
-              }
-              if (worstPlayer !== null && parsedTime < worstTime) {
-                delete levelScores[worstPlayer];
-                levelScores[player] = { time: parsedTime };
-                changed = true;
-                scheduleSaveHighScores();
-              }
-            }
-          } else if (parsedTime < levelScores[player].time) {
-            console.log(`[highScore] ${player} on ${level}: ${parsedTime}`);
-            levelScores[player].time = parsedTime;
-            changed = true;
-            scheduleSaveHighScores(); // Debounced — one PUT per ~30s
-          }
-        }
+        changed = scoreStore.submit(level, player, parsedTime);
+        if (changed) console.log(`[highScore] ${player} on ${level}: ${parsedTime}`);
       }
     }
 
@@ -1021,7 +857,7 @@ io.on('connection', (socket) => {
       || !Number.isFinite(data.damage) || data.damage < 0
       || data.damage > damageCap
       || !Number.isFinite(data.stunDuration)
-      || data.stunDuration < 0 || data.stunDuration > 10000
+      || data.stunDuration < 0 || data.stunDuration > 2000
       || (data.damage === 0 && !(data.stunDuration > 0))) return;
     if (players[socket.id]) {
       //socket.broadcast.emit('pvpDamageUpdate', { id: socket.id, data });
@@ -1146,6 +982,6 @@ if (process.env.ENABLE_REPL === 'true') {
 const PORT = process.env.PORT || 3000;
 
 (async () => {
-  await loadHighScores();
+  await scoreStore.load();
   server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
 })();

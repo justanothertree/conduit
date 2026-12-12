@@ -473,6 +473,13 @@ try {
   });
   let keyHost = false; let keyGuest = false;
   for (let i = 0; i < 30 && !(keyHost && keyGuest); i++) {
+    // Re-pin the guest at the key: it falls past the 64px zone to
+    // the floor below, and a single rejected collect (stale server
+    // location vs the 150px check) would otherwise strand it.
+    await ev(guest, 'World5', () => {
+      const s = window.__conduitGame.scene.getScene('World5');
+      s.player.setPosition(86 * 32 + 16, 80 * 32); s.player.setVelocity(0, 0);
+    });
     await sleep(500); keyHost = await keyState(host); keyGuest = await keyState(guest);
   }
   check('guest key collect syncs host+guest', keyHost && keyGuest,
@@ -525,6 +532,84 @@ try {
   }
   check('guest crumble stand drops floor host+guest', goneHost && goneGuest,
     `host ${goneHost} guest ${goneGuest}`);
+
+  // ---------- co-op pressure plate: guest press, host applies ----
+  // No shipped world has a plate yet, so spawn plate+door directly
+  // on both clients at the same coords (same netId) in EditorLevel.
+  // Also pins the ~150px interact reject: a forged press emitted
+  // from across the arena must not flip the host plate.
+  console.log('mp-test: puzzle sync plate');
+  await gotoScene(A, 'EditorLevel', '#editor-play');
+  await gotoScene(B, 'EditorLevel', '#editor-play');
+  ({ host, guest } = await settle(A, B, 'EditorLevel'));
+  for (const c of [host, guest]) {
+    await ev(c, 'EditorLevel', () => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      const props = (link) => ({ properties: [
+        { name: 'link', type: 'string', value: link }] });
+      s.spawnManager.spawnPressurePlate(1100, 780, props('mptestplate'));
+      s.spawnManager.spawnDoor(1300, 780, { properties: [
+        { name: 'link', type: 'string', value: 'mptestplate' },
+        { name: 'height', type: 'int', value: 4 }] });
+      s.player.alive = true; s.player.health = 999; s.player.iFrame = true;
+      s.player.setPosition(700, 780); s.player.setVelocity(0, 0);
+    });
+  }
+  const plateState = (c) => ev(c, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const plate = s.puzzleBus?.pieces.find((q) => q.netKind === 'plate'
+      && q.link === 'mptestplate');
+    const door = s.puzzleBus?.pieces.find((q) => q.link === 'mptestplate'
+      && q.openAmount !== undefined);
+    return { on: !!plate?.on, door: (door?.openAmount ?? 0) > 0.9 };
+  });
+  // Forged press from far away (guest at x700, plate at x1100):
+  // server stamps the guest location, host must reject >150px.
+  await sleep(1500); // guest location syncs to server
+  await ev(guest, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const plate = s.puzzleBus.pieces.find((q) => q.netKind === 'plate'
+      && q.link === 'mptestplate');
+    s.network.socket.emit('puzzleInteractRequest',
+      { id: plate.netId, kind: 'plate', action: 'press' });
+  });
+  await sleep(1200);
+  const forged = await plateState(host);
+  check('far forged plate press rejected on host', !forged.on,
+    JSON.stringify(forged));
+  // Guest stands on the plate: host plate on + door opens, and
+  // stays on without flicker while the guest stands there.
+  await ev(guest, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.player.setPosition(1100, 760); s.player.setVelocity(0, 0);
+  });
+  let plateHost = { on: false, door: false };
+  let plateGuest = { on: false, door: false };
+  for (let i = 0; i < 30 && !(plateHost.on && plateHost.door && plateGuest.on); i++) {
+    await sleep(500);
+    plateHost = await plateState(host); plateGuest = await plateState(guest);
+  }
+  check('guest plate press opens door host+guest',
+    plateHost.on && plateHost.door && plateGuest.on,
+    `host ${JSON.stringify(plateHost)} guest ${JSON.stringify(plateGuest)}`);
+  let flicker = false;
+  for (let i = 0; i < 8; i++) {
+    await sleep(250);
+    if (!(await plateState(host)).on) flicker = true;
+  }
+  check('host plate holds steady while guest stands (no flicker)', !flicker);
+  // Guest steps off: plate + door close again.
+  await ev(guest, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.player.setPosition(700, 780); s.player.setVelocity(0, 0);
+  });
+  let closed = false;
+  for (let i = 0; i < 20 && !closed; i++) {
+    await sleep(400);
+    const st = await plateState(host);
+    closed = !st.on && !st.door;
+  }
+  check('guest stepping off closes plate+door on host', closed);
 } catch (e) {
   failures.push(`harness: ${e.message.split('\n')[0]}`);
   console.log(`  FAIL harness — ${e.message.split('\n')[0]}`);

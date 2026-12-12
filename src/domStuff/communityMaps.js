@@ -141,6 +141,14 @@ async function api(path, options = {}) {
             (data && typeof data.error === 'string' && data.error)
             || `Map server error (HTTP ${res.status}).`);
     }
+    // Every endpoint answers with a JSON object. A 200 that isn't
+    // one (captive-portal/proxy HTML, truncated body) would otherwise
+    // reach destructuring callers as null and surface as a raw
+    // TypeError instead of a message they know how to show.
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        throw new Error('The map server sent an unexpected response. '
+            + 'Try again in a bit.');
+    }
     return data;
 }
 

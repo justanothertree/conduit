@@ -1,4 +1,6 @@
-/* World 3 checkpoint pick panel. DOM overlay (not canvas) so taps land
+/* World 3 checkpoint pick panel + World 6 weapon-mod panel
+   (same construction, shared classes; #world6-mod mirrors every
+   selector below). DOM overlay (not canvas) so taps land
    reliably on phones: z-index 20 sits above the touch overlay (z-index
    10), same construction as the shard shop — the accent is rose-pink
    (#FF2D78), World 3's portal tint, instead of the shop's cyan. The
@@ -6,7 +8,7 @@
    and the padding respects the safe-area insets so the options never
    sit under a notch or a home indicator. */
 
-#world3-pick {
+#world3-pick, #world6-mod {
     position: fixed;
     inset: 0;
     z-index: 20;
@@ -16,14 +18,14 @@
     pointer-events: none;
 }
 
-#world3-pick .wp-backdrop {
+#world3-pick .wp-backdrop, #world6-mod .wp-backdrop {
     position: absolute;
     inset: 0;
     background: rgba(0, 0, 0, 0.55);
     pointer-events: auto;
 }
 
-#world3-pick .wp-panel {
+#world3-pick .wp-panel, #world6-mod .wp-panel {
     position: relative;
     box-sizing: border-box;
     pointer-events: auto;
@@ -43,7 +45,7 @@
     box-shadow: 0 0 24px rgba(255, 45, 120, 0.25);
 }
 
-#world3-pick .wp-head {
+#world3-pick .wp-head, #world6-mod .wp-head {
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -53,7 +55,7 @@
     margin-bottom: 4px;
 }
 
-#world3-pick .wp-close {
+#world3-pick .wp-close, #world6-mod .wp-close {
     background: none;
     border: 2px solid #FF2D78;
     border-radius: 8px;
@@ -65,13 +67,13 @@
     cursor: pointer;
 }
 
-#world3-pick .wp-sub {
+#world3-pick .wp-sub, #world6-mod .wp-sub {
     font-size: 15px;
     color: #9db8cc;
     margin-bottom: 12px;
 }
 
-#world3-pick .wp-option {
+#world3-pick .wp-option, #world6-mod .wp-option {
     display: block;
     width: 100%;
     min-height: 56px;
@@ -86,36 +88,36 @@
     cursor: pointer;
 }
 
-#world3-pick .wp-option:active {
+#world3-pick .wp-option:active, #world6-mod .wp-option:active {
     border-color: #FF2D78;
 }
 
-#world3-pick .wp-option:disabled {
+#world3-pick .wp-option:disabled, #world6-mod .wp-option:disabled {
     background: #2a3442;
     color: #8a9bb0;
     cursor: default;
 }
 
-#world3-pick .wp-name {
+#world3-pick .wp-name, #world6-mod .wp-name {
     display: block;
     font-size: 17px;
     font-weight: bold;
 }
 
-#world3-pick .wp-pips {
+#world3-pick .wp-pips, #world6-mod .wp-pips {
     color: #FF2D78;
     letter-spacing: 2px;
     font-size: 15px;
 }
 
-#world3-pick .wp-desc {
+#world3-pick .wp-desc, #world6-mod .wp-desc {
     display: block;
     font-size: 14px;
     color: #9db8cc;
     margin-top: 2px;
 }
 
-#world3-pick .wp-note {
+#world3-pick .wp-note, #world6-mod .wp-note {
     margin-top: 12px;
     font-size: 13px;
     color: #6b839a;
@@ -124,7 +126,7 @@
 
 /* Keyboard focus must be visible inside the modal panel. */
 #world3-pick button:focus-visible,
-#world3-pick .wp-panel:focus-visible {
+#world3-pick .wp-panel:focus-visible, #world6-mod .wp-panel:focus-visible {
     outline: 3px solid #66ffee;
     outline-offset: 2px;
 }

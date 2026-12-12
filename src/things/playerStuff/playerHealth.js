@@ -6,6 +6,7 @@
 import GameManager from "../GameManager.js";
 import { playSound } from "../soundUtils.js";
 import { world3PickDamageTakenMult } from "../world3Picks.js";
+import { world6ModDamageTakenMult } from "../world6Mods.js";
 
 export function playerAdjustHealth(player, amount) {
 
@@ -42,7 +43,8 @@ export function playerTakeDamage(player, x, y, damage, stunDuration, actor) {
     // 0 damage is stun/knockback-only: Guard's min-1 applies to
     // damaging hits only, never invents damage from a 0 hit.
     damage = damage > 0
-        ? Math.max(1, Math.round(damage * world3PickDamageTakenMult()))
+        ? Math.max(1, Math.round(damage * world3PickDamageTakenMult()
+            * world6ModDamageTakenMult()))
         : 0;
 
     player.hitCD = true;

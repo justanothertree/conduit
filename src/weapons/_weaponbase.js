@@ -1,6 +1,7 @@
 import GameManager from "../things/GameManager.js";
 import { playHitSound, playSound } from "../things/soundUtils.js";
 import { world3PickCooldownMult, world3PickDamageMult } from "../things/world3Picks.js";
+import { world6ModCooldownMult, world6ModDamageMult } from "../things/world6Mods.js";
 
 export default class WeaponBase {
     constructor(scene, player, baseDamage = 1) {
@@ -46,7 +47,7 @@ export default class WeaponBase {
     // live reads, so a pick bought mid-run applies to the next swing.
     shardDamageMult() {
         const lvl = GameManager.upgrades?.shardShop?.damage ?? 0;
-        return (1 + 0.10 * lvl) * world3PickDamageMult();
+        return (1 + 0.10 * lvl) * world3PickDamageMult() * world6ModDamageMult();
     }
 
     // Shard-shop Cooldown line: -10% weapon cooldown per purchased level
@@ -55,7 +56,7 @@ export default class WeaponBase {
     // on top.
     shardCooldownMult() {
         const lvl = GameManager.upgrades?.shardShop?.cooldown ?? 0;
-        return (1 - 0.10 * lvl) * world3PickCooldownMult();
+        return (1 - 0.10 * lvl) * world3PickCooldownMult() * world6ModCooldownMult();
     }
 
     // Shard-shop Multishot line: +1 shurikan per throw per purchased

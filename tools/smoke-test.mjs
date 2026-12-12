@@ -288,6 +288,85 @@ try {
     console.log(`  ${ok ? 'ok' : 'FAIL'} World5: ${name}`);
     if (!ok) failures.push(`World5: ${name}`);
   }
+  // --- World 6: plate opens gate, boss14 arena lock + stuck window ---
+  const w6errors = await bootScene(page, 'World6');
+  if (w6errors.length) failures.push(`World6 boot: ${w6errors.join(' | ')}`);
+  const w6 = await page.evaluate(async () => {
+    const scene = window.__conduitGame.scene.getScene('World6');
+    const boss = [...scene.spawnManager.netEnemies.values()]
+      .find((e) => e.netType === 'boss14');
+    const percher = [...scene.spawnManager.netEnemies.values()]
+      .find((e) => e.netType === 'percher');
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const pieces = scene.puzzleBus?.pieces ?? [];
+    const gate = pieces.find((p) => p.link === 'gate6'
+      && p.openAmount !== undefined);
+    // Headless game time runs ~5x slow under CPU caps; the boss
+    // cycle is ~7s of game time. Speed the scene clock so the
+    // poll below finishes in wall-clock reason.
+    scene.time.timeScale = 4;
+    scene.player.health = 999;
+    scene.player.iFrame = true;
+    // Stand on the plate (tile 73,65): gate door must open.
+    let gateOpen = false;
+    for (let i = 0; i < 16 && !gateOpen; i++) {
+      scene.player.setPosition(73 * 32 + 16, 65 * 32);
+      scene.player.setVelocity(0, 0);
+      await sleep(300);
+      gateOpen = !!gate && gate.openAmount > 0.9;
+    }
+    // Arena entry (floor, tile 126,73): intro + lock, then drive
+    // the boss through a full cycle by hand — preUpdate is the
+    // real per-frame path, so poll modes instead of faking them.
+    // Park the player on the mid ledge; watch swing -> drop ->
+    // stuck, and confirm damage only lands while stuck.
+    scene.player.setPosition(141 * 32, 66 * 32);
+    scene.player.setVelocity(0, 0);
+    await sleep(1200);
+    const arenaLock = !!boss && boss.introShown === true
+      && Array.isArray(boss._arenaLockZones)
+      && boss._arenaLockZones.length > 0;
+    let sawSwing = false;
+    let sawStuck = false;
+    let guardedHit = null;
+    let stuckHit = null;
+    if (boss) {
+      const hp0 = boss.health;
+      guardedHit = boss.TakeDamage(0, 0, 10, 0, false, false) === false
+        && boss.health === hp0;
+      for (let i = 0; i < 90 && !sawStuck; i++) {
+        await sleep(400);
+        if (boss.mode === 'swing' || boss.mode === 'swingTele') sawSwing = true;
+        if (boss.mode === 'stuck') {
+          sawStuck = true;
+          const before = boss.health;
+          stuckHit = boss.TakeDamage(0, 0, 10, 0, false, false) === true
+            && boss.health === before - 10;
+        }
+        // Keep the player alive + on the mid ledge through the cycle.
+        scene.player.health = 999;
+        if (scene.player.y > 72 * 32) {
+          scene.player.setPosition(141 * 32, 66 * 32);
+          scene.player.setVelocity(0, 0);
+        }
+      }
+    }
+    return {
+      boss: !!boss, percher: !!percher, gateOpen, arenaLock,
+      sawSwing, sawStuck, guardedHit, stuckHit,
+    };
+  });
+  for (const [name, ok] of [['boss14 present', w6.boss],
+      ['percher present', w6.percher],
+      ['plate opens gate6', w6.gateOpen],
+      ['arena intro + lock', w6.arenaLock],
+      ['boss swings', w6.sawSwing],
+      ['boss sticks after drop', w6.sawStuck],
+      ['shielded outside stuck window', w6.guardedHit],
+      ['damage lands while stuck', w6.stuckHit]]) {
+    console.log(`  ${ok ? 'ok' : 'FAIL'} World6: ${name}`);
+    if (!ok) failures.push(`World6: ${name}`);
+  }
 } finally {
   await browser.close();
   server.close();

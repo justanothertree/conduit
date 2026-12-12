@@ -195,6 +195,21 @@ export default class Home extends BaseGame {
                 tint: 0x2dd4bf,
                 targetScene: 'World5',
             },
+            // World 6 — Percher terraces + Counterweight. Violet,
+            // east of spawn on the lower floor (top y=3360) below
+            // the plaza edge: walking east off the plaza drops you
+            // in front of it. 304px from the World 4 portal with
+            // 160px of vertical separation, so the 140px boxes
+            // never overlap the player at once. Checked against
+            // tilemapHome.json: floor solid rows 105-106, headroom
+            // rows 97-104 under the row-95 platform.
+            portalWorld6: {
+                x: 3650,
+                y: 3250,
+                tex: 'portal3',
+                tint: 0xa78bfa,
+                targetScene: 'World6',
+            },
         }
 
         Object.entries(this.portalData).forEach(([key, data]) => {
@@ -237,6 +252,11 @@ export default class Home extends BaseGame {
         this.add.text(1150, 3010, 'WORLD 5', {
             fontSize: '18px',
             color: '#2dd4bf',
+            fontStyle: 'bold',
+        }).setOrigin(.5);
+        this.add.text(3650, 3170, 'WORLD 6', {
+            fontSize: '18px',
+            color: '#a78bfa',
             fontStyle: 'bold',
         }).setOrigin(.5);
 
@@ -316,6 +336,14 @@ export default class Home extends BaseGame {
                 case 'World5':
                     x = this.portalData['portalWorld5'].x;
                     y = this.portalData['portalWorld5'].y;
+                    break;
+                case 'World6':
+                    x = this.portalData['portalWorld6'].x;
+                    y = this.portalData['portalWorld6'].y;
+                    break;
+                case 'World4':
+                    x = this.portalData['portalWorld4'].x;
+                    y = this.portalData['portalWorld4'].y;
                     break;
                 case 'Level2':
                     x = this.portalData['portal2'].x;

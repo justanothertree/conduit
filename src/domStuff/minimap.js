@@ -108,7 +108,7 @@ const ICON_KINDS = new Map([
     ['spawnBoss3', 'boss'], ['spawnMiniboss', 'boss'],
     ['spawnBoss4', 'boss'], ['spawnBoss5', 'boss'],
     ['spawnBoss6', 'boss'], ['spawnBoss7', 'boss'], ['spawnBoss8', 'boss'],
-    ['spawnBoss9', 'boss'], ['spawnBoss10', 'boss'], ['spawnBoss11', 'boss'], ['spawnBoss12', 'boss'], ['spawnBoss13', 'boss'],
+    ['spawnBoss9', 'boss'], ['spawnBoss10', 'boss'], ['spawnBoss11', 'boss'], ['spawnBoss12', 'boss'], ['spawnBoss13', 'boss'], ['spawnBoss14', 'boss'], ['spawnPercher', 'enemy'],
 ]);
 
 const ICON_STYLE = {
@@ -117,6 +117,7 @@ const ICON_STYLE = {
     portal: ['#c86bff', 3.5],
     finish: ['#ffffff', 4],
     boss: ['#ff5050', 4],
+    enemy: ['#fbbf24', 2.5],
 };
 
 function draw() {
