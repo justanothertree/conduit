@@ -1,5 +1,6 @@
 // domPanels.js — the DOM overlay panels (inventory, shard shop,
-// World 3 pick panel) and the one place that enumerates them.
+// World 3 pick panel, World 6 mod panel) and the one place that
+// enumerates them.
 //
 // While any of these is open, game input pauses: per-frame input
 // (playerInput), the touch overlay (TouchControls), the Esc-menu
@@ -12,7 +13,7 @@
 // T/R could transition the scene and strand a panel over the next
 // one). A future panel only needs its id added here.
 export const DOM_PANEL_IDS = ['inventory-panel', 'shard-shop', 'world3-pick',
-    'community-maps', 'community-finish'];
+    'world6-mod', 'community-maps', 'community-finish'];
 
 // Is any DOM panel open? `exceptId` ignores one panel — the C key
 // opens the inventory, so it must not block on the inventory itself,

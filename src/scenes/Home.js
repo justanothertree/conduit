@@ -341,10 +341,6 @@ export default class Home extends BaseGame {
                     x = this.portalData['portalWorld6'].x;
                     y = this.portalData['portalWorld6'].y;
                     break;
-                case 'World4':
-                    x = this.portalData['portalWorld4'].x;
-                    y = this.portalData['portalWorld4'].y;
-                    break;
                 case 'Level2':
                     x = this.portalData['portal2'].x;
                     y = this.portalData['portal2'].y;

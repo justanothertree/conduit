@@ -96,6 +96,10 @@ export function openWorld6ModPanel({ checkpointIndex, scene } = {}) {
         </div>`;
     document.body.appendChild(root);
     root.querySelector('.wp-close').onclick = closeWorld6ModPanel;
+    // Backdrop tap closes without choosing, like the World 3 pick
+    // panel and every other DOM panel — on a phone the × is the
+    // smallest target on screen.
+    root.querySelector('.wp-backdrop').onclick = closeWorld6ModPanel;
     scene?.events?.once('shutdown', closeWorld6ModPanel);
     renderModPanel(root, checkpointIndex);
     activateModal(root, root.querySelector('.wp-panel'), null,
