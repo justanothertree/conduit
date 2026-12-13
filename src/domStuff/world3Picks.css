@@ -125,7 +125,7 @@
 }
 
 /* Keyboard focus must be visible inside the modal panel. */
-#world3-pick button:focus-visible,
+#world3-pick button:focus-visible, #world6-mod button:focus-visible,
 #world3-pick .wp-panel:focus-visible, #world6-mod .wp-panel:focus-visible {
     outline: 3px solid #66ffee;
     outline-offset: 2px;

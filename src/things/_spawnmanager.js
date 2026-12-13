@@ -14,7 +14,9 @@ import Boss11 from "./enemyBoss11.js"
 import Boss12, { Boss12Body } from "./enemyBoss12.js";
 import Boss13 from "./enemyBoss13.js"
 import Boss14 from "./enemyBoss14.js"
+import Boss15 from "./enemyBoss15.js"
 import Percher from "./enemyPercher.js"
+import Serpent from "./enemySerpent.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
 import Charger from "./enemyCharger.js"
@@ -82,6 +84,11 @@ const GROUP_DEFS = [
     // Percher: no gravity (perch/dive/return are scripted), walls
     // on so the dive thuds into terrain.
     ['percherGroup', Percher, { allowGravity: false }, 'enemyHit', true, true],
+    // Floodwarden floats on its chains like the Counterweight.
+    ['boss15Group', Boss15, { allowGravity: false }, 'enemyHit', true, false],
+    // Coil Serpent: gravity ground enemy, walls on so the lunge
+    // thuds into terrain and lands.
+    ['serpentGroup', Serpent, {}, 'enemyHit', true, true],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
     ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
@@ -133,6 +140,8 @@ const REMOTE_SPAWNS = [
     ['boss13', 'spawnBoss13', false],
     ['boss14', 'spawnBoss14', false],
     ['percher', 'spawnPercher', true],
+    ['boss15', 'spawnBoss15', false],
+    ['serpent', 'spawnSerpent', true],
     ['miniboss', 'spawnMiniboss', false],
 ];
 
@@ -442,6 +451,11 @@ export default class SpawnManager {
         return this._spawnBoss(this.boss14Group, 'boss14', x, y, obj, Boss14.MAX_HEALTH, 'boss14RewardPaid', isRemote, id);
     }
 
+    // The Floodwarden (World 7 vertical arena: tide lines + core window).
+    spawnBoss15(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss15Group, 'boss15', x, y, obj, Boss15.MAX_HEALTH, 'boss15RewardPaid', isRemote, id);
+    }
+
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —
     // bomb spreads, then aimed fans). A per-run set piece guarding the
     // antechamber before the Iron Warden — unlike regular bombers it does
@@ -608,6 +622,12 @@ export default class SpawnManager {
     // climb back (Percher class). Pooled like the harrier.
     spawnPercher(x, y, obj, health = 16, isRemote = false, id = null) {
         return this._spawnPooledFromProps(this.percherGroup, Percher, 'percher', x, y, obj, health, isRemote, id);
+    }
+
+    // World 7 hooded serpent: rears, telegraphed arc lunge, coil
+    // recoil (Serpent class). Pooled like the percher.
+    spawnSerpent(x, y, obj, health = 20, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.serpentGroup, Serpent, 'serpent', x, y, obj, health, isRemote, id);
     }
 
     // One swarmer, for the splitter's death split (see Splitter.die):

@@ -21,7 +21,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const DANGER = /^(spawn(Boss|Miniboss|Duck|Bat|Charger|Bomber|Turret|Spitter|Swarmer|Splitter|Harrier|Aegis|Wisp|Needler|Sunman|Laser|Spikes))/;
+const DANGER = /^(spawn(Boss|Miniboss|Duck|Bat|Charger|Bomber|Turret|Spitter|Swarmer|Splitter|Harrier|Aegis|Wisp|Needler|Percher|Serpent|Sunman|Laser|Spikes))/;
 const LAVA_GID = 329;
 
 export function parseMap(map) {

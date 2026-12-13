@@ -21,10 +21,10 @@ import { changeCollision } from '../myFunctions.js';
 const SPAWN_ALLOWLIST = new Set([
   'spawnAegis', 'spawnBat', 'spawnBomber', 'spawnBooster', 'spawnBoss',
   'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5', 'spawnBoss6',
-  'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnCard', 'spawnCharger',
+  'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss15', 'spawnCard', 'spawnCharger',
   'spawnCheckpoint', 'spawnCoin', 'spawnDashBuff', 'spawnDuck',
   'spawnFinishLine', 'spawnHarrier', 'spawnLaser', 'spawnMiniboss',
-  'spawnNeedler', 'spawnPercher', 'spawnPlayer', 'spawnPortal', 'spawnShard',
+  'spawnNeedler', 'spawnPercher', 'spawnPlayer', 'spawnPortal', 'spawnSerpent', 'spawnShard',
   'spawnSourceBlock', 'spawnSpitter', 'spawnSplitter', 'spawnSunman',
   'spawnSwarmer', 'spawnText', 'spawnTurret', 'spawnWisp',
   // Interaction pieces (puzzlePieces.js).
@@ -39,7 +39,7 @@ const SPAWN_ALLOWLIST = new Set([
 const ENEMY_SPAWN_NAMES = new Set([
   'spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
   'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
-  'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher',
+  'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent',
   'spawnSunman', 'spawnMiniboss',
   'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
   'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',

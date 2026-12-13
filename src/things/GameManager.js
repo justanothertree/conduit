@@ -102,6 +102,7 @@ const DEFAULT_FLAGS = {
     world4Complete: false,
     world5Complete: false,
     world6Complete: false,
+    world7Complete: false,
     // One-time boss bounties / first-kill loot (enemyBoss.js,
     // enemyBoss2.js, enemyMiniboss.js, enemyBoss3.js) and the daily
     // bonus card claim stamp (Home.js) — all persisted through the save.
@@ -125,6 +126,8 @@ const DEFAULT_FLAGS = {
     boss13RewardPaid: false,
     boss14RewardPaid: false,
     boss14LootDropped: false,
+    boss15RewardPaid: false,
+    boss15LootDropped: false,
     bonusCard: 0,
 };
 
@@ -219,13 +222,14 @@ const LEGIT_SHARD_IDS = new Set([
     // w4/w5 were missing here (found 2026-12-12): their shards
     // were dropped by sanitize on every load, so the ◆ counters
     // and shard-shop pool lost them after a reload.
-    ...['flow', 'w1', 'w2', 'w3', 'w4', 'w5', 'w6'].flatMap((p) =>
+    ...['flow', 'w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7'].flatMap((p) =>
         Array.from({ length: 12 }, (_, i) => `${p}-${String(i + 1).padStart(2, '0')}`)),
     'bossloot-1', 'bossloot-2',
     'w1boss-1', 'w1boss-2',
     'miniboss-1', 'miniboss-2',
     'w3boss-1', 'w3boss-2',
     'w6boss-1', 'w6boss-2',
+    'w7boss-1', 'w7boss-2',
 ]);
 
 function sanitizeShardIds(v) {
@@ -312,6 +316,24 @@ function sanitizeUpgrades(v) {
             // The one active World 6 weapon mod (world6Mods.js):
             // only a known key survives; anything else = no mod.
             if (['ember', 'gale', 'thorn'].includes(val)) out.world6Mod = val;
+        } else if (k === 'world7Mod') {
+            // The second mod slot (World 7 checkpoints, world6Mods.js):
+            // only a known key survives, and never the same mod as
+            // slot 1 — a duplicate pair is a hand edit, drop slot 2.
+            // (Slot 1 is read from the raw upgrades object because
+            // key order in the save is not guaranteed.)
+            if (['ember', 'gale', 'thorn'].includes(val)
+                && val !== v.world6Mod) out.world7Mod = val;
+        } else if (k === 'world7ModClaims') {
+            // { 0: true, ... } — claimed World 7 checkpoint second-
+            // slot choices, strict booleans on indices 0..3.
+            if (!isObj(val)) continue;
+            const claims = {};
+            for (const [ck, cv] of Object.entries(val)) {
+                const idx = Number(ck);
+                if (Number.isInteger(idx) && idx >= 0 && idx <= 3 && cv === true) claims[idx] = true;
+            }
+            out.world7ModClaims = claims;
         } else if (k === 'world6ModClaims') {
             // { 0: true, ... } — claimed World 6 checkpoint mod
             // choices, strict booleans on indices 0..3, same shape
@@ -355,6 +377,7 @@ function sanitizeFlags(v) {
         world4Complete: v.world4Complete === true,
         world5Complete: v.world5Complete === true,
         world6Complete: v.world6Complete === true,
+        world7Complete: v.world7Complete === true,
         // One-time boss bounties and first-kill loot: same class of
         // bug — dropping them on load re-paid the 500 bounty and
         // re-armed the first-kill loot after every reload (die() pays
@@ -381,6 +404,8 @@ function sanitizeFlags(v) {
         boss13RewardPaid: v.boss13RewardPaid === true,
         boss14RewardPaid: v.boss14RewardPaid === true,
         boss14LootDropped: v.boss14LootDropped === true,
+        boss15RewardPaid: v.boss15RewardPaid === true,
+        boss15LootDropped: v.boss15LootDropped === true,
         // Daily bonus card claim stamp (a midnight timestamp, Home.js
         // spawnBonusCard): without it the daily CardDaily respawned on
         // every reload and could be claimed once per boot. A finite

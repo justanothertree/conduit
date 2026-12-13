@@ -210,6 +210,21 @@ export default class Home extends BaseGame {
                 tint: 0xa78bfa,
                 targetScene: 'World6',
             },
+            // World 7 — Coil Serpents + Floodwarden. Cyan, on the
+            // plaza top (y=3200) between the World 5 (1150) and
+            // World 2 (1700) portals: 275px from each, so the
+            // 140px boxes leave 135px gaps a 115px player body
+            // cannot span two at once (see the freeze note below).
+            // Checked against tilemapHome.json: floor solid rows
+            // 100-101 under it, headroom open above; its
+            // scoreboard needs a custom offset (BOARD_OFFSETS).
+            portalWorld7: {
+                x: 1425,
+                y: 3090,
+                tex: 'portal3',
+                tint: 0x22d3ee,
+                targetScene: 'World7',
+            },
         }
 
         Object.entries(this.portalData).forEach(([key, data]) => {
@@ -257,6 +272,11 @@ export default class Home extends BaseGame {
         this.add.text(3650, 3170, 'WORLD 6', {
             fontSize: '18px',
             color: '#a78bfa',
+            fontStyle: 'bold',
+        }).setOrigin(.5);
+        this.add.text(1425, 3010, 'WORLD 7', {
+            fontSize: '18px',
+            color: '#22d3ee',
             fontStyle: 'bold',
         }).setOrigin(.5);
 
@@ -341,6 +361,10 @@ export default class Home extends BaseGame {
                     x = this.portalData['portalWorld6'].x;
                     y = this.portalData['portalWorld6'].y;
                     break;
+                case 'World7':
+                    x = this.portalData['portalWorld7'].x;
+                    y = this.portalData['portalWorld7'].y;
+                    break;
                 case 'Level2':
                     x = this.portalData['portal2'].x;
                     y = this.portalData['portal2'].y;
@@ -383,7 +407,30 @@ export default class Home extends BaseGame {
                 this.scoreBoard[obj.level].destroy();
             }
 
-            const board = new ScoreBoard(this, x + 100, y - 125, obj.scores);
+            // Board is 200x250 from its origin (scoreBoard.js), so
+            // the default (+100,-125) spans portalX+100..+300 by
+            // portalY-125..+125. Two boards need their own offset:
+            // World 4's default span (3500-3700 x 2965-3215) sat
+            // over the WORLD 6 label (3650,3170) and the top of
+            // its portal below the plaza edge — raised so its
+            // bottom (3090) clears both. World 6's default bottom
+            // (3375) sank 15px into its floor (top y=3360) —
+            // raised 20px to sit 5px above the floor, still below
+            // the row-95 platform underside (3104) east of it.
+            // World 7 sits between the World 5 and World 2
+            // portals: the default east offset would cover the
+            // World 2 portal (1700,3090) and the west offset the
+            // World 5 portal (1150,3090), so its board hangs
+            // above its own portal instead (1325-1525 x
+            // 2705-2955) — clear of the WORLD 7 label (3010),
+            // the World 5 board top (2965) and both neighbours.
+            const BOARD_OFFSETS = {
+                World4: [100, -250],
+                World6: [100, -145],
+                World7: [-100, -385],
+            };
+            const [offX, offY] = BOARD_OFFSETS[obj.level] ?? [100, -125];
+            const board = new ScoreBoard(this, x + offX, y + offY, obj.scores);
             this.add.existing(board);
             this.scoreBoard[obj.level] = board;
         });

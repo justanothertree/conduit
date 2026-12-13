@@ -11,7 +11,7 @@ import { puzzleSnapshot, applyPuzzleSnapshot, applyPuzzleInteract }
 // else in a state packet is dropped, never spawned.
 const ENEMY_TYPES = new Set([
   'duck', 'bat', 'sunman', 'turret', 'charger', 'bomber',
-  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9', 'boss10', 'boss11', 'boss12', 'boss12b', 'boss13', 'boss14', 'percher',
+  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9', 'boss10', 'boss11', 'boss12', 'boss12b', 'boss13', 'boss14', 'percher', 'boss15', 'serpent',
   'swarmer', 'spitter',
   // Review fix for 77a17a23: World 2's splitter + harrier were missing
   // here, so non-hosts dropped their state packets and World 2
@@ -23,7 +23,7 @@ const ENEMY_TYPES = new Set([
 // Highest constructs-row state per boss (default 0-2). Must match
 // server.js CONSTRUCT_MAX_STATE. boss7 Duelist strike areas 0-3; Yalo
 // bosses 9-13 encode several construct kinds in the state.
-const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3 };
+const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1 };
 const ENEMY_BROADCAST_HZ_MS = 83; // ~12Hz host broadcast
 const ENEMY_MAX_ENTRIES = 48; // per-tick cap (levels hold 17–24)
 const ENEMY_FULL_EVERY_TICKS = 12; // full snapshot ~1s, deltas between
@@ -42,9 +42,21 @@ const HOST_SILENCE_MS = 3000; // host failover: no state for this long = gone
 // than a single burst flushed when a throttled tab wakes.
 // HOST_STREAK_GAP_MS: a gap longer than this breaks the returning
 // host's liveness streak and restarts it.
+// Slow retake: a stamp host that resumes but keeps gapping 1-3s
+// (a loaded tab whose 83ms broadcast interval is starved, never
+// silent for HOST_SILENCE_MS) could never complete the 2s steady
+// streak, so the failover host held authority forever and two
+// clients both believed they were host indefinitely (mp-test
+// three-client settle, under headless load). After the hold, such
+// a host also retakes once it has been continuously non-silent
+// (no gap over HOST_SILENCE_MS) for HOST_RETAKE_SLOW_MS and a
+// packet has just arrived — 15s of never going silent is not a
+// wake-up burst, and the freshness check stops a burst-then-
+// silence host retaking on elapsed time alone.
 const HOST_HOLD_MS = 10000;
 const HOST_RETAKE_MS = 2000;
 const HOST_STREAK_GAP_MS = 1000;
+const HOST_RETAKE_SLOW_MS = 15000;
 
 export default class NetworkManager extends Phaser.Events.EventEmitter {
   static instance;
@@ -82,9 +94,12 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     // effective host last stopped being the stamp host (the hold
     // clock runs from here); _stampHostStreakStart is when the
     // stamp host's current run of steady packets began (yield-back
-    // needs HOST_RETAKE_MS of it). Both reset on scene change.
+    // needs HOST_RETAKE_MS of it); _stampHostAliveSince is when its
+    // current run of never-silent packets began (slow yield-back,
+    // HOST_RETAKE_SLOW_MS). All reset on scene change.
     this._failoverAt = null;
     this._stampHostStreakStart = null;
+    this._stampHostAliveSince = null;
     // Item 3 — blanket puppet switch is pending until the first real
     // host state packet proves a host is broadcasting. Starts true:
     // a client that loads straight into a shared level puppets on
@@ -503,10 +518,16 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     if (now - this._failoverAt < HOST_HOLD_MS) return failover;
     // After the hold, yield back only on sustained stamp-host
     // liveness — steady packets for HOST_RETAKE_MS with no gap
-    // over HOST_STREAK_GAP_MS.
-    if (this._stampHostStreakStart
-      && now - this._stampHostStreakStart >= HOST_RETAKE_MS
-      && now - this._hostStateSeenAt <= HOST_STREAK_GAP_MS) {
+    // over HOST_STREAK_GAP_MS, or the slow path: never silent
+    // (no gap over HOST_SILENCE_MS) for HOST_RETAKE_SLOW_MS with
+    // a packet just arrived. Without the slow path a resumed
+    // host gapping 1-3s under load never retook and dual-host
+    // persisted indefinitely.
+    if (now - this._hostStateSeenAt <= HOST_STREAK_GAP_MS
+      && ((this._stampHostStreakStart
+        && now - this._stampHostStreakStart >= HOST_RETAKE_MS)
+        || (this._stampHostAliveSince
+          && now - this._stampHostAliveSince >= HOST_RETAKE_SLOW_MS))) {
       return stampHost;
     }
     return failover;
@@ -549,6 +570,7 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       this._lastStampHost = stamp;
       this._hostStateSeenAt = undefined;
       this._stampHostStreakStart = null;
+      this._stampHostAliveSince = null;
     }
     const eff = this.getEffectiveHostId();
     // Item 8b — maintain the failover window: when the effective
@@ -599,6 +621,7 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     this._lastStampHost = undefined;
     this._failoverAt = null;
     this._stampHostStreakStart = null;
+    this._stampHostAliveSince = null;
     // A level change clears the preserved dead set — re-entry is a
     // fresh run. A same-scene restart (host death) keeps it.
     if (this._preservedDead && this._preservedDeadScene !== scene?.scene?.key) {
@@ -919,6 +942,12 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       if (!this._stampHostStreakStart
         || nowMs - (this._hostStateSeenAt ?? 0) > HOST_STREAK_GAP_MS) {
         this._stampHostStreakStart = nowMs;
+      }
+      // Slow yield-back clock: only a silence-length gap breaks
+      // it, so a host gapping 1-3s under load still accrues it.
+      if (!this._stampHostAliveSince
+        || nowMs - (this._hostStateSeenAt ?? 0) > HOST_SILENCE_MS) {
+        this._stampHostAliveSince = nowMs;
       }
       this._hostStateSeenAt = nowMs;
       this.recomputeHost();

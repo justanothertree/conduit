@@ -341,10 +341,42 @@ export default class Boss14 extends BaseEnemy {
         }
     }
 
+    // Phone visibility (probe 2026-12-13): the high tier band
+    // (560px above the floor) is off-camera from the floor in
+    // landscape 740x360 AND portrait 360x740, so the telegraph
+    // was invisible exactly when the player must change height.
+    // Screen-space edge strip: when the band is outside the
+    // camera view, a violet strip with chevrons at the top/bottom
+    // screen edge points toward it. Telegraph rendering only —
+    // camera and movement untouched.
+    drawEdgeIndicator(worldY) {
+        if (!this.edgeG?.active) {
+            this.edgeG = this.scene.add.graphics()
+                .setDepth(880).setScrollFactor(0);
+        }
+        const g = this.edgeG;
+        g.clear();
+        const view = this.scene.cameras.main.worldView;
+        const above = worldY < view.y + 8;
+        const below = worldY > view.y + view.height - 8;
+        g.setVisible(above || below);
+        if (!above && !below) return;
+        const W = this.scene.scale.width, H = this.scene.scale.height;
+        const y = above ? 72 : H - 72;
+        const dir = above ? -1 : 1;
+        g.fillStyle(Boss14.COLOR, 0.85).fillRect(0, y - 5, W, 10);
+        g.fillStyle(0xffffff, 0.95);
+        for (let x = 50; x < W - 30; x += 110) {
+            g.fillTriangle(x, y + dir * 22, x - 15, y + dir * 4,
+                x + 15, y + dir * 4);
+        }
+    }
+
     drawBand() {
         if (!this.bandG?.active) {
             this.bandG = this.scene.add.graphics().setDepth(846);
         }
+        this.drawEdgeIndicator(this.bandY);
         const g = this.bandG;
         g.clear();
         const top = this.bandY - Boss14.BAND_H / 2;
@@ -370,6 +402,7 @@ export default class Boss14 extends BaseEnemy {
         if (!this.bandG?.active) {
             this.bandG = this.scene.add.graphics().setDepth(846);
         }
+        this.drawEdgeIndicator(this.groundTop);
         const g = this.bandG;
         g.clear();
         const top = this.ceilingY, F = this.groundTop;
@@ -382,7 +415,7 @@ export default class Boss14 extends BaseEnemy {
         g.fillStyle(0xf87171, 0.5).fillEllipse(this.dropX, F - 8, 110, 20);
     }
 
-    clearBand() { this.bandG?.clear(); }
+    clearBand() { this.bandG?.clear(); this.edgeG?.clear(); this.edgeG?.setVisible(false); }
 
     // ---------- damage ----------
     TakeDamage(x, y, damage = 1, stunDuration = 300,
@@ -505,6 +538,8 @@ export default class Boss14 extends BaseEnemy {
         this.clearConstructs();
         this.bandG?.destroy();
         this.bandG = null;
+        this.edgeG?.destroy();
+        this.edgeG = null;
         this.chainG?.destroy();
         this.chainG = null;
         this.scene?.player?.playerUI?.hideBossBar(this);

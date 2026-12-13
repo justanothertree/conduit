@@ -367,6 +367,123 @@ try {
     console.log(`  ${ok ? 'ok' : 'FAIL'} World6: ${name}`);
     if (!ok) failures.push(`World6: ${name}`);
   }
+  // --- World 7: serpent windup, second-slot panel, boss15 tide + window ---
+  const w7errors = await bootScene(page, 'World7');
+  if (w7errors.length) failures.push(`World7 boot: ${w7errors.join(' | ')}`);
+  const w7 = await page.evaluate(async () => {
+    const scene = window.__conduitGame.scene.getScene('World7');
+    const boss = [...scene.spawnManager.netEnemies.values()]
+      .find((e) => e.netType === 'boss15');
+    const serpent = [...scene.spawnManager.netEnemies.values()]
+      .find((e) => e.netType === 'serpent');
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    scene.time.timeScale = 4;
+    scene.player.health = 999;
+    scene.player.iFrame = true;
+    // Serpent windup: stand on its level in camp (serpent tile
+    // 26,73), poll for the reared telegraph + its constructs row
+    // (the guest-sync channel), then the lunge.
+    let sawWindup = false;
+    let windupRow = false;
+    let sawLunge = false;
+    if (serpent) {
+      // Record from inside preUpdate: at timeScale 4 + headless
+      // frame rates the 650ms windup spans only a few frames and
+      // wall-clock polling stepped over it twice (lunge seen,
+      // windup missed). The recorder sees every frame.
+      const origPre = serpent.preUpdate.bind(serpent);
+      serpent.preUpdate = (t, d) => {
+        origPre(t, d);
+        if (serpent.mode === 'windup') {
+          serpent._sawWindup = true;
+          if (serpent.netConstructs().length === 1) {
+            serpent._windupRow = true;
+          }
+        }
+        if (serpent.mode === 'lunge') serpent._sawLunge = true;
+      };
+      for (let i = 0; i < 80 && !serpent._sawLunge; i++) {
+        scene.player.setPosition(serpent.x - 220, serpent.y);
+        scene.player.setVelocity(0, 0);
+        scene.player.health = 999;
+        await sleep(150);
+      }
+      sawWindup = !!serpent._sawWindup;
+      windupRow = !!serpent._windupRow;
+      sawLunge = !!serpent._sawLunge;
+    }
+    // Second mod slot panel: checkpoint 0 (tile 12,73) offers it
+    // (may already be open from spawn). Title must say SECOND;
+    // close it without choosing.
+    scene.player.setPosition(12 * 32 + 16, 73 * 32);
+    scene.player.setVelocity(0, 0);
+    await sleep(800);
+    const panel = document.getElementById('world6-mod');
+    const panelTitle = panel?.querySelector('.wp-title')?.textContent ?? '';
+    const panelOptions = panel
+      ? panel.querySelectorAll('.wp-option').length : 0;
+    panel?.querySelector('.wp-close')?.click();
+    await sleep(300);
+    // Arena entry (centre ledge, tile 131,69 — safe from the P1
+    // tide tiers 0/1): intro + lock, tide telegraph, then the
+    // open-core window; damage only lands while open.
+    scene.player.setPosition(131 * 32, 69 * 32);
+    scene.player.setVelocity(0, 0);
+    await sleep(1200);
+    const arenaLock = !!boss && boss.introShown === true
+      && Array.isArray(boss._arenaLockZones)
+      && boss._arenaLockZones.length > 0;
+    let sawTele = false;
+    let teleRow = false;
+    let sawOpen = false;
+    let guardedHit = null;
+    let openHit = null;
+    if (boss) {
+      const hp0 = boss.health;
+      guardedHit = boss.TakeDamage(0, 0, 10, 0, false, false) === false
+        && boss.health === hp0;
+      for (let i = 0; i < 110 && !sawOpen; i++) {
+        await sleep(400);
+        if (boss.mode === 'tele') {
+          sawTele = true;
+          const rows = boss.netConstructs();
+          if (rows.length === 1 && rows[0][3] === 0) teleRow = true;
+        }
+        if (boss.mode === 'open') {
+          sawOpen = true;
+          const before = boss.health;
+          openHit = boss.TakeDamage(0, 0, 10, 0, false, false) === true
+            && boss.health === before - 10;
+        }
+        scene.player.health = 999;
+        if (scene.player.y > 72 * 32) {
+          scene.player.setPosition(131 * 32, 69 * 32);
+          scene.player.setVelocity(0, 0);
+        }
+      }
+    }
+    return {
+      boss: !!boss, serpent: !!serpent, sawWindup, windupRow,
+      sawLunge, panelTitle, panelOptions, arenaLock, sawTele,
+      teleRow, sawOpen, guardedHit, openHit,
+    };
+  });
+  for (const [name, ok] of [['boss15 present', w7.boss],
+      ['serpent present', w7.serpent],
+      ['serpent rears (windup)', w7.sawWindup],
+      ['serpent windup constructs row', w7.windupRow],
+      ['serpent lunges', w7.sawLunge],
+      ['second-slot panel offered', /SECOND/.test(w7.panelTitle)
+        && w7.panelOptions === 3],
+      ['arena intro + lock', w7.arenaLock],
+      ['tide telegraph', w7.sawTele],
+      ['tide telegraph constructs row', w7.teleRow],
+      ['core opens after tides', w7.sawOpen],
+      ['shielded outside open window', w7.guardedHit],
+      ['damage lands while open', w7.openHit]]) {
+    console.log(`  ${ok ? 'ok' : 'FAIL'} World7: ${name}`);
+    if (!ok) failures.push(`World7: ${name}`);
+  }
 } finally {
   await browser.close();
   server.close();

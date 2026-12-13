@@ -13,10 +13,12 @@ import { playSound } from "./soundUtils.js";
 //
 // No gravity (percherGroup allowGravity: false, walls=true so the
 // dive can thud into terrain instead of passing through it).
-// Host-authoritative like every enemy: puppets just follow the
-// synced position; the telegraph line is host-drawn only (guests
-// see the wing-spread texture change via position/pose sync lag —
-// honest gap, same class as other enemy wind-ups).
+// Host-authoritative like every enemy: puppets follow the synced
+// position, and the windup telegraph rides the constructs row
+// channel (netConstructs/syncRemoteConstructs below — the server
+// already allowlists 'percher' construct rows, state 0-2), so
+// guests see the wing-spread pose + dashed dive line during the
+// 0.7s windup instead of a stone statue that suddenly dives.
 export default class Percher extends BaseEnemy {
     static FRAME = 96;
 
@@ -79,6 +81,7 @@ export default class Percher extends BaseEnemy {
         this.knockPower = 320;
         this.mode = 'perch';      // perch | windup | dive | return
         this.cooldownUntil = 0;
+        this.remoteWindup = false; // guest: host is in windup
     }
 
     activate(x, y, health = 16) {
@@ -92,6 +95,12 @@ export default class Percher extends BaseEnemy {
         this.scaleCollision(44, 56);
         this.mode = 'perch';
         this.cooldownUntil = 0;
+        this.returnUntil = 0;
+        this.remoteWindup = false;
+        this.clearTelegraph();
+        // A pooled Percher reused after dying mid-return must not
+        // keep the return-only upward pass-through (see return).
+        if (this.body?.checkCollision) this.body.checkCollision.up = true;
         this.setVelocity(0, 0);
         this.restoreTint();
         return true;
@@ -101,11 +110,30 @@ export default class Percher extends BaseEnemy {
         super.preUpdate(time, delta);
         if (this.dead) return;
         if (this.isRemote) {
+            // Windup first: velocity is 0 for the whole 0.7s
+            // telegraph, so the motion pose below read as stone
+            // until the dive launched. The host's dive target
+            // rides constructs rows (syncRemoteConstructs); draw
+            // the same dashed line + wing-spread pose it draws.
+            if (this.remoteWindup && time < (this.remoteTeleUntil ?? 0)) {
+                this.setTexture('percherAwake');
+                this.flipX = (this.diveTx ?? this.x) < this.x;
+                this.drawTelegraph();
+                return;
+            }
+            if (this.remoteWindup) {
+                // Rows stopped (dive launched / packet lost): the
+                // expiry keeps a stale line from hanging around.
+                this.remoteWindup = false;
+                this.clearTelegraph();
+            }
             // Pose follows motion: diving/climbing reads awake.
+            // Only steer flipX from real motion — at rest the
+            // host-synced flip (NetworkManager) is the truth.
             const v = this.body?.velocity;
             const moving = v && Math.hypot(v.x, v.y) > 40;
             this.setTexture(moving ? 'percherAwake' : 'percherStone');
-            this.flipX = v && v.x < -10;
+            if (v && Math.abs(v.x) > 10) this.flipX = v.x < 0;
             return;
         }
         if (this.aiBlocked()) return;
@@ -156,6 +184,21 @@ export default class Percher extends BaseEnemy {
                 || this.body.blocked.right || this.body.blocked.up;
             if (hitWall || now >= this.diveUntil) {
                 this.mode = 'return';
+                this.returnUntil = now + 3000;
+                // Upward pass-through while returning (restored at
+                // the perch): the straight line home can pin it
+                // under its own ledge (e.g. the (92,61) perch over
+                // the row-64 platform) forever. Only the up
+                // direction opens — down/left/right tile collision,
+                // player contact and weapon overlaps all stay live,
+                // so the return is still the punish window, and it
+                // can't phase sideways/down through floors. The
+                // 3s deadline below is the backstop for any other
+                // geometry (an unobstructed return takes <2.5s:
+                // dive <= ~594px at 240px/s back).
+                if (this.body?.checkCollision) {
+                    this.body.checkCollision.up = false;
+                }
                 this.setVelocity(0, 0);
             }
             return;
@@ -164,10 +207,13 @@ export default class Percher extends BaseEnemy {
         // return: flap back to the perch (the punish window).
         const dx = this.homeX - this.x, dy = this.homeY - this.y;
         const d = Math.hypot(dx, dy);
-        if (d < 14) {
+        if (d < 14 || now >= (this.returnUntil ?? 0)) {
             this.setPosition(this.homeX, this.homeY);
             this.body.reset(this.homeX, this.homeY);
             this.setVelocity(0, 0);
+            if (this.body?.checkCollision) {
+                this.body.checkCollision.up = true;
+            }
             this.mode = 'perch';
             this.cooldownUntil = now + 1600;
             this.setTexture('percherStone');
@@ -200,7 +246,48 @@ export default class Percher extends BaseEnemy {
         this.teleG?.clear();
     }
 
+    // Host -> guest windup state, on the boss-constructs channel:
+    // one row [diveTx, diveTy, 96, 1] while winding up, [] at every
+    // other time (the empty row is what clears the guest's line
+    // when the dive launches — delta sync sends it because the
+    // constructs JSON changed). Row shape obeys the server/client
+    // validation bounds (h 32-640, state 0-2) as-is.
+    netConstructs() {
+        if (this.mode !== 'windup') return [];
+        return [[Math.round(this.diveTx ?? this.x),
+            Math.round(this.diveTy ?? this.y), 96, 1]];
+    }
+
+    syncRemoteConstructs(list) {
+        if (!this.isRemote || !Array.isArray(list)) return;
+        const row = list.find((c) => Array.isArray(c) && c.length === 4
+            && Number.isFinite(c[0]) && Number.isFinite(c[1])
+            && c[3] === 1);
+        if (!row) {
+            this.remoteWindup = false;
+            this.clearTelegraph();
+            return;
+        }
+        this.diveTx = row[0];
+        this.diveTy = row[1];
+        this.remoteWindup = true;
+        // Rows refresh at the ~12Hz broadcast while the host winds
+        // up; 900ms of silence means the dive launched (or the
+        // host vanished) and the line must not linger.
+        this.remoteTeleUntil = (this.scene?.time?.now ?? 0) + 900;
+    }
+
+    setRemote(remote) {
+        super.setRemote(remote);
+        // Authority flip either way: no stale guest telegraph, and
+        // a host caught mid-return hands over a normal body.
+        this.remoteWindup = false;
+        this.clearTelegraph();
+        if (this.body?.checkCollision) this.body.checkCollision.up = true;
+    }
+
     deactivate() {
+        this.remoteWindup = false;
         this.clearTelegraph();
         this.teleG?.destroy();
         this.teleG = null;

@@ -42,9 +42,11 @@ export function playerTakeDamage(player, x, y, damage, stunDuration, actor) {
     // Second Wind fatal-hit check below sees the reduced damage.
     // 0 damage is stun/knockback-only: Guard's min-1 applies to
     // damaging hits only, never invents damage from a 0 hit.
+    // Thorn's factor is scene-gated in world6Mods.js (Worlds 6+7
+    // only, both mod slots), same as the weapon-side multipliers.
     damage = damage > 0
         ? Math.max(1, Math.round(damage * world3PickDamageTakenMult()
-            * world6ModDamageTakenMult()))
+            * world6ModDamageTakenMult(player.scene)))
         : 0;
 
     player.hitCD = true;

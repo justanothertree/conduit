@@ -234,13 +234,26 @@ export function applyPuzzleInteract(scene, data) {
         if (gap > 1200) { piece.armed = true; piece.touch(); }
     } else if (data.kind === 'plate' && data.action === 'press') {
         // Explicit press/release (guests refresh press every
-        // 500ms): the host holds the plate for 2s past the last
-        // refresh, so clock skew / packet delay between clients
-        // can't flicker it. Release clears immediately; a lost
-        // release still times out in 2s.
-        piece.remoteUntil = now + 2000;
+        // 500ms of THEIR game time): the host holds the plate
+        // for 3s of ITS game time past the last refresh, so a
+        // slower guest clock (loaded phone vs desktop host),
+        // packet delay, or a brief host-failover flip can't
+        // flicker it. Holds are PER GUEST, keyed by the
+        // server-stamped sender: one guest stepping off must not
+        // release the plate while another guest still stands on
+        // it (the old single remoteUntil did exactly that). A
+        // lost release / disconnect still times out in 3s. No
+        // sender (old server) falls back to one shared hold.
+        const sender = typeof data.sender === 'string' && data.sender
+            ? data.sender.slice(0, 64) : 'guest';
+        if (!piece.remoteHolds) piece.remoteHolds = new Map();
+        if (piece.remoteHolds.has(sender) || piece.remoteHolds.size < 16) {
+            piece.remoteHolds.set(sender, now + 3000);
+        }
     } else if (data.kind === 'plate' && data.action === 'release') {
-        piece.remoteUntil = 0;
+        const sender = typeof data.sender === 'string' && data.sender
+            ? data.sender.slice(0, 64) : 'guest';
+        piece.remoteHolds?.delete(sender);
     } else if (data.kind === 'key' && data.action === 'collect') {
         piece.collect();
     } else if (data.kind === 'door' && data.action === 'unlock') {
@@ -396,7 +409,16 @@ export class PressurePlate {
                 }
                 return;
             }
-            const pressed = localPressed || time < (this.remoteUntil ?? 0);
+            // Host's own feet count too (localPressed), alongside
+            // each guest's unexpired hold.
+            let remotePressed = false;
+            if (this.remoteHolds) {
+                for (const [sender, until] of this.remoteHolds) {
+                    if (time < until) remotePressed = true;
+                    else this.remoteHolds.delete(sender);
+                }
+            }
+            const pressed = localPressed || remotePressed;
             if (pressed) this.pressedUntil = time + this.hold * 1000;
             const on = pressed || time < this.pressedUntil;
             if (on !== this.on) {

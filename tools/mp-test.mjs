@@ -2,7 +2,8 @@
 // Both clients run the real game in headless Chromium against a
 // LOCAL game server (never Evan's): revive F-hold, sword PvP, dark-orb
 // position sync, host-only Level1 bat/sun spawns, Swarm Conductor
-// summons, Decoy bodies, boss HP sync for bosses 8-13, and
+// summons, Decoy bodies, boss HP sync for bosses 8-13, World 7
+// boss15/serpent constructs sync, and
 // co-op puzzle sync (guest switch/key/door + crumble stand).
 //
 // Setup mirrors tools/smoke-test.mjs (playwright-core lives in
@@ -126,11 +127,19 @@ async function settle(A, B, sceneKey) {
     const s = window.__conduitGame.scene.getScene(key);
     const n = s.network;
     return { connected: !!n?.socket?.connected, others: Object.keys(n?.otherPlayers || {}).length,
-      isHost: !!n?.isHost?.() };
+      isHost: !!n?.isHost?.(), me: n?.socket?.id ?? null,
+      eff: n?.getEffectiveHostId?.() ?? null };
   }, sceneKey);
   for (let i = 0; i < 180; i++) {
-    const [a, b] = [await probe(A), await probe(B)];
-    if (a.connected && b.connected && a.others >= 1 && b.others >= 1 && a.isHost !== b.isHost) {
+    // Parallel probes: sequential evaluates under load sample the
+    // two elections seconds apart. Effective-host agreement, not
+    // just one isHost: a guest still holding a failover host in
+    // its own view drops the real host's snapshots even though
+    // exactly one client calls itself host.
+    const [a, b] = await Promise.all([probe(A), probe(B)]);
+    if (a.connected && b.connected && a.others >= 1 && b.others >= 1
+      && a.isHost !== b.isHost && a.eff && a.eff === b.eff
+      && a.eff === (a.isHost ? a.me : b.me)) {
       return a.isHost ? { host: A, guest: B } : { host: B, guest: A };
     }
     await sleep(500);
@@ -374,6 +383,65 @@ try {
     await sleep(1000);
   }
 
+
+  // ---------- World 7 constructs: boss15 tide + serpent windup ----------
+  // Both ride constructs rows; the guest puppet must receive them
+  // (server CONSTRUCT_TYPES + client validation), or guests see a
+  // boss with no tide line / a serpent that lunges untelegraphed.
+  console.log('mp-test: boss15 + serpent constructs');
+  ({ host, guest } = await settle(A, B, 'EditorLevel'));
+  await teleport(host, 1100, 780); await teleport(guest, 1300, 780);
+  for (const c of [host, guest]) {
+    await ev(c, 'EditorLevel', () => {
+      const p = window.__conduitGame.scene.getScene('EditorLevel').player;
+      p.alive = true; p.downed = false; p.health = p.healthMax; p.iFrame = true;
+    });
+  }
+  const w7spawn = await ev(host, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const boss = s.spawnManager.spawnBoss15(1200, 620);
+    const serpent = s.spawnManager.spawnSerpent(1150, 780);
+    return { bossId: boss?.netId, serpentId: serpent?.netId };
+  });
+  check('boss15 + serpent spawn on host', !!w7spawn.bossId && !!w7spawn.serpentId);
+  const w7puppets = await waitFor(guest, ([b, se]) => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const boss = s.spawnManager.netEnemies.get(b);
+    const serpent = s.spawnManager.netEnemies.get(se);
+    return !!boss?.isRemote && !!serpent?.isRemote;
+  }, [w7spawn.bossId, w7spawn.serpentId], 8000);
+  check('boss15 + serpent puppets appear on guest', w7puppets);
+  // Host player on the serpent's level triggers its windup; the
+  // boss intro (players in arena) starts tide telegraphs. Poll the
+  // guest puppets for the constructs rows landing.
+  await teleport(host, 900, 780);
+  let guestTideRow = false;
+  let guestWindup = false;
+  for (let i = 0; i < 60 && !(guestTideRow && guestWindup); i++) {
+    await sleep(300);
+    const st = await ev(guest, 'EditorLevel', ([b, se]) => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      const boss = s.spawnManager.netEnemies.get(b);
+      const serpent = s.spawnManager.netEnemies.get(se);
+      return {
+        tide: (boss?.remoteRows ?? []).some((r) => r[3] === 0 || r[3] === 1),
+        windup: !!serpent?.remoteWindup,
+      };
+    }, [w7spawn.bossId, w7spawn.serpentId]);
+    guestTideRow = guestTideRow || st.tide;
+    guestWindup = guestWindup || st.windup;
+    // Keep the host player in serpent range through the polls.
+    await teleport(host, 900, 780);
+  }
+  check('boss15 tide constructs reach guest', guestTideRow);
+  check('serpent windup constructs reach guest', guestWindup);
+  await ev(host, 'EditorLevel', ([b, se]) => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.spawnManager.netEnemies.get(b)?.deactivate?.();
+    s.spawnManager.netEnemies.get(se)?.deactivate?.();
+  }, [w7spawn.bossId, w7spawn.serpentId]);
+  await sleep(1000);
+
   }
   // ---------- Level1 host-only bat/sun spawns ----------
   // Note: Level1's 46 tilemap ducks nearly fill the 48-entry
@@ -393,13 +461,19 @@ try {
     });
   }
   await sleep(1000);
+  // Re-settle right before the timer checks: a failover flip
+  // since the first settle would make the "guest" a dual host
+  // whose timers legitimately spawn.
+  ({ host, guest } = await settle(A, B, 'Level1'));
   const mobIds = (c) => ev(c, 'Level1', () => {
     const s = window.__conduitGame.scene.getScene('Level1');
     return [...s.spawnManager.netEnemies.values()]
       .filter((e) => (e.netType === 'bat' || e.netType === 'sunman') && e.active && !e.dead)
       .map((e) => ({ netId: e.netId, type: e.netType, isRemote: !!e.isRemote }));
   });
-  const guestBefore = await mobIds(guest);
+  // Local spawns only: host puppets arriving during the window
+  // are remote and must not count as guest timer spawns.
+  const guestBefore = (await mobIds(guest)).filter((m) => !m.isRemote);
   await ev(guest, 'Level1', () => {
     const s = window.__conduitGame.scene.getScene('Level1');
     s.doSpawnSunMan = true; s.sunManHealth = 3;
@@ -407,7 +481,7 @@ try {
     s.batTimer.callback(); s.sunTimer.callback();
   });
   await sleep(1000);
-  const guestAfterOwn = await mobIds(guest);
+  const guestAfterOwn = (await mobIds(guest)).filter((m) => !m.isRemote);
   check('guest Level1 timers spawn nothing', guestAfterOwn.length === guestBefore.length,
     `before ${guestBefore.length}, after ${guestAfterOwn.length}`);
   await ev(host, 'Level1', () => {
@@ -484,6 +558,12 @@ try {
   }
   check('guest key collect syncs host+guest', keyHost && keyGuest,
     `host ${keyHost} guest ${keyGuest}`);
+  // Re-settle before the door: a failover flip during the key
+  // step makes the "guest" a dual host that unlocks locally and
+  // never routes the unlock (observed host=false guest=true).
+  // Both buses hold the key by now, so either role assignment
+  // can drive the unlock.
+  ({ host, guest } = await settle(A, B, 'World5'));
   await ev(guest, 'World5', () => {
     const s = window.__conduitGame.scene.getScene('World5');
     s.player.setPosition(126 * 32 - 60, 75 * 32); s.player.setVelocity(0, 0);
@@ -495,6 +575,13 @@ try {
   });
   let doorHost = false; let doorGuest = false;
   for (let i = 0; i < 30 && !(doorHost && doorGuest); i++) {
+    // Re-pin at the door (same rationale as the key): unlock
+    // re-sends while in the zone, so a stale-location reject
+    // recovers instead of stranding the guest below the door.
+    await ev(guest, 'World5', () => {
+      const s = window.__conduitGame.scene.getScene('World5');
+      s.player.setPosition(126 * 32 - 60, 75 * 32); s.player.setVelocity(0, 0);
+    });
     await sleep(500); doorHost = await doorState(host); doorGuest = await doorState(guest);
   }
   check('guest key-door unlock syncs host+guest', doorHost && doorGuest,
@@ -610,6 +697,234 @@ try {
     closed = !st.on && !st.door;
   }
   check('guest stepping off closes plate+door on host', closed);
+  // Host's own feet count as a hold too.
+  await ev(host, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.player.setPosition(1100, 760); s.player.setVelocity(0, 0);
+  });
+  let hostHeld = false;
+  for (let i = 0; i < 20 && !hostHeld; i++) {
+    await sleep(400);
+    hostHeld = (await plateState(host)).on;
+  }
+  check('host standing on plate holds it', hostHeld);
+  await ev(host, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.player.setPosition(700, 780); s.player.setVelocity(0, 0);
+  });
+  let hostClosed = false;
+  for (let i = 0; i < 20 && !hostClosed; i++) {
+    await sleep(400);
+    const st = await plateState(host);
+    hostClosed = !st.on && !st.door;
+  }
+  check('host stepping off closes plate+door', hostClosed);
+
+  // ---------- two guests, one plate: per-guest holds ----------
+  // A third client joins; both guests stand on the plate, then
+  // one steps off — the plate must stay held by the other (the
+  // old single remoteUntil released it for everyone).
+  console.log('mp-test: puzzle sync plate, two guests');
+  const C = await client('C');
+  await gotoScene(C, 'EditorLevel', '#editor-play');
+  await ev(C, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const props = (link) => ({ properties: [
+      { name: 'link', type: 'string', value: link }] });
+    s.spawnManager.spawnPressurePlate(1100, 780, props('mptestplate'));
+    s.spawnManager.spawnDoor(1300, 780, { properties: [
+      { name: 'link', type: 'string', value: 'mptestplate' },
+      { name: 'height', type: 'int', value: 4 }] });
+    s.player.alive = true; s.player.health = 999; s.player.iFrame = true;
+    s.player.setPosition(760, 780); s.player.setVelocity(0, 0);
+  });
+  const pin = (c, x, y) => ev(c, 'EditorLevel', ([px, py]) => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.player.alive = true; s.player.health = 999; s.player.iFrame = true;
+    s.player.setPosition(px, py); s.player.setVelocity(0, 0);
+  }, [x, y]);
+  // Pin + read plate in one evaluate: half the roundtrips under
+  // load, and the state is sampled right after the pin.
+  const pinAndState = (c, x, y) => ev(c, 'EditorLevel', ([px, py]) => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.player.alive = true; s.player.health = 999; s.player.iFrame = true;
+    s.player.setPosition(px, py); s.player.setVelocity(0, 0);
+    const plate = s.puzzleBus?.pieces.find((q) => q.netKind === 'plate'
+      && q.link === 'mptestplate');
+    const door = s.puzzleBus?.pieces.find((q) => q.link === 'mptestplate'
+      && q.openAmount !== undefined);
+    return { on: !!plate?.on, door: (door?.openAmount ?? 0) > 0.9 };
+  }, [x, y]);
+  const pinStates = (positions) => Promise.all(
+    [A, B, C].map((c, j) => pinAndState(c, positions[j][0], positions[j][1])));
+  const rolePositions = (hostPos, g0Pos, g1Pos) => {
+    const positions = [];
+    positions[[A, B, C].indexOf(host3)] = hostPos;
+    positions[[A, B, C].indexOf(guests3[0])] = g0Pos;
+    positions[[A, B, C].indexOf(guests3[1])] = g1Pos;
+    return positions;
+  };
+  // Roles can flip under headless load (failover); identify the
+  // one host among the three instead of assuming A/B kept theirs.
+  // C's page load starves the stamp host's broadcast: a >3s gap
+  // failover-elects the next client, and by design both then
+  // believe they are host for the 10s hold plus the retake
+  // streak (2s steady, or 15s never-silent slow path). Under
+  // sustained load the stamp host kept gapping >3s (observed
+  // failoverAgo=144s, seenAgo=5219ms), resetting both retake
+  // clocks forever — no settle window length fixes that while
+  // three swiftshader renderers fight for CPU. So, after a short
+  // awake grace, shed load: sleep the two non-stamp clients'
+  // Phaser loops (their socket, ping, broadcast and election
+  // watchdog timers still run; only rendering/sim pauses) so
+  // the stamp host can broadcast steadily and the election
+  // converges naturally. Then wake everyone and require the
+  // single host to read the same, with effective-host agreement
+  // across all three, on 3 consecutive AWAKE probes before the
+  // plate phase. Probes run in parallel: sequential evaluates
+  // under load sample the three elections seconds apart and can
+  // manufacture a dual-host reading.
+  let host3 = null; let guests3 = [];
+  let settleDetail = 'no probe yet';
+  {
+    const deadline = Date.now() + 240000;
+    let stableHost = null; let stableCount = 0; let polls = 0;
+    let slept = false;
+    let sleepAfter = Date.now() + 5000;
+    const setLoop = (c, wake) => ev(c, 'EditorLevel', (w) => {
+      const loop = window.__conduitGame.loop;
+      if (w) loop.wake(); else loop.sleep();
+    }, wake).catch(() => {});
+    while (Date.now() < deadline && !host3) {
+      polls++;
+      const roles = await Promise.all([A, B, C].map((c) =>
+        ev(c, 'EditorLevel', () => {
+          const s = window.__conduitGame.scene.getScene('EditorLevel');
+          const n = s.network;
+          const short = (id) => (id ? String(id).slice(0, 4) : '-');
+          return { connected: !!n?.socket?.connected,
+            others: Object.keys(n?.otherPlayers || {}).length,
+            isHost: !!n?.isHost?.(),
+            stamp: short(n?.getHostId?.()),
+            stampFull: n?.getHostId?.() ?? null,
+            eff: short(n?.getEffectiveHostId?.()),
+            effFull: n?.getEffectiveHostId?.() ?? null,
+            me: short(n?.socket?.id), meFull: n?.socket?.id ?? null,
+            seenAgo: n?._hostStateSeenAt ? Date.now() - n._hostStateSeenAt : null,
+            failoverAgo: n?._failoverAt ? Date.now() - n._failoverAt : null };
+        })));
+      settleDetail = roles.map((r, j) => `${'ABC'[j]}[me=${r.me} stamp=${r.stamp}`
+        + ` eff=${r.eff} host=${r.isHost ? 1 : 0} others=${r.others}`
+        + ` seenAgo=${r.seenAgo ?? '-'} failoverAgo=${r.failoverAgo ?? '-'}]`)
+        .join(' ') + (slept ? ' (guests asleep)' : '');
+      const hosts = roles.filter((r) => r.isHost);
+      // Effective-host agreement across all three, not just one
+      // isHost: a guest whose own view still holds the failover
+      // host drops the real host's plate snapshots (observed:
+      // settle passed, third client's plate stayed off).
+      const settled = roles.every((r) => r.connected && r.others >= 2)
+        && hosts.length === 1
+        && roles.every((r) => r.effFull && r.effFull === hosts[0].meFull);
+      if (settled) {
+        const idx = roles.findIndex((r) => r.isHost);
+        if (stableHost === idx) stableCount++;
+        else { stableHost = idx; stableCount = 1; }
+        if (stableCount >= 3 && slept) {
+          // Converged under load-shed; wake and re-prove awake.
+          await Promise.all([A, B, C].map((c) => setLoop(c, true)));
+          slept = false;
+          stableHost = null; stableCount = 0;
+          sleepAfter = Date.now() + 25000;
+          console.log('mp-test: three-client election converged, guests woken');
+        } else if (stableCount >= 3) {
+          host3 = [A, B, C][idx];
+          guests3 = [A, B, C].filter((_, j) => j !== idx);
+          break;
+        }
+      } else {
+        stableHost = null; stableCount = 0;
+        if (!slept && Date.now() >= sleepAfter) {
+          const stampIdx = roles.findIndex((r) => r.meFull
+            && r.meFull === roles[0].stampFull);
+          if (stampIdx >= 0) {
+            await Promise.all([A, B, C]
+              .filter((_, j) => j !== stampIdx)
+              .map((c) => setLoop(c, false)));
+            slept = true;
+            console.log(`mp-test: three-client settle load-shed, `
+              + `stamp host=${'ABC'[stampIdx]} awake, guests asleep`);
+          } else {
+            sleepAfter = Date.now() + 5000;
+          }
+        }
+      }
+      if (polls % 20 === 0) {
+        console.log(`mp-test: three-client settle waiting (${polls} polls) ${settleDetail}`);
+      }
+      if (!slept && polls % 10 === 0) {
+        await Promise.all([pin(A, 700, 780), pin(B, 760, 780), pin(C, 820, 780)]);
+      }
+      await sleep(500);
+    }
+    // Never leave a loop asleep for the plate phase / teardown.
+    await Promise.all([A, B, C].map((c) => setLoop(c, true)));
+  }
+  check('three clients settle with one host', !!host3,
+    host3 ? `host=${host3.label}` : `no single host: ${settleDetail}`);
+  if (host3) {
+    await Promise.all([pin(host3, 700, 780),
+      pin(guests3[0], 1100, 760), pin(guests3[1], 1100, 760)]);
+    // All three on + door open before the held phase, so it
+    // starts converged (the held check itself stays majority-
+    // every-sample, per its comment below).
+    let bothOn = false;
+    let bothDetail = '';
+    for (let i = 0; i < 40 && !bothOn; i++) {
+      await sleep(500);
+      const states = await pinStates(
+        rolePositions([700, 780], [1100, 760], [1100, 760]));
+      bothDetail = `A/B/C on=${states.map((s) => s.on).join('/')}`
+        + ` door=${states.map((s) => s.door).join('/')}`;
+      bothOn = states.every((s) => s.on) && states.every((s) => s.door);
+    }
+    check('two guests on plate: host plate on', bothOn, bothDetail);
+    // One guest steps off; the other keeps holding. Assert on a
+    // majority of the three clients, not just host3: under
+    // three-browser load the host election can failover-flip
+    // mid-check, and a stale dual-host's local plate then reads
+    // off while the effective host (and the guests applying its
+    // snapshot) correctly read on. The old single-hold bug
+    // turned the plate off on EVERY client, majority included.
+    await pin(guests3[0], 760, 780);
+    let held = true;
+    let heldDetail = '';
+    for (let i = 0; i < 10; i++) {
+      await sleep(300);
+      // Re-pin every role: holder on the plate, the stepped-off
+      // guest and the host clear of it, so gravity/knockback
+      // can't quietly change who is holding what mid-assert.
+      const states = (await pinStates(
+        rolePositions([700, 780], [760, 780], [1100, 760])))
+        .map((s) => s.on);
+      heldDetail = `A/B/C on=${states.join('/')}`;
+      if (states.filter(Boolean).length < 2) held = false;
+    }
+    check('one guest stepping off keeps plate held by other guest', held,
+      heldDetail);
+    await pin(guests3[1], 760, 780);
+    let allOff = false;
+    let allOffDetail = '';
+    for (let i = 0; i < 30 && !allOff; i++) {
+      await sleep(400);
+      const states = await pinStates(
+        rolePositions([700, 780], [760, 780], [820, 780]));
+      allOffDetail = `A/B/C on=${states.map((s) => s.on).join('/')}`
+        + ` door=${states.map((s) => s.door).join('/')}`;
+      allOff = states.every((s) => !s.on) && states.every((s) => !s.door);
+    }
+    check('last guest stepping off closes plate+door on host', allOff,
+      allOffDetail);
+  }
 } catch (e) {
   failures.push(`harness: ${e.message.split('\n')[0]}`);
   console.log(`  FAIL harness — ${e.message.split('\n')[0]}`);

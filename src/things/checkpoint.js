@@ -1,6 +1,6 @@
 import GameManager from "./GameManager.js";
 import { hasAvailableWorld3Pick, hasUnclaimedWorld3Pick, openWorld3PickPanel } from "./world3Picks.js";
-import { hasUnclaimedWorld6Mod, openWorld6ModPanel } from "./world6Mods.js";
+import { hasUnclaimedWorld6Mod, hasUnclaimedWorld7Mod, openWorld6ModPanel } from "./world6Mods.js";
 
 // WORLD 1 checkpoint: a per-run respawn marker.
 //
@@ -89,6 +89,14 @@ export default class Checkpoint {
             this.pickOffered = true;
             if (hasUnclaimedWorld6Mod(this.index)) {
                 openWorld6ModPanel({ checkpointIndex: this.index, scene: this.scene });
+            }
+        }
+        // World 7 checkpoints offer the SECOND mod slot (slot 2 in
+        // world6Mods.js), same once-per-instance offer shape.
+        if (key === 'World7' && !this.pickOffered) {
+            this.pickOffered = true;
+            if (hasUnclaimedWorld7Mod(this.index)) {
+                openWorld6ModPanel({ checkpointIndex: this.index, scene: this.scene, slot: 2 });
             }
         }
         if (key === 'World3' && !this.pickOffered) {

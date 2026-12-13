@@ -132,6 +132,49 @@ add("spawnFinishLine",154,57)
 add("spawnCard",156,55,[prop("float","bool",True)])
 shard(151,58); coins(149,156,58)
 
+# ================================================================ decoration
+# layer2 background accents in Krazay17's Worlds 1-3 style (see
+# gen_world1.py decoration): sparse hand-placed braziers / pots /
+# tufts / moss / bushes, layer1 empty so the sky stays dominant.
+# Pure background — setupTileMap only collides walls/walls2, so
+# decor cannot affect gameplay. open_air() guards every placement
+# against walls, lava and object tiles; arena accents sit on
+# ledge tops / high corners, clear of the swing bands' read.
+import random
+rng = random.Random(20261213)  # deterministic — regen is byte-identical
+reserved = {(o["x"] // 32, o["y"] // 32) for o in objects}
+def open_air(x, y):
+    return (0 <= x < W and 0 <= y < H
+            and walls[y * W + x] == 0 and walls2[y * W + x] == 0
+            and (x, y) not in reserved)
+def accent(x, y, gid):
+    if open_air(x, y): layer2[y * W + x] = gid
+BRAZIER, POT, BUSH, MOSS = 241, 274, 465, 218
+TUFTS = [43, 44, 73, 74]  # grass tufts / flowering plants
+# hanging braziers: camp, terrace mouth, plate island, flats, arena corners, dais
+for (x, y) in [(10, 66), (48, 60), (72, 60), (95, 66), (120, 48), (144, 48), (152, 52)]:
+    accent(x, y, BRAZIER)
+# pots on floors / platform tops
+for (x, y) in [(5, 75), (17, 75), (52, 67), (71, 67), (94, 75), (112, 75), (150, 60)]:
+    accent(x, y, POT)
+# grass tufts along camp, terraces, flats, dais
+for (x, y) in [(4, 75), (15, 75), (24, 75), (51, 67), (59, 67), (79, 67),
+               (93, 75), (103, 75), (111, 75), (149, 60), (157, 60)]:
+    accent(x, y, rng.choice(TUFTS))
+# moss on stair / platform / arena-ledge tops
+for (x, y) in [(5, 67), (33, 73), (39, 71), (45, 69),      # camp hop + stairs
+               (53, 57), (61, 53), (73, 49),              # upper branch
+               (89, 71), (91, 63),                        # descent
+               (85, 81), (88, 79),                        # lower-branch stairs
+               (99, 67),                                  # flats platform
+               (121, 72), (130, 69), (139, 66),           # arena ledges W-C-E
+               (130, 63), (139, 60)]:                     # arena ledges C-E
+    accent(x, y, MOSS)
+# bushes at zone seams
+for (x, y) in [(29, 75), (64, 67), (84, 67), (116, 75)]:
+    accent(x, y, BUSH)
+
+
 layers=[]; lid=[1]
 def tilelayer(name,data):
     global lid

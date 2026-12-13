@@ -45,9 +45,13 @@ export default class WeaponBase {
     // Read live from the save so it applies without re-equipping. The
     // World 3 Surge pick (+20%/level) multiplies in on top — both are
     // live reads, so a pick bought mid-run applies to the next swing.
+    // The mod factor is scene-gated inside world6Mods.js:
+    // Ember/Gale (both slots) only count in Worlds 6+7, never in
+    // other timed runs.
     shardDamageMult() {
         const lvl = GameManager.upgrades?.shardShop?.damage ?? 0;
-        return (1 + 0.10 * lvl) * world3PickDamageMult() * world6ModDamageMult();
+        return (1 + 0.10 * lvl) * world3PickDamageMult()
+            * world6ModDamageMult(this.scene);
     }
 
     // Shard-shop Cooldown line: -10% weapon cooldown per purchased level
@@ -56,7 +60,8 @@ export default class WeaponBase {
     // on top.
     shardCooldownMult() {
         const lvl = GameManager.upgrades?.shardShop?.cooldown ?? 0;
-        return (1 - 0.10 * lvl) * world3PickCooldownMult() * world6ModCooldownMult();
+        return (1 - 0.10 * lvl) * world3PickCooldownMult()
+            * world6ModCooldownMult(this.scene);
     }
 
     // Shard-shop Multishot line: +1 shurikan per throw per purchased

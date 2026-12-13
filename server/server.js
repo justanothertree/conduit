@@ -21,16 +21,16 @@ const BASE_URL = BIN_ID ? `https://api.jsonbin.io/v3/b/${BIN_ID}` : null;
 
 
 // Score floors: a time no real run of the level could beat, in
-// seconds. Flowline and Worlds 1-6 are full levels — even a
+// seconds. Flowline and Worlds 1-7 are full levels — even a
 // perfect run takes far longer than 30s; any other level defaults
 // to 5s. A time below the floor (or <= 0) is a forged or broken
 // submission, not a run.
 const MIN_SCORE_TIME_SECONDS = 5;
 const MIN_TIME_BY_LEVEL = { LevelFlow: 30, World1: 30, World2: 30, World3: 30,
-  World4: 30, World5: 30, World6: 30 };
+  World4: 30, World5: 30, World6: 30, World7: 30 };
 // Score allowlist: the only levels that can legitimately submit
 // scores are the ones with a finish line AND a race timer —
-// LevelFlow, World1-6, LevelYaya1, Home, and Level2–Level8 (all
+// LevelFlow, World1-7, LevelYaya1, Home, and Level2–Level8 (all
 // have finish lines, start the race timer, and have Home
 // scoreboards; the client sends scene.key). Anything else is
 // forged or stale, so unknown levels are dropped outright on
@@ -41,7 +41,7 @@ const MIN_TIME_BY_LEVEL = { LevelFlow: 30, World1: 30, World2: 30, World3: 30,
 // scoreStore.js.
 const SCORE_LEVELS = new Set(['LevelFlow', 'World1', 'World2', 'LevelYaya1',
   'Home', 'Level2', 'Level3', 'Level4', 'Level5', 'Level6', 'Level7', 'Level8',
-  'World3', 'World4', 'World5', 'World6']);
+  'World3', 'World4', 'World5', 'World6', 'World7']);
 
 // The score store itself (load gate, retry/backoff, merge,
 // debounced save) lives in scoreStore.js — see the wipe-risk note
@@ -144,12 +144,18 @@ const getScores = () => scoreStore.getScores();
 // re-register as alive instead of staying stale-skipped forever) —
 // while the clients still held the failover host for 10s, leaving
 // up to ~12s with no enemy state applied anywhere.
+// Slow retake (mirrors NetworkManager): a resumed stamp host
+// gapping 1-3s under load never completes the steady streak, so
+// dual-host persisted indefinitely; after the hold it also
+// retakes once continuously non-silent (no gap over
+// HOST_SILENCE_MS) for HOST_RETAKE_SLOW_MS with a packet just in.
 const HOST_SILENCE_MS = 3000;
 const HOST_HOLD_MS = 10000;
 const HOST_RETAKE_MS = 2000;
 const HOST_STREAK_GAP_MS = 1000;
+const HOST_RETAKE_SLOW_MS = 15000;
 // Per-scene failover-hold state, keyed by sceneKey:
-// { stampHost, failoverAt, streakStart, lastStampPacketAt }.
+// { stampHost, failoverAt, streakStart, aliveSince, lastStampPacketAt }.
 // stampHost is the stamp host this record belongs to: when the stamp
 // host changes (the old one disconnected), the record resets, so a
 // departed host's liveness can never gate the new election.
@@ -198,13 +204,18 @@ function getLevelHostId(sceneKey) {
     if (now - state.failoverAt < HOST_HOLD_MS) return failoverHost;
     // After the hold, yield back only on sustained stamp-host
     // liveness — steady packets for HOST_RETAKE_MS with no gap over
-    // HOST_STREAK_GAP_MS (the streak is maintained in
-    // enemyStateRequest, before the host check, so a held-out stamp
-    // host still accrues it while its packets are dropped).
-    if (state.streakStart !== null
-      && now - state.streakStart >= HOST_RETAKE_MS
-      && state.lastStampPacketAt !== null
-      && now - state.lastStampPacketAt <= HOST_STREAK_GAP_MS) {
+    // HOST_STREAK_GAP_MS, or the slow path (never silent for
+    // HOST_RETAKE_SLOW_MS, packet just in). The streak/alive clocks
+    // are maintained in enemyStateRequest, before the host check,
+    // so a held-out stamp host still accrues them while its
+    // packets are dropped.
+    if (state.lastStampPacketAt !== null
+      && now - state.lastStampPacketAt <= HOST_STREAK_GAP_MS
+      && ((state.streakStart !== null
+        && now - state.streakStart >= HOST_RETAKE_MS)
+        || (state.aliveSince !== null
+          && state.aliveSince !== undefined
+          && now - state.aliveSince >= HOST_RETAKE_SLOW_MS))) {
       delete hostFailover[sceneKey];
       return stampHost;
     }
@@ -222,7 +233,8 @@ function getLevelHostId(sceneKey) {
   const failoverHost = getNextHostId(sceneKey, stampHost);
   if (!failoverHost) return stampHost; // alone: nobody else to fail over to
   hostFailover[sceneKey] = {
-    stampHost, failoverAt: now, streakStart: null, lastStampPacketAt: null,
+    stampHost, failoverAt: now, streakStart: null, aliveSince: null,
+    lastStampPacketAt: null,
   };
   return failoverHost;
 }
@@ -540,9 +552,10 @@ io.on('connection', (socket) => {
   // still lives on the receiving client.
   // Enemy types allowed to carry constructs rows (see below).
   const CONSTRUCT_TYPES = new Set(['boss4', 'boss5', 'boss6', 'boss7', 'boss8',
-    'boss9', 'boss10', 'boss11', 'boss12', 'boss13', 'boss14', 'percher']);
+    'boss9', 'boss10', 'boss11', 'boss12', 'boss13', 'boss14', 'percher',
+    'boss15', 'serpent']);
   // Highest row state per type (default 0-2); mirrors NetworkManager.
-  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3 };
+  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1 };
   const ENEMY_STATE_FIELDS = ['netId', 'type', 'x', 'y', 'vx', 'vy', 'hp', 'alive',
     'dir', 'flip', 'solid', 'shieldDown', 'constructs', 'surge'];
   socket.on('enemyStateRequest', (payload) => {
@@ -575,6 +588,13 @@ io.on('connection', (socket) => {
       if (failoverState.lastStampPacketAt === null
         || nowMs - failoverState.lastStampPacketAt > HOST_STREAK_GAP_MS) {
         failoverState.streakStart = nowMs;
+      }
+      // Slow yield-back clock: only a silence-length gap breaks it.
+      if (failoverState.aliveSince === null
+        || failoverState.aliveSince === undefined
+        || failoverState.lastStampPacketAt === null
+        || nowMs - failoverState.lastStampPacketAt > HOST_SILENCE_MS) {
+        failoverState.aliveSince = nowMs;
       }
       failoverState.lastStampPacketAt = nowMs;
     }
