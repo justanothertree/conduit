@@ -70,7 +70,15 @@ export default class WeaponDarkOrb extends WeaponBase {
         this._orbStreamTimer = null;
     }
 
+    // Swapping weapons mid-orb detonates it, same as a stun release,
+    // instead of leaving it homing under a weapon nobody holds.
+    unequip() {
+        if (this.projectile) this.release();
+        this.destroy();
+    }
+
     destroy() {
+        this.scene?.time?.removeEvent(this.orbTimer);
         this._stopOrbStream();
         super.destroy();
     }

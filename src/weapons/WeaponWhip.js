@@ -206,4 +206,21 @@ export default class WeaponWhip extends WeaponBase {
             delete this.weaponSprite;
         }
     }
+
+    destroy() {
+        // A connected grapple turned gravity off; if the whip is
+        // unequipped (or the scene ends) mid-swing, nothing else
+        // would ever turn it back on.
+        if ((this.connected || this.holding) && this.player?.body) {
+            this.player.body.allowGravity = true;
+        }
+        this.connected = false;
+        this.holding = false;
+        this.whipConnect = false;
+        if (this.weaponSprite) {
+            this.weaponSprite.destroy();
+            delete this.weaponSprite;
+        }
+        super.destroy();
+    }
 }

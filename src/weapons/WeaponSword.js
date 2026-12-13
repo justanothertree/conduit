@@ -96,10 +96,11 @@ export default class WeaponSword extends WeaponBase {
         this.fireWave(data, angleDeg)
         }
 
-        // Cleanup
+        // Cleanup (optional chain: destroy() may have already
+        // removed the sprite if the sword was unequipped mid-swing)
         this.scene.time.delayedCall(this.meleeDuration, () => {
             this.meleeRayTick = false;
-            this.sword.destroy();
+            this.sword?.destroy();
             delete this.sword;
         });
     }
@@ -113,5 +114,13 @@ export default class WeaponSword extends WeaponBase {
         this.wave.setFlipY( angleDeg > 90 || angleDeg < -90 );
         this.wave.setVelocity(speed.x, speed.y)
 
+    }
+
+    destroy() {
+        if (this.sword) {
+            this.sword.destroy();
+            delete this.sword;
+        }
+        super.destroy();
     }
 }

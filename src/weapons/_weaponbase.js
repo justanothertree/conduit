@@ -126,9 +126,33 @@ export default class WeaponBase {
         this.cooldownDelay += this.spamAdd;
     }
 
+    // Full teardown, run on scene shutdown/destroy and when the
+    // weapon is unequipped (Player.equipWeapon replaces the slot).
+    // Before this, re-equipping just dropped the old instance: its
+    // playerstunned handler stayed live on the player, cooldown/orb/
+    // zap timers kept firing, a connected whip left gravity off with
+    // nobody updating the grapple, and a re-equipped aura kept zapping
+    // from a frozen sprite. Subclasses override to release their own
+    // sprites/timers, then call super.destroy().
     destroy() {
-        this.scene.events.off('update', this.update, this);
-        // any other cleanup here
+        if (this._destroyed) return;
+        this._destroyed = true;
+        this.meleeRayTick = false;
+        this.scene?.events?.off('shutdown', this.destroy, this);
+        this.scene?.events?.off('destroy', this.destroy, this);
+        this.scene?.events?.off('update', this.update, this);
+        this.scene?.time?.removeEvent(this.cooldownTimer);
+        if (this._stunReleaseHandler) {
+            this.player?.off?.('playerstunned', this._stunReleaseHandler);
+            this._stunReleaseHandler = null;
+        }
+    }
+
+    // Unequip is destroy, except weapons with a live projectile
+    // (DarkOrb) release it first so it detonates instead of
+    // vanishing mid-flight.
+    unequip() {
+        this.destroy();
     }
 
     onBlur() { }

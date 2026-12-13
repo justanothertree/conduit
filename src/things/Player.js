@@ -83,7 +83,6 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
         this.equipWeapon(GameManager.weapons.left, 0);
         this.equipWeapon(GameManager.weapons.right, 1);
         this.equipWeapon('zap', 2)
-        this.weapons = [this.leftWeapon, this.rightWeapon];
 
         this.healthTick = 0;
         this.tryLeftAttack = false;
@@ -766,20 +765,26 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
     }
 
     equipWeapon(name = 'shurikan', slot = 0,) {
-        let equippedWeapon;
+        const old = slot === 0 ? this.leftWeapon
+            : slot === 1 ? this.rightWeapon
+            : this.aura;
+        // Create first: if construction throws, the old weapon stays
+        // equipped instead of leaving the slot empty.
+        const equippedWeapon = createWeapon(name, this.scene, this);
         if (slot === 0) {
-            this.leftWeapon = createWeapon(name, this.scene, this);
-            equippedWeapon = this.leftWeapon;
+            this.leftWeapon = equippedWeapon;
             GameManager.weapons.left = name;
         } else if (slot === 1) {
-            this.rightWeapon = createWeapon(name, this.scene, this);
-            equippedWeapon = this.rightWeapon;
+            this.rightWeapon = equippedWeapon;
             GameManager.weapons.right = name;
         } else {
-            this.aura = createWeapon(name, this.scene, this);
-            equippedWeapon = this.aura;
+            this.aura = equippedWeapon;
             GameManager.weapons.aura = name;
         }
+        // Tear the replaced weapon down (timers, playerstunned
+        // handler, grapple gravity, aura sprite) instead of leaking
+        // it live on the player/scene.
+        if (old && old !== equippedWeapon) old.unequip?.();
         if (this.playerUI) {
             this.playerUI.setWeaponIcon(name, slot);
         }

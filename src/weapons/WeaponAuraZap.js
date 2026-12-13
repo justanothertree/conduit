@@ -30,7 +30,18 @@ export default class AuraZap extends WeaponBase {
 
     update(delta) {
         super.update(delta);
-        this.auraSprite.setPosition(this.player.x, this.player.y);
+        this.auraSprite?.setPosition(this.player.x, this.player.y);
+    }
+
+    destroy() {
+        // The zap timer loops forever and the aura sprite is a real
+        // display object — both outlived a re-equip before this.
+        this.scene?.time?.removeEvent(this.zapTimer);
+        this.auraSprite?.destroy();
+        this.auraSprite = null;
+        this.zapLineGroup?.destroy(true);
+        this.zapLineGroup = null;
+        super.destroy();
     }
 
     getCost() {
