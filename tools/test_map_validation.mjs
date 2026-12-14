@@ -322,6 +322,17 @@ ok('race mode: enemies/bosses rejected, hazards legal, modes validated', () => {
       validateMapStructure(add(setMode(blankMap(), 'race'), name)).error,
       /race maps cannot contain/, name);
   }
+  // Every boss spawn the allowlist knows must be in the race ban
+  // set — spawnBoss15 shipped in the allowlist + editor mirror but
+  // not here or in _basegame, so race maps could carry the
+  // Floodwarden (found Day 117). Deriving from the allowlist means
+  // the next boss fails this test until it's banned too.
+  for (const name of SPAWN_ALLOWLIST) {
+    if (/^spawnBoss\d*$/.test(name) || name === 'spawnMiniboss') {
+      assert.ok(ENEMY_SPAWN_NAMES.has(name),
+        `${name} allowlisted but not banned from race maps`);
+    }
+  }
   // Race + lasers/spikes (and other traversal) accepted.
   const race = setMode(blankMap(), 'race');
   add(race, 'spawnLaser');
@@ -350,13 +361,18 @@ ok('race mode: enemies/bosses rejected, hazards legal, modes validated', () => {
   const malformed = blankMap();
   malformed.properties = { mode: 'race' };
   assert.match(validateMapStructure(malformed).error, /properties malformed/);
-  // Enemy set mirrors exist game- and editor-side.
+  // Enemy set mirrors exist game- and editor-side, and match the
+  // server set exactly — extract each mirror's set literal rather
+  // than searching the whole file, so a name that merely appears
+  // in a palette list can't pass for being in the ban set.
   for (const f of ['src/scenes/_basegame.js', 'src/domStuff/editor.js']) {
     const src = readFileSync(join(here, '..', f), 'utf8');
-    assert.ok(src.includes('ENEMY_SPAWN_NAMES'), `${f} mirror missing`);
-    for (const name of ENEMY_SPAWN_NAMES) {
-      assert.ok(src.includes(`'${name}'`), `${name} missing from ${f}`);
-    }
+    const block = src.match(/ENEMY_SPAWN_NAMES = new Set\(\[([\s\S]*?)\]\)/);
+    assert.ok(block, `${f} mirror missing`);
+    const mirror = [...block[1].matchAll(/'(spawn[A-Za-z0-9]+)'/g)]
+      .map((m) => m[1]).sort();
+    assert.deepEqual(mirror, [...ENEMY_SPAWN_NAMES].sort(),
+      `${f} ENEMY_SPAWN_NAMES mirror drifted from server set`);
   }
 });
 
