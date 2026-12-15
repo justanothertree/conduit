@@ -3,7 +3,7 @@
 // LOCAL game server (never Evan's): revive F-hold, sword PvP, dark-orb
 // position sync, host-only Level1 bat/sun spawns, Swarm Conductor
 // summons, Decoy bodies, boss HP sync for bosses 8-13, World 7
-// boss15/serpent constructs sync, and
+// boss15/serpent + boss16/bellcrab + boss17/strider constructs sync, and
 // co-op puzzle sync (guest switch/key/door + crumble stand).
 //
 // Setup mirrors tools/smoke-test.mjs (playwright-core lives in
@@ -435,6 +435,94 @@ try {
   }
   check('boss15 tide constructs reach guest', guestTideRow);
   check('serpent windup constructs reach guest', guestWindup);
+
+  // Guest telegraph hold: a constant constructs row (Floodwarden
+  // telegraph/hold, serpent/percher windup on a still target) is
+  // delta-synced ONCE; the next refresh is the ~1s full snapshot,
+  // which is volatile. So one syncRemoteConstructs packet must
+  // keep the guest telegraph drawn for the whole host window
+  // (1150/650/700ms) — the old 900ms guest expiry dropped the
+  // Floodwarden line ~250ms before the tide rose. Test puppets
+  // under unique netIds the host never broadcasts, so no host
+  // refresh can mask an early expiry; _netLastSeen is parked in
+  // the future so the full-snapshot despawn sweep leaves them
+  // alone for the sample. Drawn = the telegraph Graphics still
+  // has commands (tickRemoteConstructs/preUpdate clear it on
+  // expiry), sampled on postupdate in game time. Retried (after
+  // a re-settle) when the sample is invalidated by a failover
+  // flip — guest-turned-host wakes the puppets via setRemote,
+  // clearing all three telegraphs at once — or a headless frame
+  // stall jumping scene time past the window; a short expiry
+  // margin is a real regression and is never retried away.
+  let teleHold;
+  for (let attempt = 0; attempt < 3; attempt++) {
+  teleHold = await ev(guest, 'EditorLevel', async () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const sm = s.spawnManager;
+    const boss = sm.spawnRemote('boss15', 1200, 620, 440, 'boss15:tele-hold-test');
+    const serpent = sm.spawnRemote('serpent', 1150, 780, 20, 'serpent:tele-hold-test');
+    const percher = sm.spawnRemote('percher', 1100, 560, 16, 'percher:tele-hold-test');
+    const puppets = [boss, serpent, percher];
+    for (const e of puppets) e._netLastSeen = s.time.now + 60000;
+    boss.syncRemoteConstructs([[1200, 500, 200, 0]]);
+    serpent.syncRemoteConstructs([[1300, 780, 64, 1]]);
+    percher.syncRemoteConstructs([[1300, 780, 96, 1]]);
+    const t0 = s.time.now;
+    const margins = puppets.map((e) => Math.round(e.remoteTeleUntil - t0));
+    const lastDrawn = { boss: -1, serpent: -1, percher: -1 };
+    const drawn = (e) => (e.teleG?.commandBuffer?.length ?? 0) > 0;
+    try {
+      await new Promise((resolve) => {
+        const wallStart = Date.now();
+        const sample = () => {
+          const elapsed = s.time.now - t0;
+          // Clamp to each expiry: a sample past it that still
+          // shows commands is a frame that has not cleared yet,
+          // not evidence the telegraph held.
+          if (elapsed <= margins[0]
+            && (boss.tideG?.commandBuffer?.length ?? 0) > 0) {
+            lastDrawn.boss = Math.round(elapsed);
+          }
+          if (elapsed <= margins[1] && serpent.remoteWindup
+            && drawn(serpent)) {
+            lastDrawn.serpent = Math.round(elapsed);
+          }
+          if (elapsed <= margins[2] && percher.remoteWindup
+            && drawn(percher)) {
+            lastDrawn.percher = Math.round(elapsed);
+          }
+          if (elapsed >= 1300 || Date.now() - wallStart > 8000) {
+            s.events.off('postupdate', sample);
+            resolve();
+          }
+        };
+        s.events.on('postupdate', sample);
+      });
+    } finally {
+      for (const e of puppets) {
+        e.deactivate?.();
+        sm.netEnemies.delete(e.netId);
+      }
+    }
+    return { margins, lastDrawn };
+  });
+  if (teleHold.lastDrawn.boss >= 1150
+    && teleHold.lastDrawn.serpent >= 650
+    && teleHold.lastDrawn.percher >= 700) break;
+  if (teleHold.margins[0] < 1400 || teleHold.margins[1] < 950
+    || teleHold.margins[2] < 1000) break;
+  ({ host, guest } = await settle(A, B, 'EditorLevel'));
+  }
+  check('guest Floodwarden telegraph held full 1150ms window on one sync',
+    teleHold.margins[0] >= 1400 && teleHold.lastDrawn.boss >= 1150,
+    `expiry +${teleHold.margins[0]}ms, last drawn +${teleHold.lastDrawn.boss}ms`);
+  check('guest serpent telegraph held full 650ms windup on one sync',
+    teleHold.margins[1] >= 950 && teleHold.lastDrawn.serpent >= 650,
+    `expiry +${teleHold.margins[1]}ms, last drawn +${teleHold.lastDrawn.serpent}ms`);
+  check('guest percher telegraph held full 700ms windup on one sync',
+    teleHold.margins[2] >= 1000 && teleHold.lastDrawn.percher >= 700,
+    `expiry +${teleHold.margins[2]}ms, last drawn +${teleHold.lastDrawn.percher}ms`);
+
   await ev(host, 'EditorLevel', ([b, se]) => {
     const s = window.__conduitGame.scene.getScene('EditorLevel');
     s.spawnManager.netEnemies.get(b)?.deactivate?.();
@@ -442,6 +530,231 @@ try {
   }, [w7spawn.bossId, w7spawn.serpentId]);
   await sleep(1000);
 
+  // ---------- World 8 constructs: boss16 columns + bellcrab ----------
+  // Same channel as boss15/serpent: guest puppets must receive
+  // the column rows and the crab windup row (server
+  // CONSTRUCT_TYPES + client validation), or guests see columns
+  // toll untelegraphed and waves from nowhere.
+  console.log('mp-test: boss16 + bellcrab constructs');
+  ({ host, guest } = await settle(A, B, 'EditorLevel'));
+  await teleport(host, 1100, 780); await teleport(guest, 1300, 780);
+  for (const c of [host, guest]) {
+    await ev(c, 'EditorLevel', () => {
+      const p = window.__conduitGame.scene.getScene('EditorLevel').player;
+      p.alive = true; p.downed = false; p.health = p.healthMax; p.iFrame = true;
+    });
+  }
+  const w8spawn = await ev(host, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const boss = s.spawnManager.spawnBoss16(1200, 620);
+    const crab = s.spawnManager.spawnBellcrab(1150, 780);
+    return { bossId: boss?.netId, crabId: crab?.netId };
+  });
+  check('boss16 + bellcrab spawn on host', !!w8spawn.bossId && !!w8spawn.crabId);
+  const w8puppets = await waitFor(guest, ([b, cr]) => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const boss = s.spawnManager.netEnemies.get(b);
+    const crab = s.spawnManager.netEnemies.get(cr);
+    return !!boss?.isRemote && !!crab?.isRemote;
+  }, [w8spawn.bossId, w8spawn.crabId], 8000);
+  check('boss16 + bellcrab puppets appear on guest', w8puppets);
+  await teleport(host, 900, 780);
+  let guestColumnRow = false;
+  let guestCrabWindup = false;
+  for (let i = 0; i < 60 && !(guestColumnRow && guestCrabWindup); i++) {
+    await sleep(300);
+    const st = await ev(guest, 'EditorLevel', ([b, cr]) => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      const boss = s.spawnManager.netEnemies.get(b);
+      const crab = s.spawnManager.netEnemies.get(cr);
+      return {
+        columns: (boss?.remoteRows ?? []).some((r) => r[3] === 0 || r[3] === 1),
+        windup: !!crab?.remoteWindup,
+      };
+    }, [w8spawn.bossId, w8spawn.crabId]);
+    guestColumnRow = guestColumnRow || st.columns;
+    guestCrabWindup = guestCrabWindup || st.windup;
+    await teleport(host, 900, 780);
+  }
+  check('boss16 column constructs reach guest', guestColumnRow);
+  check('bellcrab windup constructs reach guest', guestCrabWindup);
+
+  // Guest telegraph hold (same reasoning as the boss15 block
+  // above): one syncRemoteConstructs packet must keep the guest
+  // column telegraph drawn for the whole 1150ms host window and
+  // the crab windup for its 800ms. Unique netIds the host never
+  // broadcasts, _netLastSeen parked past the despawn sweep.
+  let w8Hold;
+  for (let attempt = 0; attempt < 3; attempt++) {
+  w8Hold = await ev(guest, 'EditorLevel', async () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const sm = s.spawnManager;
+    const boss = sm.spawnRemote('boss16', 1200, 620, 460, 'boss16:tele-hold-test');
+    const crab = sm.spawnRemote('bellcrab', 1150, 780, 24, 'bellcrab:tele-hold-test');
+    const puppets = [boss, crab];
+    for (const e of puppets) e._netLastSeen = s.time.now + 60000;
+    boss.syncRemoteConstructs([[1100, 840, 96, 0], [1300, 840, 96, 0]]);
+    crab.syncRemoteConstructs([[1150, 820, 64, 1]]);
+    const t0 = s.time.now;
+    const margins = puppets.map((e) => Math.round(e.remoteTeleUntil - t0));
+    const lastDrawn = { boss: -1, crab: -1 };
+    try {
+      await new Promise((resolve) => {
+        const wallStart = Date.now();
+        const sample = () => {
+          const elapsed = s.time.now - t0;
+          if (elapsed <= margins[0]
+            && (boss.colG?.commandBuffer?.length ?? 0) > 0) {
+            lastDrawn.boss = Math.round(elapsed);
+          }
+          if (elapsed <= margins[1] && crab.remoteWindup
+            && (crab.teleG?.commandBuffer?.length ?? 0) > 0) {
+            lastDrawn.crab = Math.round(elapsed);
+          }
+          if (elapsed >= 1300 || Date.now() - wallStart > 8000) {
+            s.events.off('postupdate', sample);
+            resolve();
+          }
+        };
+        s.events.on('postupdate', sample);
+      });
+    } finally {
+      for (const e of puppets) {
+        e.deactivate?.();
+        sm.netEnemies.delete(e.netId);
+      }
+    }
+    return { margins, lastDrawn };
+  });
+  if (w8Hold.lastDrawn.boss >= 1150 && w8Hold.lastDrawn.crab >= 800) break;
+  if (w8Hold.margins[0] < 1400 || w8Hold.margins[1] < 1150) break;
+  ({ host, guest } = await settle(A, B, 'EditorLevel'));
+  }
+  check('guest Bellwright telegraph held full 1150ms window on one sync',
+    w8Hold.margins[0] >= 1400 && w8Hold.lastDrawn.boss >= 1150,
+    `expiry +${w8Hold.margins[0]}ms, last drawn +${w8Hold.lastDrawn.boss}ms`);
+  check('guest bellcrab telegraph held full 800ms windup on one sync',
+    w8Hold.margins[1] >= 1150 && w8Hold.lastDrawn.crab >= 800,
+    `expiry +${w8Hold.margins[1]}ms, last drawn +${w8Hold.lastDrawn.crab}ms`);
+
+  await ev(host, 'EditorLevel', ([b, cr]) => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.spawnManager.netEnemies.get(b)?.deactivate?.();
+    s.spawnManager.netEnemies.get(cr)?.deactivate?.();
+  }, [w8spawn.bossId, w8spawn.crabId]);
+  await sleep(1000);
+
+  // ---------- World 9 constructs: boss17 moons + strider ----------
+  // Same channel as boss16/bellcrab: guest puppets must receive
+  // the moon rows and the strider windup row (server
+  // CONSTRUCT_TYPES + client validation), or guests see moons
+  // sweep untelegraphed and star shards from nowhere.
+  console.log('mp-test: boss17 + strider constructs');
+  ({ host, guest } = await settle(A, B, 'EditorLevel'));
+  await teleport(host, 1100, 780); await teleport(guest, 1300, 780);
+  for (const c of [host, guest]) {
+    await ev(c, 'EditorLevel', () => {
+      const p = window.__conduitGame.scene.getScene('EditorLevel').player;
+      p.alive = true; p.downed = false; p.health = p.healthMax; p.iFrame = true;
+    });
+  }
+  const w9spawn = await ev(host, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const boss = s.spawnManager.spawnBoss17(1200, 620);
+    const strider = s.spawnManager.spawnStrider(1150, 780);
+    return { bossId: boss?.netId, striderId: strider?.netId };
+  });
+  check('boss17 + strider spawn on host', !!w9spawn.bossId && !!w9spawn.striderId);
+  const w9puppets = await waitFor(guest, ([b, st]) => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const boss = s.spawnManager.netEnemies.get(b);
+    const strider = s.spawnManager.netEnemies.get(st);
+    return !!boss?.isRemote && !!strider?.isRemote;
+  }, [w9spawn.bossId, w9spawn.striderId], 8000);
+  check('boss17 + strider puppets appear on guest', w9puppets);
+  await teleport(host, 900, 780);
+  let guestMoonRow = false;
+  let guestStriderWindup = false;
+  for (let i = 0; i < 60 && !(guestMoonRow && guestStriderWindup); i++) {
+    await sleep(300);
+    const st = await ev(guest, 'EditorLevel', ([b, sd]) => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      const boss = s.spawnManager.netEnemies.get(b);
+      const strider = s.spawnManager.netEnemies.get(sd);
+      return {
+        moons: (boss?.remoteRows ?? []).some((r) => r[3] === 0 || r[3] === 1),
+        windup: !!strider?.remoteWindup,
+      };
+    }, [w9spawn.bossId, w9spawn.striderId]);
+    guestMoonRow = guestMoonRow || st.moons;
+    guestStriderWindup = guestStriderWindup || st.windup;
+    await teleport(host, 900, 780);
+  }
+  check('boss17 moon constructs reach guest', guestMoonRow);
+  check('strider windup constructs reach guest', guestStriderWindup);
+
+  // Guest telegraph hold: one syncRemoteConstructs packet must
+  // keep the guest moon telegraph drawn for the whole 1100ms
+  // host window and the strider windup for its 900ms.
+  let w9Hold;
+  for (let attempt = 0; attempt < 3; attempt++) {
+  w9Hold = await ev(guest, 'EditorLevel', async () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const sm = s.spawnManager;
+    const boss = sm.spawnRemote('boss17', 1200, 620, 480, 'boss17:tele-hold-test');
+    const strider = sm.spawnRemote('strider', 1150, 780, 26, 'strider:tele-hold-test');
+    const puppets = [boss, strider];
+    for (const e of puppets) e._netLastSeen = s.time.now + 60000;
+    boss.syncRemoteConstructs([[1100, 620, 88, 0], [1300, 620, 88, 0]]);
+    strider.syncRemoteConstructs([[1150, 820, 64, 1]]);
+    const t0 = s.time.now;
+    const margins = puppets.map((e) => Math.round(e.remoteTeleUntil - t0));
+    const lastDrawn = { boss: -1, strider: -1 };
+    try {
+      await new Promise((resolve) => {
+        const wallStart = Date.now();
+        const sample = () => {
+          const elapsed = s.time.now - t0;
+          if (elapsed <= margins[0]
+            && (boss.orbG?.commandBuffer?.length ?? 0) > 0) {
+            lastDrawn.boss = Math.round(elapsed);
+          }
+          if (elapsed <= margins[1] && strider.remoteWindup
+            && (strider.teleG?.commandBuffer?.length ?? 0) > 0) {
+            lastDrawn.strider = Math.round(elapsed);
+          }
+          if (elapsed >= 1500 || Date.now() - wallStart > 8000) {
+            s.events.off('postupdate', sample);
+            resolve();
+          }
+        };
+        s.events.on('postupdate', sample);
+      });
+    } finally {
+      for (const e of puppets) {
+        e.deactivate?.();
+        sm.netEnemies.delete(e.netId);
+      }
+    }
+    return { margins, lastDrawn };
+  });
+  if (w9Hold.lastDrawn.boss >= 1100 && w9Hold.lastDrawn.strider >= 900) break;
+  if (w9Hold.margins[0] < 1500 || w9Hold.margins[1] < 1300) break;
+  ({ host, guest } = await settle(A, B, 'EditorLevel'));
+  }
+  check('guest Orrery telegraph held full 1100ms window on one sync',
+    w9Hold.margins[0] >= 1500 && w9Hold.lastDrawn.boss >= 1100,
+    `expiry +${w9Hold.margins[0]}ms, last drawn +${w9Hold.lastDrawn.boss}ms`);
+  check('guest strider telegraph held full 900ms windup on one sync',
+    w9Hold.margins[1] >= 1300 && w9Hold.lastDrawn.strider >= 900,
+    `expiry +${w9Hold.margins[1]}ms, last drawn +${w9Hold.lastDrawn.strider}ms`);
+
+  await ev(host, 'EditorLevel', ([b, sd]) => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.spawnManager.netEnemies.get(b)?.deactivate?.();
+    s.spawnManager.netEnemies.get(sd)?.deactivate?.();
+  }, [w9spawn.bossId, w9spawn.striderId]);
+  await sleep(1000);
   }
   // ---------- Level1 host-only bat/sun spawns ----------
   // Note: Level1's 46 tilemap ducks nearly fill the 48-entry

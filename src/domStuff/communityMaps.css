@@ -4,7 +4,8 @@
    phone-first (360px portrait clean). */
 
 #community-maps,
-#community-finish {
+#community-finish,
+#daily-map {
   position: fixed;
   inset: 0;
   z-index: 20;
@@ -15,17 +16,21 @@
   box-sizing: border-box;
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
 #community-maps .cm-backdrop,
-#community-finish .cm-backdrop {
+#community-finish .cm-backdrop,
+#daily-map .cm-backdrop {
   position: absolute;
   inset: 0;
   background: rgba(4, 4, 10, 0.72);
 }
 
 #community-maps .cm-panel,
-#community-finish .cm-panel {
+#community-finish .cm-panel,
+#daily-map .cm-panel {
   position: relative;
   width: min(480px, 94vw);
   max-height: min(86vh, 720px);
@@ -47,6 +52,9 @@
 #community-finish button:focus-visible,
 #community-finish input:focus-visible,
 #community-finish .cm-panel:focus-visible,
+#daily-map button:focus-visible,
+#daily-map input:focus-visible,
+#daily-map .cm-panel:focus-visible,
 .cm-home-btn:focus-visible {
   outline: 3px solid #66ffee;
   outline-offset: 2px;
@@ -311,6 +319,53 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Daily Map panel rows: date/seed meta, rollover countdown, local
+   best, one big Play target, board heading. */
+.cm-daily-meta {
+  text-align: center;
+  font-size: 15px;
+  color: #cde;
+}
+
+.cm-daily-countdown {
+  text-align: center;
+  font-size: 17px;
+  font-weight: 700;
+  color: #66ffee;
+  font-variant-numeric: tabular-nums;
+  margin-top: 4px;
+}
+
+.cm-daily-best {
+  text-align: center;
+  font-size: 15px;
+  color: #bbb;
+  margin: 6px 0 10px;
+}
+
+.cm-daily-play {
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 16px;
+  font-size: 18px;
+  font-weight: 800;
+  color: #fff;
+  background: #166534;
+  border: 2px solid #4ade80;
+  border-radius: 12px;
+  cursor: pointer;
+  touch-action: manipulation;
+  margin-bottom: 12px;
+}
+
+.cm-daily-board-head {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: #cde;
+  margin-bottom: 6px;
+}
+
 .cm-actions {
   display: flex;
   gap: 8px;
@@ -374,7 +429,8 @@ body.conduit-scrolled-away #home-map-buttons {
    leaderboard body keeps a scrollable slice instead of vanishing. */
 @media (max-height: 500px) {
   #community-maps .cm-panel,
-  #community-finish .cm-panel { max-height: min(94vh, 720px); }
+  #community-finish .cm-panel,
+  #daily-map .cm-panel { max-height: min(94vh, 720px); }
   .cm-head { margin-bottom: 6px; }
   .cm-finish-time { font-size: 32px; margin: 2px 0 6px; }
   .cm-note { padding: 6px; }
@@ -382,6 +438,10 @@ body.conduit-scrolled-away #home-map-buttons {
 }
 
 @media (max-width: 520px) {
+  /* Four sort/daily buttons at 360px: 2x2, each a full-size
+     target, instead of four squeezed columns. */
+  .cm-controls { flex-wrap: wrap; }
+  .cm-sort { flex: 1 1 40%; }
   #home-map-buttons {
     top: calc(env(safe-area-inset-top, 0px) + 184px);
     left: calc(env(safe-area-inset-left, 0px) + 10px);

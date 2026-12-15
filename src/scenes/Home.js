@@ -225,6 +225,40 @@ export default class Home extends BaseGame {
                 tint: 0x22d3ee,
                 targetScene: 'World7',
             },
+            // World 8 — Bellcrabs + Bellwright. Bell gold, on the
+            // same y=3090 line between the World 3 (600) and
+            // World 5 (1150) portals: 275px from each, the same
+            // spacing World 7 uses between its neighbours, so the
+            // 140px boxes leave 135px gaps a player body cannot
+            // span two at once (see the freeze note below). Its
+            // scoreboard hangs above its own portal like World
+            // 7's (BOARD_OFFSETS) — the default east offset would
+            // cover the World 5 portal, the west offset World 3's.
+            portalWorld8: {
+                x: 875,
+                y: 3090,
+                tex: 'portal3',
+                tint: 0xfacc15,
+                targetScene: 'World8',
+            },
+            // World 9 — Striders + Orrery. Starlight silver, east
+            // of the World 6 portal on the same lower floor (top
+            // y=3360, portal 110 above it): 300px from World 6
+            // (3650,3250), so the 140px boxes leave a 160px gap a
+            // player body cannot span two at once. Checked
+            // against tilemapHome.json: floor solid rows 105-109
+            // at x~3950, the row-95 platform underside (3104)
+            // above it clears the label (3170); its scoreboard
+            // gets a wider east offset (BOARD_OFFSETS) so the
+            // board text clears the portal sprite, not just its
+            // 140px box.
+            portalWorld9: {
+                x: 3950,
+                y: 3250,
+                tex: 'portal3',
+                tint: 0xe2e8f0,
+                targetScene: 'World9',
+            },
         }
 
         Object.entries(this.portalData).forEach(([key, data]) => {
@@ -277,6 +311,16 @@ export default class Home extends BaseGame {
         this.add.text(1425, 3010, 'WORLD 7', {
             fontSize: '18px',
             color: '#22d3ee',
+            fontStyle: 'bold',
+        }).setOrigin(.5);
+        this.add.text(875, 3010, 'WORLD 8', {
+            fontSize: '18px',
+            color: '#facc15',
+            fontStyle: 'bold',
+        }).setOrigin(.5);
+        this.add.text(3950, 3170, 'WORLD 9', {
+            fontSize: '18px',
+            color: '#e2e8f0',
             fontStyle: 'bold',
         }).setOrigin(.5);
 
@@ -365,6 +409,14 @@ export default class Home extends BaseGame {
                     x = this.portalData['portalWorld7'].x;
                     y = this.portalData['portalWorld7'].y;
                     break;
+                case 'World8':
+                    x = this.portalData['portalWorld8'].x;
+                    y = this.portalData['portalWorld8'].y;
+                    break;
+                case 'World9':
+                    x = this.portalData['portalWorld9'].x;
+                    y = this.portalData['portalWorld9'].y;
+                    break;
                 case 'Level2':
                     x = this.portalData['portal2'].x;
                     y = this.portalData['portal2'].y;
@@ -424,10 +476,23 @@ export default class Home extends BaseGame {
             // above its own portal instead (1325-1525 x
             // 2705-2955) — clear of the WORLD 7 label (3010),
             // the World 5 board top (2965) and both neighbours.
+            // World 8 (875,3090) between World 3 and World 5 gets
+            // the same treatment: board 775-975 x 2705-2955,
+            // clear of the WORLD 8 label (3010), the World 3
+            // board (700-900 x 2965-3215) and the World 5 board
+            // (1250-1450 x 2965-3215). World 9 (3950,3250) takes
+            // a wider east offset: board 4120-4320 x
+            // 3125-3375, clear of the World 6 board (3750-3950 x
+            // 3105-3355), its own label (3950,3170), the portal
+            // sprite (screenshot-checked: the default +100 offset
+            // put board text over the sprite's east edge) and the
+            // row-95 platform underside (3104).
             const BOARD_OFFSETS = {
                 World4: [100, -250],
                 World6: [100, -145],
                 World7: [-100, -385],
+                World8: [-100, -385],
+                World9: [170, -125],
             };
             const [offX, offY] = BOARD_OFFSETS[obj.level] ?? [100, -125];
             const board = new ScoreBoard(this, x + offX, y + offY, obj.scores);

@@ -1,0 +1,185 @@
+// relics.js — boss relics: the carry-between-worlds loot layer.
+//
+// DESIGN CALLS (provisional balance, Yaya/Evan to tune):
+// * One relic per WORLD boss, guaranteed on first kill — no rematch
+//   RNG: a missed roll would just be a grind gate, and first-kill
+//   flags already exist per boss (payBossBounty in _baseEnemy.js).
+//   World 2 has no boss, so it has no relic (9 relics: Flowline,
+//   Worlds 1, 3, 4, 5, 6, 7, 8, 9). Portal/tower bosses (boss4-8, 10-12,
+//   miniboss) drop no relic — relics mark world completion.
+// * Own all 9, EQUIP at most 2 (loadout screen in the pause menu).
+//   The cap is the build choice and keeps stacking bounded: worst
+//   case pair is Sniper Lens + Floodwarden Seal = x1.21 damage.
+// * Effects are passive multipliers on EXISTING hooks only — weapon
+//   damage/cooldown (WeaponBase.shardDamageMult/shardCooldownMult),
+//   damage taken (playerHealth), money gain (Player.updateMoney),
+//   boss-card rarity floor (cardPickup.rollBossCard), max HP
+//   (Player.setStats). Nothing touches movement/physics, ever.
+// * Unlike weapon mods (inert outside Worlds 6+7), relics work in
+//   every campaign world — carrying between worlds is their point.
+//   Timed-run impact: campaign timed runs/leaderboards DO see them,
+//   same precedent as shard-shop lines and World 3 picks, which
+//   already apply there. They are INERT on race maps and community
+//   maps (scene.mapMode 'race' / scene.communityMap), where other
+//   players' leaderboard times shouldn't depend on campaign loot.
+// * Veterans: ownership is derived from the first-kill flags too,
+//   so a save that beat a boss before relics existed already owns
+//   that relic — no migration, no re-kill needed.
+//
+// Save shape: upgrades.relics = { owned: [key...], equipped: [key...] }
+// sanitized whitelist-style in GameManager.sanitizeUpgrades (known
+// keys only, deduped, equipped subset of owned, equipped capped at
+// RELIC_EQUIP_MAX). Old saves without the field load as no relics
+// (plus flag-derived ownership). This file imports no DOM/CSS so
+// tools/test_relics.mjs can exercise it in node.
+
+import GameManager from "./GameManager.js";
+
+export const RELIC_EQUIP_MAX = 2;
+
+export const RELICS = [
+    { key: 'flowfeather', name: 'Flowline Feather', world: 'Flowline',
+      boss: 'Flowline boss', flag: 'bossRewardPaid',
+      desc: '+15% money gained', money: 1.15 },
+    { key: 'wardenplate', name: 'Warden Plate', world: 'World 1',
+      boss: 'the Iron Warden', flag: 'boss2RewardPaid',
+      desc: '−10% damage taken', taken: 0.9 },
+    { key: 'sentinelgear', name: 'Sentinel Gear', world: 'World 3',
+      boss: 'the Sentinel', flag: 'boss3RewardPaid',
+      desc: '−10% weapon cooldowns', cd: 0.9 },
+    { key: 'sniperlens', name: 'Sniper Lens', world: 'World 4',
+      boss: 'the Sniper', flag: 'boss9RewardPaid',
+      desc: '+12% weapon damage', dmg: 1.12 },
+    { key: 'reshufflerdie', name: 'Reshuffler Die', world: 'World 5',
+      boss: 'the Reshuffler', flag: 'boss13RewardPaid',
+      desc: 'Boss cards roll 1 rarity tier higher', cardLuck: 1 },
+    { key: 'counterweightcore', name: 'Counterweight Core', world: 'World 6',
+      boss: 'the Counterweight', flag: 'boss14RewardPaid',
+      desc: '+5 max HP', maxHp: 5 },
+    { key: 'floodwardenseal', name: 'Floodwarden Seal', world: 'World 7',
+      boss: 'the Floodwarden', flag: 'boss15RewardPaid',
+      desc: '+8% weapon damage, −8% cooldowns', dmg: 1.08, cd: 0.92 },
+    // Provisional balance (Yaya/Evan to tune): survivability +
+    // economy, no damage stacking past the Floodwarden pair.
+    { key: 'bellwrightchime', name: 'Bellwright Chime', world: 'World 8',
+      boss: 'the Bellwright', flag: 'boss16RewardPaid',
+      desc: '+4 max HP, +10% money gained', maxHp: 4, money: 1.10 },
+    // Provisional balance (Yaya/Evan to tune): defence + card
+    // luck, no damage stacking past the Floodwarden pair.
+    { key: 'orreryring', name: 'Orrery Ring', world: 'World 9',
+      boss: 'the Orrery', flag: 'boss17RewardPaid',
+      desc: '−6% damage taken, boss cards roll 1 rarity tier higher',
+      taken: 0.94, cardLuck: 1 },
+];
+
+const BY_KEY = new Map(RELICS.map((r) => [r.key, r]));
+const BY_FLAG = new Map(RELICS.map((r) => [r.flag, r]));
+
+export function relicByKey(key) { return BY_KEY.get(key) ?? null; }
+export function relicForFlag(flag) { return BY_FLAG.get(flag) ?? null; }
+
+// Stored relic state, lazily created on pre-relic saves. Reads are
+// defensive even though sanitizeUpgrades already whitelisted the
+// save: live state can be hand-mutated by other code paths.
+function relicState() {
+    const u = GameManager.upgrades ?? (GameManager.upgrades = {});
+    if (!u.relics || typeof u.relics !== 'object' || Array.isArray(u.relics)) {
+        u.relics = { owned: [], equipped: [] };
+    }
+    if (!Array.isArray(u.relics.owned)) u.relics.owned = [];
+    if (!Array.isArray(u.relics.equipped)) u.relics.equipped = [];
+    return u.relics;
+}
+
+// Owned = stored ∪ flag-derived (veteran saves). Returned in RELICS
+// order so UI lists are stable regardless of kill order.
+export function ownedRelics() {
+    const stored = new Set(relicState().owned.filter((k) => BY_KEY.has(k)));
+    return RELICS.filter((r) => stored.has(r.key)
+        || GameManager.flags?.[r.flag] === true);
+}
+
+export function ownsRelic(key) {
+    return ownedRelics().some((r) => r.key === key);
+}
+
+// Equipped relic defs: stored order, known + owned only, capped.
+export function equippedRelics() {
+    const owned = new Set(ownedRelics().map((r) => r.key));
+    const out = [];
+    for (const key of relicState().equipped) {
+        if (out.length >= RELIC_EQUIP_MAX) break;
+        if (BY_KEY.has(key) && owned.has(key) && !out.includes(BY_KEY.get(key))) {
+            out.push(BY_KEY.get(key));
+        }
+    }
+    return out;
+}
+
+export function isRelicEquipped(key) {
+    return equippedRelics().some((r) => r.key === key);
+}
+
+// Grant on first kill (payBossBounty). Returns the def when newly
+// granted (caller shows the toast), null when already owned / not
+// a world boss. Persists immediately; auto-equips only if a slot
+// is free AND nothing is equipped yet — first relic should just
+// work, later ones are a loadout choice, not a surprise swap.
+export function grantRelicForFlag(flag) {
+    const def = BY_FLAG.get(flag);
+    if (!def || ownsRelic(def.key)) return null;
+    const st = relicState();
+    st.owned = [...new Set([...st.owned.filter((k) => BY_KEY.has(k)), def.key])];
+    if (equippedRelics().length === 0) st.equipped = [def.key];
+    GameManager.save();
+    return def;
+}
+
+// Toggle equip from the loadout screen. Refuses unowned relics and
+// equipping past the cap (unequip something first — the UI says so).
+export function toggleRelicEquip(key) {
+    if (!BY_KEY.has(key) || !ownsRelic(key)) return false;
+    const st = relicState();
+    // Materialize flag-derived ownership into the stored list:
+    // sanitize requires equipped ⊆ stored owned, so a veteran
+    // equipping a flag-only relic must persist it as owned too.
+    st.owned = ownedRelics().map((r) => r.key);
+    const current = equippedRelics().map((r) => r.key);
+    if (current.includes(key)) {
+        st.equipped = current.filter((k) => k !== key);
+    } else {
+        if (current.length >= RELIC_EQUIP_MAX) return false;
+        st.equipped = [...current, key];
+    }
+    GameManager.save();
+    return true;
+}
+
+// Scene gate: inert on race + community maps (see header). A bare
+// key string / undefined scene counts as campaign (unit tests, and
+// rollBossCard which has no scene — boss cards only drop from
+// campaign bosses, never on race/community maps).
+function relicsActiveIn(scene) {
+    if (!scene || typeof scene === 'string') return true;
+    return scene.mapMode !== 'race' && !scene.communityMap;
+}
+
+function product(scene, field) {
+    if (!relicsActiveIn(scene)) return 1;
+    return equippedRelics().reduce((acc, r) => acc * (r[field] ?? 1), 1);
+}
+
+export function relicDamageMult(scene) { return product(scene, 'dmg'); }
+export function relicCooldownMult(scene) { return product(scene, 'cd'); }
+export function relicDamageTakenMult(scene) { return product(scene, 'taken'); }
+export function relicMoneyMult(scene) { return product(scene, 'money'); }
+
+export function relicCardLuck(scene) {
+    if (!relicsActiveIn(scene)) return 0;
+    return equippedRelics().reduce((acc, r) => acc + (r.cardLuck ?? 0), 0);
+}
+
+export function relicMaxHp(scene) {
+    if (!relicsActiveIn(scene)) return 0;
+    return equippedRelics().reduce((acc, r) => acc + (r.maxHp ?? 0), 0);
+}

@@ -110,6 +110,8 @@ export default class Preloader extends Phaser.Scene {
         this.load.tilemapTiledJSON('tilemapWorld5', 'assets/tilemapWorld5.json');
         this.load.tilemapTiledJSON('tilemapWorld6', 'assets/tilemapWorld6.json');
         this.load.tilemapTiledJSON('tilemapWorld7', 'assets/tilemapWorld7.json');
+        this.load.tilemapTiledJSON('tilemapWorld8', 'assets/tilemapWorld8.json');
+        this.load.tilemapTiledJSON('tilemapWorld9', 'assets/tilemapWorld9.json');
 
 
         this.load.spritesheet('devilMan', 'assets/DevilMan.png', {

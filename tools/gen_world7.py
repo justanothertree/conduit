@@ -141,10 +141,13 @@ shard(151,58); coins(149,156,58)
 # tufts / moss / bushes, layer1 empty so the sky stays dominant.
 # Pure background — setupTileMap only collides walls/walls2, so
 # decor cannot affect gameplay. open_air() guards every placement
-# against walls, lava and object tiles; arena accents sit on
-# ledge tops / high corners, clear of the swing bands' read.
+# against walls, lava and object tiles. Re-placed 2026-12-15: the
+# first pass inherited World 6's coordinates with the skeleton
+# (37/46 identical positions); these are World 7's own, keyed to
+# its serpent flats / mirrored ledges, with arena accents only in
+# high corners and on ledge edges, clear of the tide-line read.
 import random
-rng = random.Random(20261214)  # deterministic — regen is byte-identical
+rng = random.Random(20261215)  # deterministic — regen is byte-identical
 reserved = {(o["x"] // 32, o["y"] // 32) for o in objects}
 def open_air(x, y):
     return (0 <= x < W and 0 <= y < H
@@ -155,27 +158,30 @@ def accent(x, y, gid):
 BRAZIER, POT, BUSH, MOSS = 241, 274, 465, 218
 TUFTS = [43, 44, 73, 74]  # grass tufts / flowering plants
 # hanging braziers: camp, terrace mouth, plate island, flats, arena corners, dais
-for (x, y) in [(10, 66), (48, 60), (72, 60), (95, 66), (120, 48), (144, 48), (152, 52)]:
+for (x, y) in [(14, 63), (44, 62), (68, 58), (98, 63),
+               (121, 47), (145, 47), (149, 52)]:
     accent(x, y, BRAZIER)
 # pots on floors / platform tops
-for (x, y) in [(5, 75), (17, 75), (52, 67), (71, 67), (94, 75), (112, 75), (150, 60)]:
+for (x, y) in [(4, 75), (22, 75), (53, 67), (80, 67),
+               (93, 75), (114, 75), (151, 60)]:
     accent(x, y, POT)
-# grass tufts along camp, terraces, flats, dais
-for (x, y) in [(4, 75), (15, 75), (24, 75), (51, 67), (59, 67), (79, 67),
-               (93, 75), (103, 75), (111, 75), (149, 60), (157, 60)]:
+# grass tufts along camp, terraces, plate island, flats, lower branch, dais
+for (x, y) in [(16, 75), (27, 75), (58, 67), (64, 67), (75, 67),
+               (101, 75), (107, 75), (66, 83), (90, 83), (156, 60)]:
     accent(x, y, rng.choice(TUFTS))
 # moss on stair / platform / arena-ledge tops
-for (x, y) in [(4, 66), (33, 73), (39, 71), (45, 69),      # camp hop + stairs
-               (52, 56), (62, 52), (74, 48),              # upper branch
-               (88, 70), (90, 62),                        # descent
-               (85, 81), (88, 79),                        # lower-branch stairs
-               (98, 66),                                  # flats platform
-               (139, 72), (130, 69), (121, 66),           # arena ledges E-C-W
-               (130, 63), (139, 60)]:                     # arena ledges C-E
+for (x, y) in [(3, 66), (34, 73), (40, 71), (46, 69),    # camp hop + stairs
+               (56, 56), (66, 52), (77, 48),             # upper branch
+               (92, 70), (94, 62),                       # descent
+               (84, 81), (89, 79), (91, 77),             # lower-branch climb
+               (102, 66),                                # flats platform
+               (143, 72), (134, 69), (125, 66),          # arena ledges E-C-W
+               (129, 63), (138, 60)]:                    # arena ledges C-E
     accent(x, y, MOSS)
 # bushes at zone seams
-for (x, y) in [(29, 75), (64, 67), (84, 67), (116, 75)]:
+for (x, y) in [(30, 75), (50, 67), (85, 67), (92, 75)]:
     accent(x, y, BUSH)
+EXPECTED_DECOR = 46
 
 
 layers=[]; lid=[1]
@@ -197,8 +203,10 @@ m={"compressionlevel":-1,"height":H,"infinite":False,"layers":layers,
  "tilewidth":32}],"type":"map","version":"1.10","width":W}
 out="public/assets/tilemapWorld7.json"
 json.dump(m,open(out,"w"))
-print(f"wrote {out}: {len(objects)} objects, {_shard[0]} shards, {_ck[0]} checkpoints")
+accents=sum(1 for v in layer2 if v)
+print(f"wrote {out}: {len(objects)} objects, {_shard[0]} shards, {_ck[0]} checkpoints, {accents} decor accents")
 errors=[]
+if accents!=EXPECTED_DECOR: errors.append(f"decor accents {accents} != {EXPECTED_DECOR}")
 if _shard[0]!=12: errors.append(f"shards {_shard[0]}")
 if _ck[0]!=4: errors.append(f"checkpoints {_ck[0]}")
 names=[o["name"] for o in objects]

@@ -2,6 +2,7 @@ import Pickup from "./Pickup";
 import GameManager from "./GameManager";
 import { addCard } from "../domStuff/IconGrid";
 import { playSound } from "./soundUtils";
+import { relicCardLuck } from "./relics.js";
 
 export default class CardPickup extends Pickup {
     constructor(scene, x, y, card, value) {
@@ -129,8 +130,11 @@ export function rollBossCard(rematch) {
         { type: 'CardFalcion', weight: 300 }, { type: 'CardPistol', weight: 100 },
         { type: 'CardScytheYang', weight: 10 }, { type: 'CardScythe', weight: 5 },
     ];
-    const luck = Math.min(3, Math.max(0,
-        GameManager.upgrades?.shardShop?.cardLuck ?? 0));
+    // Shard-shop Card Luck (cap 3) + Reshuffler Die relic (+1):
+    // combined cap 4 keeps the pool non-empty (8 tiers, rematch
+    // floor 0 / normal floor 2, so worst slice starts at 6).
+    const luck = Math.min(4, Math.max(0,
+        (GameManager.upgrades?.shardShop?.cardLuck ?? 0) + relicCardLuck()));
     const pool = all.slice((rematch ? 0 : 2) + luck);
     return getWeightedRandomCard(pool).type;
 }

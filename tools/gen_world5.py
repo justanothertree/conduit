@@ -13,6 +13,8 @@ No portals at all, so nothing skips danger. Boss: THE RESHUFFLER
 (boss13, no human fight on record) in a sealed arena sized near
 its 1472px reference width; finish/dais east of it. 12 w5 shards,
 4 checkpoints. Stairs rise <=2, treads >=6, headroom >=7 rows.
+Decor (layer2) added 2026-12-15, same Worlds 1-3 accent style
+as the World 6 art pass; geometry unchanged.
 """
 import json, sys, os
 W, H = 196, 88
@@ -113,6 +115,52 @@ add("spawnFinishLine",183,70)
 add("spawnCard",185,68,[prop("float","bool",True)])
 shard(181,71)
 
+# ================================================================ decoration
+# layer2 background accents in Krazay17's Worlds 1-3 style (see
+# gen_world1.py decoration / the World 6 art pass): sparse
+# hand-placed braziers / pots / tufts / moss / bushes, layer1
+# empty so the sky stays dominant. Pure background — setupTileMap
+# only collides walls/walls2, so decor cannot affect gameplay.
+# open_air() guards every placement against walls, lava and object
+# tiles. Switch/door/key tiles stay bare so the puzzle read is
+# clean; in the Reshuffler arena only high-corner braziers and
+# floor-corner accents, clear of the shuffle telegraphs.
+import random
+rng = random.Random(20261215)  # deterministic — regen is byte-identical
+reserved = {(o["x"] // 32, o["y"] // 32) for o in objects}
+def open_air(x, y):
+    return (0 <= x < W and 0 <= y < H
+            and walls[y * W + x] == 0 and walls2[y * W + x] == 0
+            and (x, y) not in reserved)
+def accent(x, y, gid):
+    if open_air(x, y): layer2[y * W + x] = gid
+BRAZIER, POT, BUSH, MOSS = 241, 274, 465, 218
+TUFTS = [43, 44, 73, 74]  # grass tufts / flowering plants
+# hanging braziers: camp, causeway ends, upper branch, flats, arena corners, dais
+for (x, y) in [(16, 58), (47, 56), (90, 56), (112, 58), (134, 64),
+               (146, 54), (182, 54), (190, 64)]:
+    accent(x, y, BRAZIER)
+# pots on floors / island tops
+for (x, y) in [(5, 69), (17, 69), (45, 63), (67, 63), (89, 63),
+               (42, 83), (109, 75), (123, 75), (129, 75), (144, 75)]:
+    accent(x, y, POT)
+# grass tufts along camp, causeway, lower branch, flats, arena east corner
+for (x, y) in [(3, 69), (23, 69), (50, 63), (74, 63), (78, 63), (99, 63),
+               (38, 83), (62, 83), (92, 83), (114, 75), (134, 75), (178, 75)]:
+    accent(x, y, rng.choice(TUFTS))
+# moss on stair / platform tops
+for (x, y) in [(8, 61), (32, 67), (39, 65),              # camp hop + stairs
+               (61, 63), (83, 63),                       # causeway mid platforms
+               (95, 81), (99, 79), (103, 77),            # lower rejoin climb
+               (111, 67), (116, 63), (125, 59),          # upper branch
+               (104, 67), (107, 71)]:                    # descent to flats
+    accent(x, y, MOSS)
+# bushes at zone seams
+for (x, y) in [(29, 69), (101, 63), (140, 75), (186, 73)]:
+    accent(x, y, BUSH)
+EXPECTED_DECOR = 47
+
+
 layers=[]; lid=[1]
 def tilelayer(name,data):
     global lid
@@ -132,8 +180,10 @@ m={"compressionlevel":-1,"height":H,"infinite":False,"layers":layers,
  "tilewidth":32}],"type":"map","version":"1.10","width":W}
 out="public/assets/tilemapWorld5.json"
 json.dump(m,open(out,"w"))
-print(f"wrote {out}: {len(objects)} objects, {_shard[0]} shards, {_ck[0]} checkpoints")
+accents=sum(1 for v in layer2 if v)
+print(f"wrote {out}: {len(objects)} objects, {_shard[0]} shards, {_ck[0]} checkpoints, {accents} decor accents")
 errors=[]
+if accents!=EXPECTED_DECOR: errors.append(f"decor accents {accents} != {EXPECTED_DECOR}")
 if _shard[0]!=12: errors.append(f"shards {_shard[0]}")
 if _ck[0]!=4: errors.append(f"checkpoints {_ck[0]}")
 names=[o["name"] for o in objects]

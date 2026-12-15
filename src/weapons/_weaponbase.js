@@ -2,6 +2,7 @@ import GameManager from "../things/GameManager.js";
 import { playHitSound, playSound } from "../things/soundUtils.js";
 import { world3PickCooldownMult, world3PickDamageMult } from "../things/world3Picks.js";
 import { world6ModCooldownMult, world6ModDamageMult } from "../things/world6Mods.js";
+import { relicCooldownMult, relicDamageMult } from "../things/relics.js";
 
 export default class WeaponBase {
     constructor(scene, player, baseDamage = 1) {
@@ -50,8 +51,10 @@ export default class WeaponBase {
     // other timed runs.
     shardDamageMult() {
         const lvl = GameManager.upgrades?.shardShop?.damage ?? 0;
+        // Relics multiply in too: campaign-wide (inert on race/
+        // community maps, gated in relics.js), unlike the mods.
         return (1 + 0.10 * lvl) * world3PickDamageMult()
-            * world6ModDamageMult(this.scene);
+            * world6ModDamageMult(this.scene) * relicDamageMult(this.scene);
     }
 
     // Shard-shop Cooldown line: -10% weapon cooldown per purchased level
@@ -61,7 +64,7 @@ export default class WeaponBase {
     shardCooldownMult() {
         const lvl = GameManager.upgrades?.shardShop?.cooldown ?? 0;
         return (1 - 0.10 * lvl) * world3PickCooldownMult()
-            * world6ModCooldownMult(this.scene);
+            * world6ModCooldownMult(this.scene) * relicCooldownMult(this.scene);
     }
 
     // Shard-shop Multishot line: +1 shurikan per throw per purchased

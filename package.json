@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "smoke": "node tools/smoke-test.mjs",
     "mp-test": "node tools/mp-test.mjs",
-    "phone-pass": "node tools/phone-pass.mjs"
+    "phone-pass": "node tools/phone-pass.mjs",
+    "tower-bot": "node tools/playtest_yodo_maps.mjs tools/replacement-towers --climb"
   },
   "repository": {
     "type": "git",

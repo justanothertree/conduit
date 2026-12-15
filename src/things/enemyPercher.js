@@ -271,10 +271,14 @@ export default class Percher extends BaseEnemy {
         this.diveTx = row[0];
         this.diveTy = row[1];
         this.remoteWindup = true;
-        // Rows refresh at the ~12Hz broadcast while the host winds
-        // up; 900ms of silence means the dive launched (or the
-        // host vanished) and the line must not linger.
-        this.remoteTeleUntil = (this.scene?.time?.now ?? 0) + 900;
+        // Windup is 700ms and its row is constant while the target
+        // holds still, so delta sync may send it only once (next
+        // refresh: the ~1s full snapshot). 1100ms covers the full
+        // telegraph on that single packet with margin; beyond that,
+        // silence means the dive launched (or the host vanished)
+        // and the line must not linger. The host's empty row at
+        // dive launch clears it sooner in the normal case.
+        this.remoteTeleUntil = (this.scene?.time?.now ?? 0) + 1100;
     }
 
     setRemote(remote) {

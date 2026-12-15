@@ -484,6 +484,245 @@ try {
     console.log(`  ${ok ? 'ok' : 'FAIL'} World7: ${name}`);
     if (!ok) failures.push(`World7: ${name}`);
   }
+
+  // --- World 8: bellcrab windup/wave, boss16 columns + window ---
+  const w8errors = await bootScene(page, 'World8');
+  if (w8errors.length) failures.push(`World8 boot: ${w8errors.join(' | ')}`);
+  const w8 = await page.evaluate(async () => {
+    const scene = window.__conduitGame.scene.getScene('World8');
+    const boss = [...scene.spawnManager.netEnemies.values()]
+      .find((e) => e.netType === 'boss16');
+    const crab = [...scene.spawnManager.netEnemies.values()]
+      .find((e) => e.netType === 'bellcrab');
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    scene.time.timeScale = 4;
+    scene.player.health = 999;
+    scene.player.iFrame = true;
+    // Bellcrab windup: stand on its level in camp (crab tile
+    // 21,27), record from inside preUpdate (timeScale 4 makes
+    // the 800ms windup a few frames — the serpent lesson), then
+    // the toll waves + their constructs rows.
+    let sawWindup = false;
+    let windupRow = false;
+    let sawWaves = false;
+    let waveRows = false;
+    if (crab) {
+      const origPre = crab.preUpdate.bind(crab);
+      crab.preUpdate = (t, d) => {
+        origPre(t, d);
+        if (crab.mode === 'windup') {
+          crab._sawWindup = true;
+          if (crab.netConstructs().some((r) => r[3] === 1)) {
+            crab._windupRow = true;
+          }
+        }
+        if (crab.waves.length === 2) {
+          crab._sawWaves = true;
+          if (crab.netConstructs().filter((r) => r[3] === 2).length === 2) {
+            crab._waveRows = true;
+          }
+        }
+      };
+      for (let i = 0; i < 80 && !crab._sawWaves; i++) {
+        scene.player.setPosition(crab.x - 220, crab.y);
+        scene.player.setVelocity(0, 0);
+        scene.player.health = 999;
+        await sleep(150);
+      }
+      sawWindup = !!crab._sawWindup;
+      windupRow = !!crab._windupRow;
+      sawWaves = !!crab._sawWaves;
+      waveRows = !!crab._waveRows;
+    }
+    // Arena entry (hall floor tile 124,71 — between the P1
+    // column slots): intro + lock, column telegraph rows, then
+    // the open-core window; damage only lands while open.
+    scene.player.setPosition(124 * 32, 71 * 32);
+    scene.player.setVelocity(0, 0);
+    await sleep(600);
+    const arenaLock = !!boss && boss.introShown === true
+      && Array.isArray(boss._arenaLockZones)
+      && boss._arenaLockZones.length > 0;
+    let sawTele = false;
+    let teleRows = false;
+    let sawOpen = false;
+    let guardedHit = null;
+    let openHit = null;
+    if (boss) {
+      const hp0 = boss.health;
+      guardedHit = boss.mode === 'open'
+        ? null
+        : boss.TakeDamage(0, 0, 10, 0, false, false) === false
+          && boss.health === hp0;
+      for (let i = 0; i < 110 && !sawOpen; i++) {
+        await sleep(400);
+        if (boss.mode === 'tele') {
+          sawTele = true;
+          const rows = boss.netConstructs();
+          if (rows.length >= 2 && rows.every((r) => r[3] === 0)) {
+            teleRows = true;
+          }
+        }
+        if (boss.mode === 'open') {
+          sawOpen = true;
+          const before = boss.health;
+          openHit = boss.TakeDamage(0, 0, 10, 0, false, false) === true
+            && boss.health === before - 10;
+        }
+        scene.player.health = 999;
+        if (scene.player.y > 72 * 32 || boss.mode !== 'open') {
+          scene.player.setPosition(124 * 32, 71 * 32);
+          scene.player.setVelocity(0, 0);
+        }
+      }
+    }
+    return {
+      boss: !!boss, crab: !!crab, sawWindup, windupRow, sawWaves,
+      waveRows, arenaLock, sawTele, teleRows, sawOpen, guardedHit,
+      openHit,
+    };
+  });
+  for (const [name, ok] of [['boss16 present', w8.boss],
+      ['bellcrab present', w8.crab],
+      ['bellcrab raises claws (windup)', w8.sawWindup],
+      ['bellcrab windup constructs row', w8.windupRow],
+      ['bellcrab tolls waves both ways', w8.sawWaves],
+      ['bellcrab wave constructs rows', w8.waveRows],
+      ['arena intro + lock', w8.arenaLock],
+      ['column telegraph', w8.sawTele],
+      ['column telegraph constructs rows', w8.teleRows],
+      ['core opens after volleys', w8.sawOpen],
+      ['shielded outside open window', w8.guardedHit === true],
+      ['damage lands while open', w8.openHit]]) {
+    console.log(`  ${ok ? 'ok' : 'FAIL'} World8: ${name}`);
+    if (!ok) failures.push(`World8: ${name}`);
+  }
+  // --- World 9: strider windup/star, boss17 orbit + window ---
+  const w9errors = await bootScene(page, 'World9');
+  if (w9errors.length) failures.push(`World9 boot: ${w9errors.join(' | ')}`);
+  const w9 = await page.evaluate(async () => {
+    const scene = window.__conduitGame.scene.getScene('World9');
+    const boss = [...scene.spawnManager.netEnemies.values()]
+      .find((e) => e.netType === 'boss17');
+    const strider = [...scene.spawnManager.netEnemies.values()]
+      .find((e) => e.netType === 'strider');
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // Strider at timeScale 1: at 4x a headless frame stall can
+    // jump scene time past the whole 900ms windup between
+    // preUpdate samples (star seen, windup never recorded).
+    scene.time.timeScale = 1;
+    scene.player.health = 999;
+    scene.player.iFrame = true;
+    // Strider windup: stand on its level in camp (strider tile
+    // 23,55), record from inside preUpdate, then the falling
+    // star + its constructs row.
+    let sawWindup = false;
+    let windupRow = false;
+    let sawStar = false;
+    let starRow = false;
+    if (strider) {
+      const origPre = strider.preUpdate.bind(strider);
+      strider.preUpdate = (t, d) => {
+        origPre(t, d);
+        if (strider.mode === 'windup') {
+          strider._sawWindup = true;
+          if (strider.netConstructs().some((r) => r[3] === 1)) {
+            strider._windupRow = true;
+          }
+        }
+        if (strider.star) {
+          strider._sawStar = true;
+          if (strider.netConstructs().some((r) => r[3] === 2)) {
+            strider._starRow = true;
+          }
+        }
+      };
+      // Until BOTH are recorded: the camp strider may already
+      // be mid-windup when the wrapper installs (star seen from
+      // that cycle, windup never sampled) — keep looping into
+      // the next cycle instead of exiting on the star.
+      for (let i = 0; i < 160
+        && !(strider._sawWindup && strider._sawStar); i++) {
+        scene.player.setPosition(strider.x - 220, strider.y);
+        scene.player.setVelocity(0, 0);
+        scene.player.health = 999;
+        await sleep(150);
+      }
+      sawWindup = !!strider._sawWindup;
+      windupRow = !!strider._windupRow;
+      sawStar = !!strider._sawStar;
+      starRow = !!strider._starRow;
+    }
+    scene.time.timeScale = 4;
+    // Arena entry (floor tile 126,61, west corner): intro +
+    // lock, moon telegraph/live rows, then the eclipse window;
+    // damage only lands while open.
+    scene.player.setPosition(126 * 32, 61 * 32);
+    scene.player.setVelocity(0, 0);
+    await sleep(600);
+    const arenaLock = !!boss && boss.introShown === true
+      && Array.isArray(boss._arenaLockZones)
+      && boss._arenaLockZones.length > 0;
+    let sawTele = false;
+    let teleRows = false;
+    let sawLive = false;
+    let sawOpen = false;
+    let guardedHit = null;
+    let openHit = null;
+    if (boss) {
+      const hp0 = boss.health;
+      guardedHit = boss.mode === 'open'
+        ? null
+        : boss.TakeDamage(0, 0, 10, 0, false, false) === false
+          && boss.health === hp0;
+      for (let i = 0; i < 110 && !sawOpen; i++) {
+        await sleep(400);
+        if (boss.mode === 'tele') {
+          sawTele = true;
+          const rows = boss.netConstructs();
+          if (rows.length >= 2 && rows.every((r) => r[3] === 0)) {
+            teleRows = true;
+          }
+        }
+        if (boss.mode === 'live'
+          && boss.netConstructs().some((r) => r[3] === 1)) {
+          sawLive = true;
+        }
+        if (boss.mode === 'open') {
+          sawOpen = true;
+          const before = boss.health;
+          openHit = boss.TakeDamage(0, 0, 10, 0, false, false) === true
+            && boss.health === before - 10;
+        }
+        scene.player.health = 999;
+        if (boss.mode !== 'open') {
+          scene.player.setPosition(126 * 32, 61 * 32);
+          scene.player.setVelocity(0, 0);
+        }
+      }
+    }
+    return {
+      boss: !!boss, strider: !!strider, sawWindup, windupRow,
+      sawStar, starRow, arenaLock, sawTele, teleRows, sawLive,
+      sawOpen, guardedHit, openHit,
+    };
+  });
+  for (const [name, ok] of [['boss17 present', w9.boss],
+      ['strider present', w9.strider],
+      ['strider spins up (windup)', w9.sawWindup],
+      ['strider windup constructs row', w9.windupRow],
+      ['strider drops star shard', w9.sawStar],
+      ['strider star constructs row', w9.starRow],
+      ['arena intro + lock', w9.arenaLock],
+      ['moon telegraph', w9.sawTele],
+      ['moon telegraph constructs rows', w9.teleRows],
+      ['moons sweep live', w9.sawLive],
+      ['eclipse core opens after sweep', w9.sawOpen],
+      ['shielded outside open window', w9.guardedHit === true],
+      ['damage lands while open', w9.openHit]]) {
+    console.log(`  ${ok ? 'ok' : 'FAIL'} World9: ${name}`);
+    if (!ok) failures.push(`World9: ${name}`);
+  }
 } finally {
   await browser.close();
   server.close();

@@ -2,6 +2,7 @@ import GameManager from "./GameManager.js";
 import Bullet from "./bullet.js";
 import { playSound } from "./soundUtils.js";
 import { rollBossCard } from "./cardPickup.js";
+import { grantRelicForFlag } from "./relics.js";
 
 export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     constructor(scene, x, y, id = 'duck', health = 1) {
@@ -167,7 +168,7 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         if (lvl <= 0) return;
         if (this.name !== 'boss' && this.name !== 'boss2' && this.name !== 'boss3' && this.name !== 'boss4'
             && this.name !== 'boss5' && this.name !== 'boss6' && this.name !== 'boss7' && this.name !== 'boss8'
-            && this.name !== 'boss9' && this.name !== 'boss10' && this.name !== 'boss11' && this.name !== 'boss12' && this.name !== 'boss13' && this.name !== 'boss14' && this.name !== 'boss15'
+            && this.name !== 'boss9' && this.name !== 'boss10' && this.name !== 'boss11' && this.name !== 'boss12' && this.name !== 'boss13' && this.name !== 'boss14' && this.name !== 'boss15' && this.name !== 'boss16' && this.name !== 'boss17'
             && this.name !== 'miniboss') return;
         const player = this.player;
         const now = this.scene?.time?.now ?? 0;
@@ -1020,10 +1021,31 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     // flag persists with the payout.
     payBossBounty(player, rewardFlag, firstKillAmount) {
         const reward = this.rematch ? 100 : (GameManager.flags[rewardFlag] ? 50 : firstKillAmount);
+        // World-boss relic (relics.js): grant BEFORE the flag flips
+        // — ownership is flag-derived, so after the flip the grant
+        // would read as already-owned and skip the toast/auto-equip.
+        // Editor play-test grants nothing, like the flag itself.
+        const relic = this.scene.editorPlaytest ? null : grantRelicForFlag(rewardFlag);
         // Editor play-test: don't burn the one-time first-kill flag.
         if (!this.scene.editorPlaytest) GameManager.flags[rewardFlag] = true;
         player.updateMoney(reward);
         this.dropBossCard();
+        if (relic) this.showRelicToast(relic);
+    }
+
+    // First-kill relic banner, same floating-label shape as Second
+    // Wind. Tells the player where to manage it (pause > LOADOUT).
+    showRelicToast(relic) {
+        const label = this.scene.add.text(this.x, this.y - 120,
+            `◆ RELIC: ${relic.name}\n${relic.desc} — pause menu > LOADOUT`, {
+                fontSize: '24px', color: '#ffd76a', fontStyle: 'bold',
+                align: 'center', stroke: '#000000', strokeThickness: 5,
+            }).setOrigin(.5).setDepth(50);
+        this.scene.tweens.add({
+            targets: label, alpha: 0, y: this.y - 190,
+            delay: 2600, duration: 800,
+            onComplete: () => label.destroy(),
+        });
     }
 
     // Random card on every boss kill (B7), per-client local drop so

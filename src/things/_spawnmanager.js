@@ -17,6 +17,10 @@ import Boss14 from "./enemyBoss14.js"
 import Boss15 from "./enemyBoss15.js"
 import Percher from "./enemyPercher.js"
 import Serpent from "./enemySerpent.js"
+import Boss16 from "./enemyBoss16.js"
+import Bellcrab from "./enemyBellcrab.js"
+import Boss17 from "./enemyBoss17.js"
+import Strider from "./enemyStrider.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
 import Charger from "./enemyCharger.js"
@@ -89,6 +93,14 @@ const GROUP_DEFS = [
     // Coil Serpent: gravity ground enemy, walls on so the lunge
     // thuds into terrain and lands.
     ['serpentGroup', Serpent, {}, 'enemyHit', true, true],
+    // Bellwright floats on its chains like the Floodwarden.
+    ['boss16Group', Boss16, { allowGravity: false }, 'enemyHit', true, false],
+    // Bellcrab: gravity ground enemy, walls on so it plants on floors.
+    ['bellcrabGroup', Bellcrab, {}, 'enemyHit', true, true],
+    // Orrery floats on its chain like the Bellwright.
+    ['boss17Group', Boss17, { allowGravity: false }, 'enemyHit', true, false],
+    // Strider: gravity ground enemy, walls on so it plants on floors.
+    ['striderGroup', Strider, {}, 'enemyHit', true, true],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
     ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
@@ -142,6 +154,10 @@ const REMOTE_SPAWNS = [
     ['percher', 'spawnPercher', true],
     ['boss15', 'spawnBoss15', false],
     ['serpent', 'spawnSerpent', true],
+    ['boss16', 'spawnBoss16', false],
+    ['bellcrab', 'spawnBellcrab', true],
+    ['boss17', 'spawnBoss17', false],
+    ['strider', 'spawnStrider', true],
     ['miniboss', 'spawnMiniboss', false],
 ];
 
@@ -456,6 +472,16 @@ export default class SpawnManager {
         return this._spawnBoss(this.boss15Group, 'boss15', x, y, obj, Boss15.MAX_HEALTH, 'boss15RewardPaid', isRemote, id);
     }
 
+    // The Bellwright (World 8 wide hall: resonance columns + core window).
+    spawnBoss16(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss16Group, 'boss16', x, y, obj, Boss16.MAX_HEALTH, 'boss16RewardPaid', isRemote, id);
+    }
+
+    // The Orrery (World 9 high gallery: orbiting moons + eclipse window).
+    spawnBoss17(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss17Group, 'boss17', x, y, obj, Boss17.MAX_HEALTH, 'boss17RewardPaid', isRemote, id);
+    }
+
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —
     // bomb spreads, then aimed fans). A per-run set piece guarding the
     // antechamber before the Iron Warden — unlike regular bombers it does
@@ -628,6 +654,18 @@ export default class SpawnManager {
     // recoil (Serpent class). Pooled like the percher.
     spawnSerpent(x, y, obj, health = 20, isRemote = false, id = null) {
         return this._spawnPooledFromProps(this.serpentGroup, Serpent, 'serpent', x, y, obj, health, isRemote, id);
+    }
+
+    // World 8 bell-shelled crab: raised-claw windup, floor
+    // shockwaves both ways, recoil punish window (Bellcrab class).
+    spawnBellcrab(x, y, obj, health = 24, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.bellcrabGroup, Bellcrab, 'bellcrab', x, y, obj, health, isRemote, id);
+    }
+
+    // World 9 tripod star-globe: marked column, falling star
+    // shard, recoil punish window (Strider class).
+    spawnStrider(x, y, obj, health = 26, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.striderGroup, Strider, 'strider', x, y, obj, health, isRemote, id);
     }
 
     // One swarmer, for the splitter's death split (see Splitter.die):

@@ -28,6 +28,26 @@
 //     Bearer may hide any map. Unknown/wrong/missing all read 404.
 // Hidden maps read as 404 everywhere. Built-in level boards
 // (JSONBin) are untouched by this module.
+//
+// Daily Map board (item 6): the map itself is derived client-side
+// from the UTC date seed (src/things/procgen.js dailyProcSeed) —
+// identical for every player, never sent by the server. Only best
+// times are stored, one board per UTC day:
+//   GET  /api/daily[?date=YYYY-MM-DD]
+//     -> {date, seed, nextAt, now, times:[{name,time,created_at}]}
+//        best time per player name, top 50. Past dates readable;
+//        future dates 400.
+//   POST /api/daily/times {name, time, date?} -> 201 {ok:true,date}
+//        date defaults to today (UTC); yesterday is also accepted
+//        so a run that crosses midnight still counts. Anything
+//        older/future is rejected — no backfilling old boards.
+// Why a new table (server/supabase-migration-daily.sql, Evan runs
+// it; until then these routes 503 daily_board_unavailable and the
+// client degrades to local-best-only): map_times FKs to a
+// published maps row (a synthetic daily map would pollute the
+// community browser), and the JSONBin score store caps at 64
+// levels total, so a board-per-day there would crowd out real
+// levels within weeks with no per-day reset.
 
 import express from 'express';
 import { randomInt, randomBytes, createHash, timingSafeEqual } from 'node:crypto';
@@ -49,6 +69,7 @@ if (!useSupabase) {
 
 const memMaps = new Map(); // code -> row
 const memTimes = [];       // rows
+const memDailyTimes = [];  // daily_times rows {day,player_name,...}
 
 async function sb(path, options = {}) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
@@ -216,6 +237,28 @@ const store = {
       + '&order=time_seconds.asc&limit=50');
   },
 
+  async insertDailyTime(row) {
+    if (!useSupabase) {
+      memDailyTimes.push({ ...row, created_at: new Date().toISOString() });
+      return;
+    }
+    await sb('daily_times', { method: 'POST', body: JSON.stringify(row),
+      headers: { Prefer: 'return=minimal' } });
+  },
+
+  // Raw rows fastest-first, capped high enough that best-per-player
+  // dedupe (dailyBestTimes) still fills a top-50 board even when
+  // one player submitted many times.
+  async listDailyTimes(day) {
+    if (!useSupabase) {
+      return memDailyTimes.filter((t) => t.day === day)
+        .sort((a, b) => a.time_seconds - b.time_seconds).slice(0, 500);
+    }
+    return sb('daily_times?select=player_name,time_seconds,created_at'
+      + `&day=eq.${encodeURIComponent(day)}`
+      + '&order=time_seconds.asc&limit=500');
+  },
+
   // Cheapest possible liveness probe for /healthz/deep.
   async ping() {
     if (!useSupabase) return;
@@ -265,7 +308,7 @@ export async function mapsHealth() {
 function storageError(res, where, e) {
   console.error(`${where} failed:`, e.message);
   return res.status(503).json({
-    error: 'maps storage unavailable, try again shortly',
+    error: 'storage unavailable, try again shortly',
   });
 }
 
@@ -330,6 +373,75 @@ function publicMode(m) {
   return m.mode === 'race' || m.mode === 'boss' ? m.mode : 'adventure';
 }
 
+// --- Daily Map helpers ---
+// Date logic mirrors src/things/procgen.js (dailyDateKey & friends);
+// duplicated because Render's rootDir is server/, so this file
+// cannot import the client tree. Keep the two in sync: seed is
+// `daily-YYYY-MM-DD` on the UTC calendar day.
+export function utcDateKey(date = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${date.getUTCFullYear()}-${p(date.getUTCMonth() + 1)}`
+    + `-${p(date.getUTCDate())}`;
+}
+
+export function parseDailyDateKey(key) {
+  const m = typeof key === 'string'
+    ? key.match(/^(\d{4})-(\d{2})-(\d{2})$/) : null;
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1
+    && date.getUTCDate() === d ? key : null;
+}
+
+export function shiftDateKey(key, days) {
+  const [y, mo, d] = key.split('-').map(Number);
+  return utcDateKey(new Date(Date.UTC(y, mo - 1, d + days)));
+}
+
+// Fastest plausible daily clear. The map descends 8 chunk rows
+// (4096px) plus horizontal travel; even a near-freefall route with
+// dashes cannot average the ~700px/s a sub-15s clear would need.
+// Lenient on purpose, like the community-times floor: it catches
+// 0.01s fakes, it is not an anti-cheat proof (times are
+// client-reported on every board in this game).
+export const DAILY_MIN_TIME_SECONDS = 15;
+
+// Best time per player name (case-insensitive: 'Yaya' and 'yaya'
+// are one runner on the board), fastest first, top 50.
+export function dailyBestTimes(rows) {
+  const best = new Map();
+  for (const t of rows ?? []) {
+    const name = String(t?.player_name ?? 'anonymous');
+    const time = Number(t?.time_seconds);
+    if (!Number.isFinite(time)) continue;
+    const key = name.toLowerCase();
+    if (!best.has(key) || time < best.get(key).time) {
+      best.set(key, { name, time, created_at: t.created_at });
+    }
+  }
+  return [...best.values()].sort((a, b) => a.time - b.time).slice(0, 50);
+}
+
+// daily_times not created yet (Evan hasn't run the migration):
+// PostgREST reports a missing table as PGRST205 / 42P01 / schema
+// cache. That is a setup state, not an outage — routes answer a
+// distinct 503 code so the client can say "board not set up yet"
+// and keep the run/local best working.
+function dailyTableMissing(e) {
+  return /daily_times|PGRST205|42P01|does not exist|schema cache/i
+    .test(e.message);
+}
+
+function dailyUnavailable(res, where, e) {
+  console.warn(`${where}: daily_times unavailable (${e.message}) — `
+    + 'run server/supabase-migration-daily.sql');
+  return res.status(503).json({
+    error: 'Daily board is not set up yet — your time is saved on this device.',
+    code: 'daily_board_unavailable',
+  });
+}
+
 export function registerMapsApi(app) {
   // Deep health: process up AND maps storage answering one cheap
   // query. /healthz stays the shallow Render check.
@@ -349,6 +461,81 @@ export function registerMapsApi(app) {
       return res.status(429).json({ error: 'rate limited' });
     }
     next();
+  });
+
+  app.use('/api/daily', (req, res, next) => {
+    if (rateLimited(`api:${clientIp(req)}`, 240, 60_000)) {
+      return res.status(429).json({ error: 'rate limited' });
+    }
+    next();
+  });
+
+  app.get('/api/daily', async (req, res) => {
+    try {
+      const today = utcDateKey();
+      const date = req.query.date === undefined
+        ? today : parseDailyDateKey(String(req.query.date));
+      if (!date) {
+        return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
+      }
+      if (date > today) {
+        return res.status(400).json({ error: 'that daily map has not happened yet' });
+      }
+      const rows = await store.listDailyTimes(date);
+      const [y, mo, d] = date.split('-').map(Number);
+      return res.json({
+        date,
+        seed: `daily-${date}`,
+        // Rollover instant + server clock, so the client countdown
+        // can agree with the board's day even on a skewed clock.
+        nextAt: new Date(Date.UTC(y, mo - 1, d + 1)).toISOString(),
+        now: new Date().toISOString(),
+        times: dailyBestTimes(rows),
+      });
+    } catch (e) {
+      if (dailyTableMissing(e)) return dailyUnavailable(res, 'GET /api/daily', e);
+      return storageError(res, 'GET /api/daily', e);
+    }
+  });
+
+  app.post('/api/daily/times', jsonBodySmall, async (req, res) => {
+    try {
+      if (rateLimited(`daily-times:${clientIp(req)}`, 30, 60_000)) {
+        return res.status(429).json({ error: 'times rate limit (30/min)' });
+      }
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const today = utcDateKey();
+      const date = body.date === undefined
+        ? today : parseDailyDateKey(String(body.date));
+      // Today, or yesterday for a run that crossed UTC midnight.
+      // Older boards are frozen history; future ones don't exist.
+      if (!date || (date !== today && date !== shiftDateKey(today, -1))) {
+        return res.status(400).json({
+          error: 'daily times only count for today (or a run that crossed midnight)',
+        });
+      }
+      const name = validateShortString(body.name,
+        { label: 'name', max: 24, required: false });
+      if (name.error) return res.status(400).json({ error: name.error });
+      const time = Number(body.time);
+      if (!Number.isFinite(time) || time < DAILY_MIN_TIME_SECONDS
+          || time > 86400) {
+        return res.status(400).json({
+          error: `time must be at least ${DAILY_MIN_TIME_SECONDS}s for the daily map`,
+        });
+      }
+      await store.insertDailyTime({
+        day: date,
+        player_name: name.value || 'anonymous',
+        time_seconds: Math.round(time * 100) / 100,
+      });
+      return res.status(201).json({ ok: true, date });
+    } catch (e) {
+      if (dailyTableMissing(e)) {
+        return dailyUnavailable(res, 'POST /api/daily/times', e);
+      }
+      return storageError(res, 'POST /api/daily/times', e);
+    }
   });
 
   app.post('/api/maps', jsonBody, async (req, res) => {
@@ -591,7 +778,7 @@ export function registerMapsApi(app) {
 
   // Body-parser errors (oversized / malformed JSON) on API routes
   // read as 400 {error}, same shape as validation failures.
-  app.use('/api/maps', (err, _req, res, next) => {
+  app.use(['/api/maps', '/api/daily'], (err, _req, res, next) => {
     if (err && (err.type === 'entity.too.large' || err instanceof SyntaxError)) {
       return res.status(400).json({
         error: err.type === 'entity.too.large'

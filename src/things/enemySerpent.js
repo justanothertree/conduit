@@ -248,7 +248,12 @@ export default class Serpent extends BaseEnemy {
         this.lungeTx = row[0];
         this.lungeTy = row[1];
         this.remoteWindup = true;
-        this.remoteTeleUntil = (this.scene?.time?.now ?? 0) + 900;
+        // Windup is 650ms and its row is constant while the target
+        // holds still, so delta sync may send it only once (next
+        // refresh: the ~1s full snapshot). 1050ms covers the full
+        // telegraph on that single packet with margin; the host's
+        // empty row at lunge launch clears it sooner normally.
+        this.remoteTeleUntil = (this.scene?.time?.now ?? 0) + 1050;
     }
 
     setRemote(remote) {

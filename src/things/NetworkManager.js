@@ -11,7 +11,7 @@ import { puzzleSnapshot, applyPuzzleSnapshot, applyPuzzleInteract }
 // else in a state packet is dropped, never spawned.
 const ENEMY_TYPES = new Set([
   'duck', 'bat', 'sunman', 'turret', 'charger', 'bomber',
-  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9', 'boss10', 'boss11', 'boss12', 'boss12b', 'boss13', 'boss14', 'percher', 'boss15', 'serpent',
+  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9', 'boss10', 'boss11', 'boss12', 'boss12b', 'boss13', 'boss14', 'percher', 'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider',
   'swarmer', 'spitter',
   // Review fix for 77a17a23: World 2's splitter + harrier were missing
   // here, so non-hosts dropped their state packets and World 2
@@ -23,7 +23,7 @@ const ENEMY_TYPES = new Set([
 // Highest constructs-row state per boss (default 0-2). Must match
 // server.js CONSTRUCT_MAX_STATE. boss7 Duelist strike areas 0-3; Yalo
 // bosses 9-13 encode several construct kinds in the state.
-const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1 };
+const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1 };
 const ENEMY_BROADCAST_HZ_MS = 83; // ~12Hz host broadcast
 const ENEMY_MAX_ENTRIES = 48; // per-tick cap (levels hold 17–24)
 const ENEMY_FULL_EVERY_TICKS = 12; // full snapshot ~1s, deltas between

@@ -8,6 +8,7 @@ import { isDomPanelOpen } from "../domStuff/domPanels.js";
 import { getTouchAimPointer } from "../domStuff/touchAim.js";
 import { setupPlayerStates } from "./playerStuff/playerStates.js";
 import { playerTakeDamage, playerAdjustHealth, playerUpdateHealth } from "./playerStuff/playerHealth.js";
+import { relicMaxHp, relicMoneyMult } from "./relics.js";
 import { playerSyncGhost, playerSyncNetwork, playerSpectatePlayer } from "./playerStuff/playerNetwork.js";
 import { playerHandleInput, playerDecideState, playerGetInput, playerSetState, playerWalkLerp } from "./playerStuff/playerInput.js";
 
@@ -328,7 +329,10 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
         // never stored, so resetAllUpgrades() can't desync it (the old
         // stored value survived the wipe while shards were refunded,
         // allowing infinite Max HP stacking).
-        this.healthMax = 25 + 5 * (GameManager.upgrades?.shardShop?.maxHealth ?? 0);
+        // + Counterweight Core relic (+5, inert on race/community
+        // maps). Derived live like the shop line, never stored.
+        this.healthMax = 25 + 5 * (GameManager.upgrades?.shardShop?.maxHealth ?? 0)
+            + relicMaxHp(this.scene);
         this.health = GameManager.stats.health ?? this.healthMax;
         // Clamp: if max HP dropped (shouldn't happen — shards are never
         // refunded) don't leave health above max.
@@ -682,6 +686,9 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
     }
 
     updateMoney(money = 0) {
+        // Flowline Feather relic: +15% on gains only (never on
+        // losses/death penalty), inert on race/community maps.
+        if (money > 0) money *= relicMoneyMult(this.scene);
         const intMoney = Math.floor(money);
         const prevMoney = GameManager.power.money;
         GameManager.power.money = Math.max(0, GameManager.power.money + intMoney);

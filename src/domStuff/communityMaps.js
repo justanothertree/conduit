@@ -1,5 +1,8 @@
 // communityMaps.js — shareable player maps: API client, Community
 // Maps browser panel, Home entry buttons, finish leaderboard panel.
+// Also the Daily Map panel/finish (item 6): same panel shapes, the
+// map derived client-side from the UTC date seed (procgen.js),
+// best times from /api/daily.
 //
 // Server contract (Evan's Render server; Supabase behind it, service
 // key server-side only — nothing secret ever reaches this client):
@@ -20,7 +23,10 @@
 
 import './communityMaps.css';
 import { activateModal, closeModalById } from './domPanels.js';
-import { dailyProcSeed } from '../things/procgen.js';
+import {
+    dailyProcSeed, dailyDateKey, msUntilNextDaily,
+    formatDailyCountdown,
+} from '../things/procgen.js';
 
 export const COMMUNITY_META_KEY = 'conduit-community-map';
 // Beat-it-to-publish: editor playtest stores {fingerprint, time}
@@ -229,6 +235,61 @@ export function fetchTimes(code) {
     return api(`/api/maps/${encodeURIComponent(code)}/times`);
 }
 
+// Daily Map board. The map needs no fetch (date seed, procgen.js);
+// only the shared best-times board does, and it degrades to
+// local-best-only until Evan runs the daily_times migration
+// (server answers 503 daily_board_unavailable — api() surfaces the
+// message, callers show it as a board note, Play still works).
+export function fetchDaily(date) {
+    return api(date ? `/api/daily?date=${encodeURIComponent(date)}`
+        : '/api/daily');
+}
+
+export function submitDailyTime(name, time, date) {
+    return api('/api/daily/times', {
+        method: 'POST',
+        body: JSON.stringify({
+            name: String(name).slice(0, NAME_MAX), time, date,
+        }),
+    });
+}
+
+// Local daily bests {YYYY-MM-DD: seconds}, this device only — the
+// fallback that keeps a finish meaningful while the shared board
+// is unavailable, and the "your best today" line either way.
+const DAILY_BEST_KEY = 'conduit-daily-best';
+
+function readDailyBests() {
+    try {
+        const all = JSON.parse(localStorage.getItem(DAILY_BEST_KEY));
+        return all && typeof all === 'object' && !Array.isArray(all)
+            ? all : {};
+    } catch { return {}; }
+}
+
+export function dailyLocalBest(date = dailyDateKey()) {
+    const t = Number(readDailyBests()[date]);
+    return Number.isFinite(t) && t > 0 ? t : null;
+}
+
+// Record a finish; returns {best, isNew}. Keeps the newest 62
+// days so the store stays tiny.
+export function recordDailyLocalBest(date, time) {
+    const t = Math.round(Number(time) * 100) / 100;
+    const prev = dailyLocalBest(date);
+    if (!Number.isFinite(t) || t <= 0) return { best: prev, isNew: false };
+    if (prev !== null && t >= prev) return { best: prev, isNew: false };
+    try {
+        const all = readDailyBests();
+        all[date] = t;
+        for (const key of Object.keys(all).sort().slice(0, -62)) {
+            delete all[key];
+        }
+        localStorage.setItem(DAILY_BEST_KEY, JSON.stringify(all));
+    } catch { /* storage blocked: best just won't persist */ }
+    return { best: t, isNew: true };
+}
+
 export function shareLink(code) {
     return `${window.location.origin}${window.location.pathname}#map=${code}`;
 }
@@ -349,6 +410,104 @@ function timesList(times) {
     return list;
 }
 
+// --------------------------------------------------------- Daily Map
+
+export function closeDailyMap(restoreFocus = true) {
+    return closeModalById('daily-map', restoreFocus);
+}
+
+// Daily Map entry panel: today's date/seed, countdown to the UTC
+// rollover, your local best, a big Play button, and the shared
+// best-times board. Board fetch failure (migration not run yet,
+// server down) degrades to a note — Play never depends on it.
+export function openDailyMap(openerOverride) {
+    const previousOpener = closeDailyMap(false);
+    const root = el('div');
+    root.id = 'daily-map';
+    const backdrop = el('div', 'cm-backdrop');
+    const panel = el('div', 'cm-panel');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Daily Map');
+    let closePanel = () => closeDailyMap();
+    let countdownTimer = null;
+
+    const head = el('div', 'cm-head');
+    head.appendChild(el('span', 'cm-title', 'DAILY MAP'));
+    const closeBtn = el('button', 'cm-close', '×');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', 'Close');
+    closeBtn.addEventListener('click', () => closePanel());
+    head.appendChild(closeBtn);
+    panel.appendChild(head);
+
+    const meta = el('div', 'cm-daily-meta');
+    const countdown = el('div', 'cm-daily-countdown');
+    const bestLine = el('div', 'cm-daily-best');
+    const playBtn = el('button', 'cm-daily-play', "Play today's map");
+    playBtn.type = 'button';
+    playBtn.addEventListener('click', () => {
+        // Seed computed at tap time, so a panel left open across
+        // UTC midnight still launches the current day's map.
+        navigateWithReload(
+            `${window.location.pathname}#proc=${dailyProcSeed()}`);
+    });
+    const boardHead = el('div', 'cm-daily-board-head', "Today's best times");
+    const boardBox = el('div', 'cm-body');
+    const actions = el('div', 'cm-actions');
+    const refreshBtn = el('button', 'cm-action', 'Refresh board');
+    refreshBtn.type = 'button';
+    actions.appendChild(refreshBtn);
+    panel.append(meta, countdown, bestLine, playBtn, boardHead,
+        boardBox, actions);
+    root.append(backdrop, panel);
+    document.body.appendChild(root);
+    backdrop.addEventListener('click', () => closePanel());
+    closePanel = activateModal(root, panel,
+        openerOverride || previousOpener,
+        () => { if (countdownTimer) clearInterval(countdownTimer); });
+
+    let shownDate = dailyDateKey();
+    let requestSeq = 0;
+
+    async function loadBoard() {
+        const date = dailyDateKey();
+        shownDate = date;
+        meta.textContent = `${date} · same map for everyone today`;
+        const best = dailyLocalBest(date);
+        bestLine.textContent = best !== null
+            ? `Your best today: ${formatTime(best)}`
+            : 'No finish yet today — set the pace.';
+        const seq = ++requestSeq;
+        boardBox.setAttribute('aria-busy', 'true');
+        boardBox.replaceChildren(
+            el('div', 'cm-note', 'Loading board…'));
+        try {
+            const data = await fetchDaily(date);
+            if (seq !== requestSeq || !root.isConnected) return;
+            boardBox.replaceChildren(timesList(data.times));
+        } catch (err) {
+            if (seq !== requestSeq || !root.isConnected) return;
+            const node = el('div', 'cm-note cm-error',
+                `Board unavailable: ${err.message}`);
+            node.setAttribute('role', 'status');
+            boardBox.replaceChildren(node);
+        } finally {
+            boardBox.removeAttribute('aria-busy');
+        }
+    }
+    refreshBtn.addEventListener('click', loadBoard);
+
+    function tick() {
+        countdown.textContent = 'New map in '
+            + `${formatDailyCountdown(msUntilNextDaily())} (UTC)`;
+        // Rolled over while open: new day, new board.
+        if (dailyDateKey() !== shownDate) loadBoard();
+    }
+    loadBoard();
+    tick();
+    countdownTimer = setInterval(tick, 1000);
+}
+
 // ------------------------------------------------------------ browser
 
 export function closeCommunityMaps(restoreFocus = true) {
@@ -379,16 +538,15 @@ export function openCommunityMaps(openerOverride) {
     const sortNew = el('button', 'cm-sort cm-sort-active', 'Newest');
     const sortPlays = el('button', 'cm-sort', 'Most played');
     const raceOnlyBtn = el('button', 'cm-sort', 'Race only');
-    // Daily procedural run: today's #proc seed (same map for
-    // everyone, derived client-side — no server round-trip).
-    const dailyBtn = el('button', 'cm-sort', 'Daily seed');
+    // Daily Map: today's #proc seed (same map for everyone,
+    // derived client-side) + countdown + best-times board.
+    const dailyBtn = el('button', 'cm-sort', 'Daily Map');
     sortNew.type = sortPlays.type = raceOnlyBtn.type = dailyBtn.type = 'button';
     sortNew.setAttribute('aria-pressed', 'true');
     sortPlays.setAttribute('aria-pressed', 'false');
     raceOnlyBtn.setAttribute('aria-pressed', 'false');
     dailyBtn.addEventListener('click', () => {
-        navigateWithReload(
-            `${window.location.pathname}#proc=${dailyProcSeed()}`);
+        openDailyMap(closePanel(false));
     });
     controls.append(sortNew, sortPlays, raceOnlyBtn, dailyBtn);
     panel.appendChild(controls);
@@ -593,24 +751,32 @@ export function installHomeMapButtons(scene) {
     document.getElementById('home-map-buttons')?.remove();
     const wrap = el('div');
     wrap.id = 'home-map-buttons';
+    const dailyBtn = el('button', 'cm-home-btn', 'Daily Map');
     const editorBtn = el('button', 'cm-home-btn', 'Editor');
     const mapsBtn = el('button', 'cm-home-btn', 'Community Maps');
-    editorBtn.type = mapsBtn.type = 'button';
+    dailyBtn.type = editorBtn.type = mapsBtn.type = 'button';
+    dailyBtn.addEventListener('click', () => openDailyMap());
     editorBtn.addEventListener('click', () => {
         navigateWithReload(`${window.location.pathname}#editor`);
     });
     mapsBtn.addEventListener('click', () => openCommunityMaps());
-    wrap.append(editorBtn, mapsBtn);
+    wrap.append(dailyBtn, editorBtn, mapsBtn);
     document.body.appendChild(wrap);
     scene.events.once('shutdown', () => wrap.remove());
 }
 
 // ------------------------------------------------------ finish panel
 
-// Shown when a community run finishes: your time, name + submit
-// (auto-submits when a name is already saved), top-50 board, and
-// Play again / Community Maps / Home exits.
-export function showFinishPanel({ code, title, time, onPlayAgain }) {
+// Shown when a timed run finishes (community map or Daily Map):
+// your time, name + submit (auto-submits when a name is already
+// saved), top-50 board, and Play again / second action / Home
+// exits. onSubmit(name, time) and loadBoardTimes() -> times[] are
+// the per-board hooks; extraLine is an optional node under the
+// time (daily best + countdown), onClose its cleanup.
+function showTimedFinishPanel({
+    title, time, onPlayAgain, onSubmit, loadBoardTimes,
+    extraLine, secondAction, onClose,
+}) {
     const previousOpener = closeModalById('community-finish', false);
     const root = el('div');
     root.id = 'community-finish';
@@ -629,8 +795,9 @@ export function showFinishPanel({ code, title, time, onPlayAgain }) {
     head.appendChild(closeBtn);
     panel.appendChild(head);
 
-    panel.appendChild(el('div', 'cm-finish-map', String(title || code)));
+    panel.appendChild(el('div', 'cm-finish-map', String(title)));
     panel.appendChild(el('div', 'cm-finish-time', formatTime(time)));
+    if (extraLine) panel.appendChild(extraLine);
 
     const nameRow = el('div', 'cm-search');
     const nameInput = el('input', 'cm-search-input');
@@ -653,32 +820,28 @@ export function showFinishPanel({ code, title, time, onPlayAgain }) {
 
     const actions = el('div', 'cm-actions');
     const againBtn = el('button', 'cm-action', 'Play again');
-    const mapsBtn = el('button', 'cm-action', 'Community Maps');
+    const secondBtn = el('button', 'cm-action', secondAction.label);
     const homeBtn = el('button', 'cm-action', 'Home');
-    againBtn.type = mapsBtn.type = homeBtn.type = 'button';
+    againBtn.type = secondBtn.type = homeBtn.type = 'button';
     againBtn.addEventListener('click', () => { closePanel(); onPlayAgain?.(); });
-    mapsBtn.addEventListener('click', () => {
-        // Keep the original opener so closing the browser returns
-        // focus there, not to this panel's removed button.
-        openCommunityMaps(closePanel(false));
-    });
+    secondBtn.addEventListener('click', () => secondAction.onClick(closePanel));
     homeBtn.addEventListener('click', () => {
         closePanel(false);
         window.location.href = window.location.pathname;
     });
-    actions.append(againBtn, mapsBtn, homeBtn);
+    actions.append(againBtn, secondBtn, homeBtn);
     panel.appendChild(actions);
 
     root.append(backdrop, panel);
     document.body.appendChild(root);
     backdrop.addEventListener('click', () => closePanel());
-    closePanel = activateModal(root, panel, previousOpener);
+    closePanel = activateModal(root, panel, previousOpener, onClose);
 
     let submitted = false;
     async function refreshBoard() {
         boardBox.setAttribute('aria-busy', 'true');
         try {
-            const { times } = await fetchTimes(code);
+            const times = await loadBoardTimes();
             if (root.isConnected) boardBox.replaceChildren(timesList(times));
         } catch (err) {
             if (root.isConnected) {
@@ -703,7 +866,7 @@ export function showFinishPanel({ code, title, time, onPlayAgain }) {
         status.classList.remove('cm-error');
         status.textContent = 'Submitting…';
         try {
-            await submitTime(code, name, Math.round(time * 100) / 100);
+            await onSubmit(name, Math.round(time * 100) / 100);
             status.textContent = 'Time submitted.';
             await refreshBoard();
         } catch (err) {
@@ -724,4 +887,51 @@ export function showFinishPanel({ code, title, time, onPlayAgain }) {
     // A saved name submits straight away; no name waits for the
     // player to type one (the prompt-if-unset case).
     if (nameInput.value.trim()) submit();
+}
+
+// Community-map finish: per-map leaderboard (EditorLevel).
+export function showFinishPanel({ code, title, time, onPlayAgain }) {
+    showTimedFinishPanel({
+        title: title || code,
+        time,
+        onPlayAgain,
+        onSubmit: (name, t) => submitTime(code, name, t),
+        loadBoardTimes: async () => (await fetchTimes(code)).times,
+        secondAction: {
+            label: 'Community Maps',
+            // Keep the original opener so closing the browser
+            // returns focus there, not to this panel's button.
+            onClick: (closePanel) => openCommunityMaps(closePanel(false)),
+        },
+    });
+}
+
+// Daily Map finish: local best is recorded first (it survives a
+// missing/unreachable shared board), then the shared board submit
+// + today's best times, with the rollover countdown ticking.
+export function showDailyFinishPanel({ date, time, onPlayAgain }) {
+    const { best, isNew } = recordDailyLocalBest(date, time);
+    const extraLine = el('div', 'cm-daily-best');
+    const renderExtra = () => {
+        extraLine.textContent = (isNew
+            ? `New personal best today: ${formatTime(best)}`
+            : `Your best today: ${formatTime(best)}`)
+            + ' · new map in '
+            + `${formatDailyCountdown(msUntilNextDaily())} (UTC)`;
+    };
+    renderExtra();
+    const timer = setInterval(renderExtra, 1000);
+    showTimedFinishPanel({
+        title: `Daily Map · ${date}`,
+        time,
+        onPlayAgain,
+        extraLine,
+        onClose: () => clearInterval(timer),
+        onSubmit: (name, t) => submitDailyTime(name, t, date),
+        loadBoardTimes: async () => (await fetchDaily(date)).times,
+        secondAction: {
+            label: 'Daily Map',
+            onClick: (closePanel) => openDailyMap(closePanel(false)),
+        },
+    });
 }

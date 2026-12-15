@@ -21,16 +21,16 @@ const BASE_URL = BIN_ID ? `https://api.jsonbin.io/v3/b/${BIN_ID}` : null;
 
 
 // Score floors: a time no real run of the level could beat, in
-// seconds. Flowline and Worlds 1-7 are full levels — even a
+// seconds. Flowline and Worlds 1-9 are full levels — even a
 // perfect run takes far longer than 30s; any other level defaults
 // to 5s. A time below the floor (or <= 0) is a forged or broken
 // submission, not a run.
 const MIN_SCORE_TIME_SECONDS = 5;
 const MIN_TIME_BY_LEVEL = { LevelFlow: 30, World1: 30, World2: 30, World3: 30,
-  World4: 30, World5: 30, World6: 30, World7: 30 };
+  World4: 30, World5: 30, World6: 30, World7: 30, World8: 30, World9: 30 };
 // Score allowlist: the only levels that can legitimately submit
 // scores are the ones with a finish line AND a race timer —
-// LevelFlow, World1-7, LevelYaya1, Home, and Level2–Level8 (all
+// LevelFlow, World1-9, LevelYaya1, Home, and Level2–Level8 (all
 // have finish lines, start the race timer, and have Home
 // scoreboards; the client sends scene.key). Anything else is
 // forged or stale, so unknown levels are dropped outright on
@@ -41,7 +41,7 @@ const MIN_TIME_BY_LEVEL = { LevelFlow: 30, World1: 30, World2: 30, World3: 30,
 // scoreStore.js.
 const SCORE_LEVELS = new Set(['LevelFlow', 'World1', 'World2', 'LevelYaya1',
   'Home', 'Level2', 'Level3', 'Level4', 'Level5', 'Level6', 'Level7', 'Level8',
-  'World3', 'World4', 'World5', 'World6', 'World7']);
+  'World3', 'World4', 'World5', 'World6', 'World7', 'World8', 'World9']);
 
 // The score store itself (load gate, retry/backoff, merge,
 // debounced save) lives in scoreStore.js — see the wipe-risk note
@@ -553,9 +553,9 @@ io.on('connection', (socket) => {
   // Enemy types allowed to carry constructs rows (see below).
   const CONSTRUCT_TYPES = new Set(['boss4', 'boss5', 'boss6', 'boss7', 'boss8',
     'boss9', 'boss10', 'boss11', 'boss12', 'boss13', 'boss14', 'percher',
-    'boss15', 'serpent']);
+    'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider']);
   // Highest row state per type (default 0-2); mirrors NetworkManager.
-  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1 };
+  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1 };
   const ENEMY_STATE_FIELDS = ['netId', 'type', 'x', 'y', 'vx', 'vy', 'hp', 'alive',
     'dir', 'flip', 'solid', 'shieldDown', 'constructs', 'surge'];
   socket.on('enemyStateRequest', (payload) => {

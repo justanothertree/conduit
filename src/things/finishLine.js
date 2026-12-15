@@ -58,6 +58,16 @@ export default class FinishLine extends Pickup {
 
     playerCollide() {
         if (!this.scene.raceTimer) return;
+        // Daily Map: the time goes to the daily best-times board
+        // (ProceduralLevel.onDailyFinish), not the JSONBin boards.
+        if (this.scene.dailyMap) {
+            const time = this.scene.raceTime;
+            this.scene.time.removeEvent(this.scene.raceTimer)
+            delete this.scene.raceTimer;
+            this.markFinished();
+            this.scene.onDailyFinish?.(time);
+            return;
+        }
         // Community map: the time goes to the per-map leaderboard
         // (EditorLevel.onCommunityFinish), not the JSONBin boards.
         if (this.scene.communityMap) {

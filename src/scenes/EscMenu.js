@@ -6,6 +6,7 @@ import { mapRangeClamped } from "../myFunctions.js";
 import GameManager from "../things/GameManager.js";
 import NetworkManager from "../things/NetworkManager.js";
 import SoundUtil from "../things/soundUtils.js";
+import { openLoadout } from "../domStuff/loadoutPanel.js";
 
 // Yaya's Discord server invite — text link in the menu only, no iframe/widget.
 const DISCORD_INVITE_URL = "https://discord.gg/3bcgswDBfY";
@@ -54,7 +55,7 @@ export default class EscMenu extends Phaser.Scene {
         // (0.45 portrait / 0.47 landscape). Desktop layout unchanged.
         const compact = isTouchDevice();
         this.panelW = 800;
-        this.panelH = compact ? 760 : 600;
+        this.panelH = compact ? 800 : 600;
         const padHit = (obj, padX, padY, shape) => {
             const w = obj.width, h = obj.height;
             // Circle branch uses an ellipse: the four slider handles sit
@@ -279,7 +280,12 @@ export default class EscMenu extends Phaser.Scene {
             return entry;
         };
 
-        const entryYs = compact ? [350, 460, 570, 680] : [320, 370, 420, 500];
+        // Five entries (LOADOUT added with relics): compact panel
+        // 760->800 with rows 100 apart. 840 shrank the landscape
+        // panel scale to 0.43 and pushed the Discord link + name/
+        // color inputs under 44px (phone-pass); at 800 the scale
+        // is 0.45 and every hit area stays >=44px.
+        const entryYs = compact ? [325, 425, 525, 625, 725] : [320, 368, 416, 464, 515];
         menuAction('INVENTORY', entryYs[0], () => {
             const inv = this.gameScene.invMenu;
             if (!inv) return;
@@ -289,7 +295,17 @@ export default class EscMenu extends Phaser.Scene {
             closeMenu();
         });
 
-        menuAction('HOME', entryYs[1], () => {
+        // Relics/mods/progress screen (DOM panel). Close the Esc
+        // menu first (resumes the game scene); the panel itself
+        // gates game input via isDomPanelOpen while open, same as
+        // inventory.
+        menuAction('LOADOUT', entryYs[1], () => {
+            const player = this.gameScene.player;
+            closeMenu();
+            openLoadout(player);
+        });
+
+        menuAction('HOME', entryYs[2], () => {
             const player = this.gameScene.player;
             if (player && ((this.gameScene.scene.key !== 'Home' && player.body.blocked.down && !player.chatting) || !player.alive)) {
                 GameManager.useLastLocation = false;
@@ -304,7 +320,7 @@ export default class EscMenu extends Phaser.Scene {
             }
         });
 
-        menuAction('RESPAWN', entryYs[2], () => {
+        menuAction('RESPAWN', entryYs[3], () => {
             const player = this.gameScene.player;
             if (player && ((player.body.blocked.down && !player.chatting) || !player.alive)) {
                 player.respawnPlayer();
@@ -322,7 +338,7 @@ export default class EscMenu extends Phaser.Scene {
         // with a ~98px hit height: at the 0.45x phone panel scale that
         // is a 44px physical tap target, with no overlap into RESPAWN
         // above or the Discord link below.
-        resetEntry = menuAction('RESET', entryYs[3], () => {
+        resetEntry = menuAction('RESET', entryYs[4], () => {
             if (!resetArmed) {
                 resetArmed = true;
                 resetEntry.setText(compact
@@ -344,7 +360,7 @@ export default class EscMenu extends Phaser.Scene {
             this.gameScene.scene.start('Home');
         }, {
             padX: 60,
-            padY: 33,
+            padY: 22,
             compactPadX: 28,
             compactPadY: 38,
             baseColor: () => (resetArmed ? '#FF3333' : '#FFFFFF'),
@@ -359,7 +375,7 @@ export default class EscMenu extends Phaser.Scene {
         });
         // Padded tap target: at the phone panel scale the raw 16px text
         // is a ~7px target. Padding is invisible (padHit above).
-        if (compact) padHit(discord, 20, 36);
+        if (compact) padHit(discord, 20, 40);
         else padHit(discord, 20, 14);
         discord
             .on('pointerdown', () => {

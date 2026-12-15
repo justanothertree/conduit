@@ -341,6 +341,16 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     if (url.pathname === '/api/maps' && route.request().method() === 'GET') {
       return json({ maps: FAKE_MAPS });
     }
+    if (url.pathname === '/api/daily' && route.request().method() === 'GET') {
+      const date = url.searchParams.get('date')
+        || new Date().toISOString().slice(0, 10);
+      return json({
+        date, seed: `daily-${date}`,
+        nextAt: new Date(Date.now() + 3600_000).toISOString(),
+        now: new Date().toISOString(), times: FAKE_TIMES.times,
+      });
+    }
+    if (url.pathname === '/api/daily/times') return json({ ok: true });
     if (/^\/api\/maps\/[A-Z0-9]+\/times$/.test(url.pathname)) {
       return route.request().method() === 'GET'
         ? json(FAKE_TIMES) : json({ ok: true });
@@ -488,6 +498,27 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
       () => !document.getElementById('community-maps'), null, { timeout: 5000 })
       .catch(() => fail(D, 'community-maps', 'backdrop tap did not close the panel'));
 
+    // --- Daily Map panel (countdown + board + Play) -----------------
+    await tapText(page, '.cm-home-btn', 'Daily Map');
+    await page.waitForSelector('#daily-map .cm-time-row', { timeout: 5000 });
+    await page.waitForTimeout(300);
+    const dailyText = await page.evaluate(() => ({
+      countdown: document.querySelector('#daily-map .cm-daily-countdown')
+        ?.textContent || '',
+      play: document.querySelector('#daily-map .cm-daily-play')
+        ?.textContent || '',
+    }));
+    if (!/New map in \d+:\d{2}:\d{2} \(UTC\)/.test(dailyText.countdown)) {
+      fail(D, 'daily-map', `countdown missing/malformed: "${dailyText.countdown}"`);
+    }
+    if (!dailyText.play) fail(D, 'daily-map', 'Play button missing');
+    await audit(page, D, 'daily-map', '#daily-map');
+    await shot(page, D, '06c-daily-map');
+    await tap(page, '#daily-map .cm-close');
+    await page.waitForFunction(
+      () => !document.getElementById('daily-map'), null, { timeout: 5000 })
+      .catch(() => fail(D, 'daily-map', 'close button did not close the panel'));
+
     // --- Card grid: hold to lock, tap to consume --------------------
     await page.evaluate(() => {
       document.getElementById('icon-section').scrollIntoView();
@@ -559,6 +590,46 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     await page.waitForFunction(
       () => !document.getElementById('community-finish'), null, { timeout: 5000 })
       .catch(() => fail(D, 'community-finish', 'close button did not close the panel'));
+
+    // --- Daily finish panel (real #proc=daily-YYYY-MM-DD route) -----
+    const todayUtc = new Date().toISOString().slice(0, 10);
+    await page.goto(`${base}/#proc=daily-${todayUtc}`,
+      { waitUntil: 'load', timeout: 30000 });
+    await page.waitForFunction(() => {
+      const g = window.__conduitGame;
+      const scene = g?.scene.getScene('ProceduralLevel');
+      return g?.scene.isActive('ProceduralLevel') && scene?.player
+        && scene.dailyMap
+        && document.getElementById('daily-home-btn')
+        && document.getElementById('daily-restart-btn');
+    }, null, { timeout: 30000 });
+    await page.evaluate(() => {
+      window.__conduitGame.scene.getScene('ProceduralLevel')
+        .onDailyFinish(83.45);
+    });
+    await page.waitForSelector('#community-finish .cm-panel', { timeout: 5000 });
+    await page.waitForTimeout(600); // auto-submit + board refresh
+    const dailyFinish = await page.evaluate(() => ({
+      title: document.querySelector('#community-finish .cm-finish-map')
+        ?.textContent || '',
+      extra: document.querySelector('#community-finish .cm-daily-best')
+        ?.textContent || '',
+      rows: document.querySelectorAll('#community-finish .cm-time-row').length,
+    }));
+    if (!dailyFinish.title.includes('Daily Map')) {
+      fail(D, 'daily-finish', `title wrong: "${dailyFinish.title}"`);
+    }
+    if (!/best today/.test(dailyFinish.extra)
+        || !/new map in/.test(dailyFinish.extra)) {
+      fail(D, 'daily-finish', `best/countdown line wrong: "${dailyFinish.extra}"`);
+    }
+    if (!dailyFinish.rows) fail(D, 'daily-finish', 'board rows missing');
+    await audit(page, D, 'daily-finish', '#community-finish');
+    await shot(page, D, '08b-daily-finish');
+    await tap(page, '#community-finish .cm-close');
+    await page.waitForFunction(
+      () => !document.getElementById('community-finish'), null, { timeout: 5000 })
+      .catch(() => fail(D, 'daily-finish', 'close button did not close the panel'));
   } catch (e) {
     fail(D, 'flow', e.message.split('\n')[0]);
     await shot(page, D, '99-failure-state').catch(() => {});

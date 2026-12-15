@@ -70,12 +70,68 @@ export function procDanger(row, rows = PROC_ROWS) {
   };
 }
 
+// --- Daily Map (item 6, Evan ruled YES) ----------------------
+// One deterministic procgen map per UTC day: the seed is the
+// UTC date, so every client derives the identical map with no
+// server round-trip. The server only stores best times per day
+// (server/mapsApi.js /api/daily); it never sends the map.
+
+// UTC calendar day as YYYY-MM-DD (the daily board's key).
+export function dailyDateKey(date = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${date.getUTCFullYear()}-${p(date.getUTCMonth() + 1)}`
+    + `-${p(date.getUTCDate())}`;
+}
+
 // Today's daily seed (UTC date, so every client agrees).
 // Fits the #proc=SEED route alphabet/length.
 export function dailyProcSeed(date = new Date()) {
+  return `daily-${dailyDateKey(date)}`;
+}
+
+const DAILY_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+// A YYYY-MM-DD string that is a real calendar date, else null
+// (2026-02-30 must not mint a board/seed nobody else shares).
+export function parseDailyDateKey(key) {
+  const m = typeof key === 'string' ? key.match(DAILY_DATE_RE) : null;
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1
+    && date.getUTCDate() === d ? key : null;
+}
+
+// Seed for a date key, or null when the key is not a real date.
+export function dailySeedForDateKey(key) {
+  return parseDailyDateKey(key) ? `daily-${key}` : null;
+}
+
+// Date key a seed belongs to ('daily-2026-12-15' -> '2026-12-15'),
+// or null for ordinary proc seeds / impossible dates.
+export function dailyDateFromSeed(seed) {
+  return typeof seed === 'string' && seed.startsWith('daily-')
+    ? parseDailyDateKey(seed.slice('daily-'.length)) : null;
+}
+
+// Next UTC midnight: when today's map rolls over.
+export function nextDailyBoundary(date = new Date()) {
+  return new Date(Date.UTC(date.getUTCFullYear(),
+    date.getUTCMonth(), date.getUTCDate() + 1));
+}
+
+export function msUntilNextDaily(date = new Date()) {
+  return Math.max(0, nextDailyBoundary(date) - date);
+}
+
+// Countdown label H:MM:SS (hours unpadded: 23:59:59 -> 0:00:01).
+export function formatDailyCountdown(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
   const p = (n) => String(n).padStart(2, '0');
-  return `daily-${date.getUTCFullYear()}-`
-    + `${p(date.getUTCMonth() + 1)}-${p(date.getUTCDate())}`;
+  return `${h}:${p(m)}:${p(s)}`;
 }
 
 // Slot markers: E enemy role, T treasure (coins), H hazard

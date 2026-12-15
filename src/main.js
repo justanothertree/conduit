@@ -21,10 +21,13 @@ import World4 from './scenes/World4.js';
 import World5 from './scenes/World5.js';
 import World6 from './scenes/World6.js';
 import World7 from './scenes/World7.js';
+import World8 from './scenes/World8.js';
+import World9 from './scenes/World9.js';
 import Level7 from './scenes/Level7.js';
 import Level8 from './scenes/Level8.js';
 import EditorLevel, { installBackToEditorButton, installCommunityMapButtons } from './scenes/EditorLevel.js';
-import ProceduralLevel from './scenes/ProceduralLevel.js';
+import ProceduralLevel, { installDailyMapButtons } from './scenes/ProceduralLevel.js';
+import { dailyDateFromSeed } from './things/procgen.js';
 import { fetchMap, consumeStashFlag, stashFetchedMap } from './domStuff/communityMaps.js';
 import setupChat from './domStuff/Chat.js';
 import { initMinimap } from './domStuff/minimap.js';
@@ -101,7 +104,7 @@ const config = {
 
   scene: [Boot, Preloader, Home,
     Level1, Level2, Level3, Level4, Level5, Level6, Level7, Level8,
-    LevelYaya1, LevelFlow, World1, World2, World3, World4, World5, World6, World7,
+    LevelYaya1, LevelFlow, World1, World2, World3, World4, World5, World6, World7, World8, World9,
     ...(isEditorPlay || communityCode ? [EditorLevel] : []),
     ...(procMatch ? [ProceduralLevel] : []),
     PlayerUI, Inventory, EscMenu],
@@ -118,6 +121,10 @@ function startGame() {
   initMinimap();
   if (isEditorPlay) installBackToEditorButton();
   if (communityCode) installCommunityMapButtons();
+  // Daily Map run (#proc=daily-YYYY-MM-DD): Home/Restart exits.
+  if (procMatch && dailyDateFromSeed(procMatch[1])) {
+    installDailyMapButtons();
+  }
 }
 
 if (procMatch && !new URLSearchParams(window.location.search).has('scene')) {

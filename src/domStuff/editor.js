@@ -42,7 +42,7 @@ const TILE_LAYERS = ['layer1', 'walls', 'layer2', 'walls2']; // draw order
 const SHIPPED_MAPS = [
     'tilemapHome', 'tilemap1', 'tilemap2', 'tilemap3', 'tilemap4',
     'tilemap5', 'tilemap6', 'tilemap7', 'tilemap8', 'tilemapYaya1',
-    'tilemapFlow', 'tilemapWorld1', 'tilemapWorld2', 'tilemapWorld3', 'tilemapWorld4', 'tilemapWorld5', 'tilemapWorld6', 'tilemapWorld7',
+    'tilemapFlow', 'tilemapWorld1', 'tilemapWorld2', 'tilemapWorld3', 'tilemapWorld4', 'tilemapWorld5', 'tilemapWorld6', 'tilemapWorld7', 'tilemapWorld8', 'tilemapWorld9',
 ];
 
 // Placeable objects: [spawn name, palette label, marker colour, tag,
@@ -74,6 +74,8 @@ const OBJECT_TYPES = [
     ['spawnNeedler', 'Needler', '#fb7185', 'NE', '⌁', 'Needler enemy (ranged only)'],
     ['spawnPercher', 'Percher', '#94a3b8', 'PE', '🗿', 'Percher enemy (statue gargoyle — telegraphed dive)'],
     ['spawnSerpent', 'Serpent', '#a3e635', 'SE', '🐍', 'Coil Serpent enemy (hooded — telegraphed arc lunge)'],
+    ['spawnBellcrab', 'Bellcrab', '#facc15', 'BC', '🦀', 'Bellcrab enemy (bell shell — tolls floor shockwaves both ways; jump them)'],
+    ['spawnStrider', 'Strider', '#e2e8f0', 'ST', '🔭', 'Astrolabe Strider enemy (tripod star-globe — marks a column, drops a star shard; sidestep)'],
     ['spawnBoss', 'Boss', '#ef4444', 'B1', '👑', 'Flowline boss'],
     ['spawnBoss2', 'Warden', '#ef4444', 'B2', '🤖', 'Iron Warden boss'],
     ['spawnMiniboss', 'Bombardier', '#f97316', 'MB', '✈', 'Bombardier miniboss'],
@@ -90,6 +92,8 @@ const OBJECT_TYPES = [
     ['spawnBoss13', 'Reshuffler', '#2dd4bf', 'RS', '🧱', 'Reshuffler boss — stand on the pad to link; the route rebuilds'],
     ['spawnBoss14', 'Counterweight', '#a78bfa', 'CW', '⚖', 'Counterweight boss — swing bands by height tier; hit it when stuck'],
     ['spawnBoss15', 'Floodwarden', '#fb923c', 'FW', '🌊', 'Floodwarden boss — tide rises to the line; climb above it, hit the open core'],
+    ['spawnBoss16', 'Bellwright', '#facc15', 'BW', '🔔', 'Bellwright boss — resonance columns: stand between them, hit the open core'],
+    ['spawnBoss17', 'Orrery', '#e2e8f0', 'OR', '🪐', 'Orrery boss — moons sweep a telegraphed orbit; hit the eclipse core'],
     ['spawnSourceBlock', 'Source block', '#cbd5e1', 'SB', '▦', 'Source block'],
     ['spawnSwitch', 'Switch', '#facc15', 'LV', '🕹', 'Lever switch — link id matches its door; duration>0 = timed'],
     ['spawnPressurePlate', 'Pressure plate', '#fb923c', 'PP', '▬', 'Plate: on while stood on — link id matches its door'],
@@ -118,10 +122,10 @@ const OBJECT_CATEGORIES = [
         'spawnKey', 'spawnSpikes', 'spawnCrumbleFloor']],
     ['Enemies', ['spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
         'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
-        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent']],
+        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider']],
     ['Bosses', ['spawnBoss', 'spawnBoss2', 'spawnMiniboss', 'spawnBoss3', 'spawnBoss4',
         'spawnBoss5', 'spawnBoss6', 'spawnBoss7', 'spawnBoss8',
-        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15']],
+        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17']],
 ];
 
 // Race mode (map property mode='race'): no enemies/bosses — the
@@ -131,11 +135,11 @@ const OBJECT_CATEGORIES = [
 const ENEMY_SPAWN_NAMES = new Set([
     'spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
     'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
-    'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent',
+    'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider',
     'spawnSunman', 'spawnMiniboss',
     'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
     'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
-    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15',
+    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17',
 ]);
 
 // Set the Tiled mode property, preserving other map properties.

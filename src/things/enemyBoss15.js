@@ -457,7 +457,14 @@ export default class Boss15 extends BaseEnemy {
             && c.length === 4 && c.slice(0, 3).every(Number.isFinite)
             && c[2] >= 32 && c[2] <= 640
             && Number.isInteger(c[3]) && c[3] >= 0 && c[3] <= 1);
-        this.remoteTeleUntil = (this.scene?.time?.now ?? 0) + 900;
+        // 1500ms, not 900: the telegraph and hold rows are constant
+        // for their whole 1150ms windows, so delta sync sends each
+        // once and the next refresh is the ~1s full snapshot (which
+        // is volatile and can drop). The guest expiry must cover
+        // the full window on that single packet, with margin; the
+        // host's empty row at tide end clears it sooner in the
+        // normal case.
+        this.remoteTeleUntil = (this.scene?.time?.now ?? 0) + 1500;
     }
 
     tickRemoteConstructs() {

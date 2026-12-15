@@ -1,0 +1,114 @@
+/* Loadout / progress panel (pause menu > LOADOUT). Same DOM
+   construction as the shard shop / mod panel: z-index 20 above the
+   touch overlay, near-full-width on a 360px phone, 52px+ tap
+   targets, safe-area padding, gold accent (relic toast color). */
+
+#loadout-panel {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+#loadout-panel .lo-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    pointer-events: auto;
+}
+
+#loadout-panel .lo-panel {
+    position: relative;
+    box-sizing: border-box;
+    pointer-events: auto;
+    width: min(440px, 94vw);
+    max-height: 90vh;
+    max-height: 90dvh;
+    overflow-y: auto;
+    background: #141a10;
+    border: 2px solid #ffd76a;
+    border-radius: 12px;
+    padding: 16px;
+    padding-top: max(16px, env(safe-area-inset-top));
+    padding-right: max(16px, env(safe-area-inset-right));
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+    padding-left: max(16px, env(safe-area-inset-left));
+    color: #f4ecd8;
+    font-family: sans-serif;
+    box-shadow: 0 0 24px rgba(255, 215, 106, 0.25);
+}
+
+#loadout-panel .lo-headrow {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 20px;
+    font-weight: bold;
+    color: #ffd76a;
+    margin-bottom: 8px;
+}
+
+#loadout-panel .lo-close {
+    background: none;
+    border: 2px solid #ffd76a;
+    border-radius: 8px;
+    color: #ffd76a;
+    font-size: 22px;
+    min-width: 48px;
+    min-height: 48px;
+    cursor: pointer;
+}
+
+#loadout-panel .lo-head {
+    font-size: 15px;
+    font-weight: bold;
+    color: #ffd76a;
+    margin: 14px 0 6px;
+}
+
+#loadout-panel .lo-row {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 2px;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 52px;
+    padding: 8px 12px;
+    margin-bottom: 6px;
+    background: #1e2616;
+    border: 2px solid #4a5a34;
+    border-radius: 10px;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+}
+
+button.lo-row { cursor: pointer; }
+button.lo-row:disabled { opacity: 0.55; cursor: default; }
+
+#loadout-panel .lo-equipped {
+    border-color: #ffd76a;
+    background: #2c2a14;
+}
+
+#loadout-panel .lo-static { min-height: 44px; }
+#loadout-panel .lo-world {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+}
+
+#loadout-panel .lo-name { font-size: 16px; font-weight: bold; }
+#loadout-panel .lo-desc { font-size: 14px; color: #c9bd9c; }
+#loadout-panel .lo-sub { font-size: 13px; color: #c9bd9c; margin: 2px 0 4px; }
+#loadout-panel .lo-note { font-size: 14px; color: #ffb3b3; min-height: 18px; }
+
+#loadout-panel button:focus-visible {
+    outline: 3px solid #ffffff;
+    outline-offset: 2px;
+}
