@@ -376,4 +376,24 @@ ok('race mode: enemies/bosses rejected, hazards legal, modes validated', () => {
   }
 });
 
+ok('spawn sets: no duplicate entries in any mirror', () => {
+  // Sets swallow duplicates silently, so a doubled name (spawnBoss15
+  // shipped twice in _basegame's SPAWN_ALLOWLIST, found Day 118)
+  // is invisible to every membership check above. Extract each set
+  // literal from source and require the raw list to be dup-free.
+  for (const f of ['server/mapValidation.js', 'src/scenes/_basegame.js',
+    'src/domStuff/editor.js']) {
+    const src = readFileSync(join(here, '..', f), 'utf8');
+    for (const setName of ['SPAWN_ALLOWLIST', 'ENEMY_SPAWN_NAMES']) {
+      const block = src.match(
+        new RegExp(`${setName} = new Set\\(\\[([\\s\\S]*?)\\]\\)`));
+      if (!block) continue; // editor only mirrors ENEMY_SPAWN_NAMES
+      const names = [...block[1].matchAll(/'(spawn[A-Za-z0-9]+)'/g)]
+        .map((m) => m[1]);
+      assert.equal(new Set(names).size, names.length,
+        `${f} ${setName} has duplicate entries`);
+    }
+  }
+});
+
 console.log(`\n${passed} validator tests passed`);

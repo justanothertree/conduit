@@ -183,6 +183,12 @@ function renderModPanel(root, checkpointIndex, slot = 1) {
     const other = slot === 2 ? slot1 : slot2;
     root.querySelector('.wp-title').textContent = slot === 2
         ? '⚖ SECOND MOD SLOT' : '⚖ WEAPON MOD';
+    // The dialog's aria-label is baked in at construction as the
+    // World 6 slot; keep it in step with the slot being offered so
+    // a screen reader doesn't announce the wrong panel in World 7.
+    root.querySelector('.wp-panel').setAttribute('aria-label',
+        slot === 2 ? 'World 7 second weapon mod slot'
+            : 'World 6 weapon mod');
     root.querySelector('.wp-sub').textContent = slot === 2
         ? 'A second mod, active alongside your first — never the same mod twice.'
         : 'One mod in this slot — taking a new one replaces the old.';

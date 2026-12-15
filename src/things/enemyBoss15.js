@@ -487,7 +487,11 @@ export default class Boss15 extends BaseEnemy {
 
     clearConstructs() {
         this.remoteRows = [];
-        this.tideG?.clear();
+        // clearTide, not just tideG: the screen-edge strip is part
+        // of the tide telegraph, and clearing only the tide body
+        // left the strip frozen on screen across an authority flip
+        // (setRemote) until the next tide drew over it.
+        this.clearTide();
     }
 
     die(player) {
