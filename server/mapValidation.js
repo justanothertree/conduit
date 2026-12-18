@@ -35,7 +35,7 @@ export const FINISH_BOX = { w: 32, h: 192, bottom: 64 };
 export const SPAWN_ALLOWLIST = new Set([
   'spawnAegis', 'spawnBat', 'spawnBomber', 'spawnBooster', 'spawnBoss',
   'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5', 'spawnBoss6',
-  'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBellcrab', 'spawnStrider', 'spawnCard', 'spawnCharger',
+  'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCard', 'spawnCharger',
   'spawnCheckpoint', 'spawnCoin', 'spawnDashBuff', 'spawnDuck',
   'spawnFinishLine', 'spawnHarrier', 'spawnLaser', 'spawnMiniboss',
   'spawnNeedler', 'spawnPercher', 'spawnPlayer', 'spawnPortal', 'spawnSerpent', 'spawnShard',
@@ -58,11 +58,11 @@ export const MAP_MODES = new Set(['adventure', 'race', 'boss']);
 export const ENEMY_SPAWN_NAMES = new Set([
   'spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
   'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
-  'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider',
+  'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool',
   'spawnSunman', 'spawnMiniboss',
   'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
   'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
-  'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17',
+  'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18',
 ]);
 
 // Read the map mode. Returns {mode} (absent = 'adventure') or

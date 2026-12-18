@@ -1,8 +1,10 @@
 // Unit test: boss relics (src/things/relics.js) + save sanitize
 // (GameManager). Pins: whitelist/clamp on garbage saves, old saves
 // without the relics field, version-mismatch saves keeping relics,
-// flag-derived veteran ownership, equip cap, race/community gating,
-// and multiplier math. Usage: node tools/test_relics.mjs
+// flag-derived veteran ownership, equip cap, race/community/Daily
+// gating, every RELICS key surviving save -> load (the shared
+// RELIC_KEYS whitelist), and multiplier math.
+// Usage: node tools/test_relics.mjs
 
 // GameManager -> timeTrialGhost extends Phaser at module scope, and
 // save/load use localStorage: stub both before importing.
@@ -114,16 +116,68 @@ check('no scene: active (boss-card roll path)', R.relicCardLuck() === 0
 // --- every relic def is movement-free by construction ---
 check('no relic carries movement fields', R.RELICS.every((r) =>
     !('speed' in r) && !('jump' in r) && !('dash' in r) && !('gravity' in r)));
-check('9 relics, unique keys/flags',
-    R.RELICS.length === 9
-    && new Set(R.RELICS.map((r) => r.key)).size === 9
-    && new Set(R.RELICS.map((r) => r.flag)).size === 9);
+check('10 relics, unique keys/flags',
+    R.RELICS.length === 10
+    && new Set(R.RELICS.map((r) => r.key)).size === 10
+    && new Set(R.RELICS.map((r) => r.flag)).size === 10);
 check('World 8 relic grants on boss16 first kill',
     R.grantRelicForFlag('boss16RewardPaid')?.key === 'bellwrightchime'
     && R.ownsRelic('bellwrightchime'));
 check('World 9 relic grants on boss17 first kill',
     R.grantRelicForFlag('boss17RewardPaid')?.key === 'orreryring'
     && R.ownsRelic('orreryring'));
+check('World 10 relic grants on boss18 first kill',
+    R.grantRelicForFlag('boss18RewardPaid')?.key === 'loomshuttle'
+    && R.ownsRelic('loomshuttle'));
+// Stacking cap: no pair beats Sniper Lens + Floodwarden Seal
+// x1.21 damage (the Part C balance ceiling) — checked over ALL
+// pairs so a future relic cannot quietly break it.
+{
+    let worst = 0, worstPair = '';
+    for (let i = 0; i < R.RELICS.length; i++) {
+        for (let j = i + 1; j < R.RELICS.length; j++) {
+            const d = (R.RELICS[i].dmg ?? 1) * (R.RELICS[j].dmg ?? 1);
+            if (d > worst) { worst = d; worstPair = `${R.RELICS[i].key}+${R.RELICS[j].key}`; }
+        }
+    }
+    check('worst damage pair capped at x1.21 (sniperlens+floodwardenseal)',
+        worst <= 1.21 && worstPair === 'sniperlens+floodwardenseal',
+        `${worstPair} x${worst.toFixed(4)}`);
+}
+
+// --- every relic key survives save -> load (shared whitelist) ---
+// Regression: the sanitizer's hand-copied key list lagged RELICS
+// by two (bellwrightchime/orreryring), so those relics silently
+// dropped from owned+equipped on reload. Loop ALL keys, not just
+// the two that broke, so the next world boss is covered too.
+check('RELIC_KEYS matches RELICS keys in order',
+    eq(R.RELIC_KEYS, R.RELICS.map((r) => r.key)),
+    JSON.stringify(R.RELIC_KEYS));
+for (const def of R.RELICS) {
+    loadSave({ ...base(), upgrades: { relics: {
+        owned: [def.key], equipped: [def.key] } } });
+    // Round-trip through the actual save blob, not just load():
+    GameManager.save();
+    loadSave(JSON.parse(store.get('webConduitSave')));
+    check(`${def.key} owned+equipped survives save -> load`,
+        eq(GameManager.upgrades.relics,
+            { owned: [def.key], equipped: [def.key] })
+        && R.isRelicEquipped(def.key),
+        JSON.stringify(GameManager.upgrades.relics));
+}
+
+// --- Daily Map gating: inert like race/community ---
+loadSave({ ...base(), upgrades: { relics: {
+    owned: ['sniperlens', 'counterweightcore'],
+    equipped: ['sniperlens', 'counterweightcore'] } } });
+const daily = { dailyMap: { date: '2026-12-15', seed: 1 } };
+check('daily map: damage/cooldown/taken/money mults inert',
+    R.relicDamageMult(daily) === 1 && R.relicCooldownMult(daily) === 1
+    && R.relicDamageTakenMult(daily) === 1 && R.relicMoneyMult(daily) === 1);
+check('daily map: max HP + card luck inert',
+    R.relicMaxHp(daily) === 0 && R.relicCardLuck(daily) === 0);
+check('campaign scene still active after daily check',
+    R.relicDamageMult(campaign) > 1 && R.relicMaxHp(campaign) === 5);
 
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nall relic tests passed');
 process.exit(failures ? 1 : 0);

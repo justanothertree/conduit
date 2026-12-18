@@ -4,10 +4,10 @@
 // * One relic per WORLD boss, guaranteed on first kill — no rematch
 //   RNG: a missed roll would just be a grind gate, and first-kill
 //   flags already exist per boss (payBossBounty in _baseEnemy.js).
-//   World 2 has no boss, so it has no relic (9 relics: Flowline,
-//   Worlds 1, 3, 4, 5, 6, 7, 8, 9). Portal/tower bosses (boss4-8, 10-12,
+//   World 2 has no boss, so it has no relic (10 relics: Flowline,
+//   Worlds 1, 3, 4, 5, 6, 7, 8, 9, 10). Portal/tower bosses (boss4-8, 10-12,
 //   miniboss) drop no relic — relics mark world completion.
-// * Own all 9, EQUIP at most 2 (loadout screen in the pause menu).
+// * Own all 10, EQUIP at most 2 (loadout screen in the pause menu).
 //   The cap is the build choice and keeps stacking bounded: worst
 //   case pair is Sniper Lens + Floodwarden Seal = x1.21 damage.
 // * Effects are passive multipliers on EXISTING hooks only — weapon
@@ -22,6 +22,9 @@
 //   already apply there. They are INERT on race maps and community
 //   maps (scene.mapMode 'race' / scene.communityMap), where other
 //   players' leaderboard times shouldn't depend on campaign loot.
+//   Same for the Daily Map (scene.dailyMap): its shared daily
+//   best-times board is a leaderboard too, so relics are inert
+//   there even though it is a procgen campaign-style scene.
 // * Veterans: ownership is derived from the first-kill flags too,
 //   so a save that beat a boss before relics existed already owns
 //   that relic — no migration, no re-kill needed.
@@ -34,6 +37,7 @@
 // tools/test_relics.mjs can exercise it in node.
 
 import GameManager from "./GameManager.js";
+import { RELIC_KEYS } from "./relicKeys.js";
 
 export const RELIC_EQUIP_MAX = 2;
 
@@ -70,7 +74,17 @@ export const RELICS = [
       boss: 'the Orrery', flag: 'boss17RewardPaid',
       desc: '−6% damage taken, boss cards roll 1 rarity tier higher',
       taken: 0.94, cardLuck: 1 },
+    // Provisional balance (Yaya/Evan to tune): economy + cooldown,
+    // no damage stacking past the Floodwarden pair (worst pair
+    // stays Sniper Lens + Floodwarden Seal = x1.21; see the
+    // relic-balance sim in tools/relic_balance.mjs).
+    { key: 'loomshuttle', name: 'Loom Shuttle', world: 'World 10',
+      boss: 'the Loomweaver', flag: 'boss18RewardPaid',
+      desc: '−5% weapon cooldowns, +8% money gained',
+      cd: 0.95, money: 1.08 },
 ];
+
+export { RELIC_KEYS };
 
 const BY_KEY = new Map(RELICS.map((r) => [r.key, r]));
 const BY_FLAG = new Map(RELICS.map((r) => [r.flag, r]));
@@ -155,13 +169,14 @@ export function toggleRelicEquip(key) {
     return true;
 }
 
-// Scene gate: inert on race + community maps (see header). A bare
+// Scene gate: inert on race + community + Daily maps (see
+// header). A bare
 // key string / undefined scene counts as campaign (unit tests, and
 // rollBossCard which has no scene — boss cards only drop from
 // campaign bosses, never on race/community maps).
 function relicsActiveIn(scene) {
     if (!scene || typeof scene === 'string') return true;
-    return scene.mapMode !== 'race' && !scene.communityMap;
+    return scene.mapMode !== 'race' && !scene.communityMap && !scene.dailyMap;
 }
 
 function product(scene, field) {

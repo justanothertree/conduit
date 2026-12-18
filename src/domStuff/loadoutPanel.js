@@ -32,9 +32,19 @@ const WORLDS = [
     { name: 'World 7', prefix: 'w7-', bossFlag: 'boss15RewardPaid', completeFlag: 'world7Complete' },
     { name: 'World 8', prefix: 'w8-', bossFlag: 'boss16RewardPaid', completeFlag: 'world8Complete' },
     { name: 'World 9', prefix: 'w9-', bossFlag: 'boss17RewardPaid', completeFlag: 'world9Complete' },
+    { name: 'World 10', prefix: 'w10-', bossFlag: 'boss18RewardPaid', completeFlag: 'world10Complete' },
 ];
 
 let loadoutPlayer = null;
+// The scene-shutdown listener registered for the currently open
+// panel ({ scene, handler }), removed on close: registering a
+// fresh once('shutdown') on every open and never removing it
+// stacked one dead listener per open on the scene's emitter for
+// the scene's whole life.
+let loadoutShutdown = null;
+// Whether THIS panel granted _pickPanelInvuln (so close only
+// clears a grant it made, never another panel's).
+let loadoutGrantedInvuln = false;
 
 function sectionHead(text) {
     const el = document.createElement('div');
@@ -89,7 +99,7 @@ function render(root) {
     const relicNote = document.createElement('div');
     relicNote.className = 'lo-sub';
     relicNote.textContent = 'Relics work in every campaign world. '
-        + 'They are inert on race and community maps.';
+        + 'They are inert on race, community, and Daily maps.';
     body.append(relicNote);
 
     // --- Weapon mods (read-only here) ---
@@ -150,15 +160,24 @@ function render(root) {
 
 export function openLoadout(player) {
     loadoutPlayer = player ?? loadoutPlayer;
-    // The Esc menu resumes the game scene under this panel, so
-    // grant the same pick-panel invulnerability the mod panel
-    // uses — equipping gear next to live enemies isn't a free hit.
-    if (loadoutPlayer) loadoutPlayer._pickPanelInvuln = true;
     let root = document.getElementById('loadout-panel');
     if (root) {
         render(root);
         return;
     }
+    // The Esc menu resumes the game scene under this panel, so
+    // grant the same pick-panel invulnerability the mod panel
+    // uses — equipping gear next to live enemies isn't a free
+    // hit. NOT on leaderboard maps (race / community / Daily):
+    // there the panel would be a free invulnerability toggle
+    // mid-run while the timer keeps running, the same reason
+    // relics are inert there. Input is still gated by
+    // isDomPanelOpen; the player just takes hits as normal.
+    const scene = loadoutPlayer?.scene;
+    const leaderboard = !!(scene && (scene.mapMode === 'race'
+        || scene.communityMap || scene.dailyMap));
+    loadoutGrantedInvuln = !!loadoutPlayer && !leaderboard;
+    if (loadoutGrantedInvuln) loadoutPlayer._pickPanelInvuln = true;
     root = document.createElement('div');
     root.id = 'loadout-panel';
     root.innerHTML = `
@@ -171,10 +190,29 @@ export function openLoadout(player) {
     document.body.appendChild(root);
     root.querySelector('.lo-close').onclick = closeLoadout;
     root.querySelector('.lo-backdrop').onclick = closeLoadout;
-    player?.scene?.events?.once('shutdown', closeLoadout);
+    if (scene?.events) {
+        const handler = () => {
+            // Firing now: drop the record first so onClose does
+            // not off() a listener mid-emit.
+            loadoutShutdown = null;
+            closeLoadout();
+        };
+        loadoutShutdown = { scene, handler };
+        scene.events.once('shutdown', handler);
+    }
     render(root);
     activateModal(root, root.querySelector('.lo-panel'), null, () => {
-        if (loadoutPlayer) loadoutPlayer._pickPanelInvuln = false;
+        if (loadoutGrantedInvuln && loadoutPlayer) {
+            loadoutPlayer._pickPanelInvuln = false;
+        }
+        loadoutGrantedInvuln = false;
+        // Normal close (button/backdrop/Escape): unregister the
+        // shutdown listener instead of leaving it stacked.
+        if (loadoutShutdown) {
+            loadoutShutdown.scene.events?.off(
+                'shutdown', loadoutShutdown.handler);
+            loadoutShutdown = null;
+        }
     });
 }
 

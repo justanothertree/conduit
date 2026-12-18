@@ -108,8 +108,8 @@ const ICON_KINDS = new Map([
     ['spawnBoss3', 'boss'], ['spawnMiniboss', 'boss'],
     ['spawnBoss4', 'boss'], ['spawnBoss5', 'boss'],
     ['spawnBoss6', 'boss'], ['spawnBoss7', 'boss'], ['spawnBoss8', 'boss'],
-    ['spawnBoss9', 'boss'], ['spawnBoss10', 'boss'], ['spawnBoss11', 'boss'], ['spawnBoss12', 'boss'], ['spawnBoss13', 'boss'], ['spawnBoss14', 'boss'], ['spawnBoss15', 'boss'], ['spawnBoss16', 'boss'], ['spawnBoss17', 'boss'],
-    ['spawnPercher', 'enemy'], ['spawnSerpent', 'enemy'], ['spawnBellcrab', 'enemy'], ['spawnStrider', 'enemy'],
+    ['spawnBoss9', 'boss'], ['spawnBoss10', 'boss'], ['spawnBoss11', 'boss'], ['spawnBoss12', 'boss'], ['spawnBoss13', 'boss'], ['spawnBoss14', 'boss'], ['spawnBoss15', 'boss'], ['spawnBoss16', 'boss'], ['spawnBoss17', 'boss'], ['spawnBoss18', 'boss'],
+    ['spawnPercher', 'enemy'], ['spawnSerpent', 'enemy'], ['spawnBellcrab', 'enemy'], ['spawnStrider', 'enemy'], ['spawnSpool', 'enemy'],
 ]);
 
 const ICON_STYLE = {

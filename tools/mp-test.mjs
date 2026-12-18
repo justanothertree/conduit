@@ -3,7 +3,8 @@
 // LOCAL game server (never Evan's): revive F-hold, sword PvP, dark-orb
 // position sync, host-only Level1 bat/sun spawns, Swarm Conductor
 // summons, Decoy bodies, boss HP sync for bosses 8-13, World 7
-// boss15/serpent + boss16/bellcrab + boss17/strider constructs sync, and
+// boss15/serpent + boss16/bellcrab + boss17/strider + boss18/spool
+// constructs sync, and
 // co-op puzzle sync (guest switch/key/door + crumble stand).
 //
 // Setup mirrors tools/smoke-test.mjs (playwright-core lives in
@@ -755,6 +756,214 @@ try {
     s.spawnManager.netEnemies.get(sd)?.deactivate?.();
   }, [w9spawn.bossId, w9spawn.striderId]);
   await sleep(1000);
+
+  // ---------- World 10 constructs: boss18 threads + spool ----------
+  // Same channel: guest puppets must receive the thread endpoint
+  // pairs and the spool thread pair, or guests get snapped by
+  // invisible threads.
+  console.log('mp-test: boss18 + spool constructs');
+  ({ host, guest } = await settle(A, B, 'EditorLevel'));
+  await teleport(host, 1100, 780); await teleport(guest, 1300, 780);
+  for (const c of [host, guest]) {
+    await ev(c, 'EditorLevel', () => {
+      const p = window.__conduitGame.scene.getScene('EditorLevel').player;
+      p.alive = true; p.downed = false; p.health = p.healthMax; p.iFrame = true;
+    });
+  }
+  const w10spawn = await ev(host, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const boss = s.spawnManager.spawnBoss18(1200, 620);
+    const spool = s.spawnManager.spawnSpool(1150, 780);
+    return { bossId: boss?.netId, spoolId: spool?.netId };
+  });
+  check('boss18 + spool spawn on host', !!w10spawn.bossId && !!w10spawn.spoolId);
+  const w10puppets = await waitFor(guest, ([b, sp]) => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const boss = s.spawnManager.netEnemies.get(b);
+    const spool = s.spawnManager.netEnemies.get(sp);
+    return !!boss?.isRemote && !!spool?.isRemote;
+  }, [w10spawn.bossId, w10spawn.spoolId], 8000);
+  check('boss18 + spool puppets appear on guest', w10puppets);
+  await teleport(host, 900, 780);
+  let guestThreadRow = false;
+  let guestSpoolThread = false;
+  for (let i = 0; i < 60 && !(guestThreadRow && guestSpoolThread); i++) {
+    await sleep(300);
+    const st = await ev(guest, 'EditorLevel', ([b, sp]) => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      const boss = s.spawnManager.netEnemies.get(b);
+      const spool = s.spawnManager.netEnemies.get(sp);
+      return {
+        threads: (boss?.remoteRows ?? []).length >= 4,
+        spool: !!spool?.remoteThread,
+      };
+    }, [w10spawn.bossId, w10spawn.spoolId]);
+    guestThreadRow = guestThreadRow || st.threads;
+    guestSpoolThread = guestSpoolThread || st.spool;
+    await teleport(host, 900, 780);
+  }
+  check('boss18 thread constructs reach guest', guestThreadRow);
+  check('spool thread constructs reach guest', guestSpoolThread);
+
+  // Guest expiry split: one telegraph sync holds the full
+  // 1100ms (boss18) / 900ms (spool) window; live snap rows
+  // expire at duration+200ms (700 / 550), not the telegraph
+  // expiry, so a dropped end packet leaves no phantom thread.
+  const w10Expiry = await ev(guest, 'EditorLevel', async () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const sm = s.spawnManager;
+    const boss = sm.spawnRemote('boss18', 1200, 620, 500, 'boss18:expiry-test');
+    const spool = sm.spawnRemote('spool', 1150, 780, 24, 'spool:expiry-test');
+    const puppets = [boss, spool];
+    for (const e of puppets) e._netLastSeen = s.time.now + 60000;
+    s.player.health = 999; s.player.iFrame = true;
+    const pair = (state) => [[1000, 500, 64, state], [1400, 800, 64, state],
+      [1000, 800, 64, state], [1400, 500, 64, state]];
+    try {
+      boss.syncRemoteConstructs(pair(0));
+      spool.syncRemoteConstructs([[1150, 780, 64, 1], [900, 780, 64, 1]]);
+      const t0 = s.time.now;
+      const teleMargins = [Math.round(boss.remoteTeleUntil - t0),
+        Math.round(spool.remoteTeleUntil - t0)];
+      boss.syncRemoteConstructs(pair(1));
+      spool.syncRemoteConstructs([[1150, 780, 64, 2], [900, 780, 64, 2]]);
+      const liveMargins = [Math.round(boss.remoteLiveUntil - s.time.now),
+        Math.round(spool.remoteLiveUntil - s.time.now)];
+      // Identical refresh must not extend live expiry.
+      const liveUntil0 = boss.remoteLiveUntil;
+      boss.syncRemoteConstructs(pair(1));
+      const refreshHeld = boss.remoteLiveUntil === liveUntil0;
+      return { teleMargins, liveMargins, refreshHeld };
+    } finally {
+      for (const e of puppets) {
+        e.deactivate?.();
+        sm.netEnemies.delete(e.netId);
+      }
+    }
+  });
+  check('guest boss18 telegraph expiry covers 1100ms window',
+    w10Expiry.teleMargins[0] >= 1500, `+${w10Expiry.teleMargins[0]}ms`);
+  check('guest spool telegraph expiry covers 900ms windup',
+    w10Expiry.teleMargins[1] >= 1300, `+${w10Expiry.teleMargins[1]}ms`);
+  check('guest boss18 live expiry is snap+200 (700ms), not telegraph',
+    w10Expiry.liveMargins[0] >= 600 && w10Expiry.liveMargins[0] <= 800,
+    `+${w10Expiry.liveMargins[0]}ms`);
+  check('guest spool live expiry is snap+200 (550ms), not telegraph',
+    w10Expiry.liveMargins[1] >= 450 && w10Expiry.liveMargins[1] <= 650,
+    `+${w10Expiry.liveMargins[1]}ms`);
+  check('identical live refresh does not extend boss18 expiry',
+    w10Expiry.refreshHeld);
+
+  await ev(host, 'EditorLevel', ([b, sp]) => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.spawnManager.netEnemies.get(b)?.deactivate?.();
+    s.spawnManager.netEnemies.get(sp)?.deactivate?.();
+  }, [w10spawn.bossId, w10spawn.spoolId]);
+  await sleep(1000);
+
+  // Guest live-row expiry (boss15/16/17): the long telegraph
+  // expiry must NOT apply to live (damaging) rows — a dropped
+  // end packet used to keep judging phantom damage until the
+  // 1500/1600ms telegraph expiry (refreshed by every ~1s full
+  // snapshot). Live expiry is the row's constant duration +
+  // ~200ms from FIRST sight (boss15 hold 1150+200, boss16 live
+  // 900+200; boss17 moons move/refresh every broadcast, so a
+  // 500ms refresh-gap budget), and an identical snapshot
+  // refresh must not extend it. Same puppet/retry shape as the
+  // telegraph-hold blocks above.
+  let liveExpiry;
+  for (let attempt = 0; attempt < 3; attempt++) {
+  liveExpiry = await ev(guest, 'EditorLevel', async () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const sm = s.spawnManager;
+    const b15 = sm.spawnRemote('boss15', 1200, 620, 440, 'boss15:live-expiry-test');
+    const b16 = sm.spawnRemote('boss16', 1200, 620, 460, 'boss16:live-expiry-test');
+    const b17 = sm.spawnRemote('boss17', 1200, 620, 480, 'boss17:live-expiry-test');
+    const puppets = [b15, b16, b17];
+    for (const e of puppets) e._netLastSeen = s.time.now + 60000;
+    s.player.health = 999; s.player.iFrame = true;
+    const liveRows = [
+      [[1200, 500, 200, 1]],
+      [[1100, 840, 96, 1], [1300, 840, 96, 1]],
+      [[1100, 620, 88, 1], [1300, 620, 88, 1]],
+    ];
+    puppets.forEach((e, i) => e.syncRemoteConstructs(liveRows[i]));
+    const t0 = s.time.now;
+    const liveMargins = puppets.map(
+      (e) => Math.round(e.remoteLiveUntil - t0));
+    // Identical refresh (the ~1s full snapshot) must not extend
+    // live expiry past first sight + duration + margin.
+    await new Promise((r) => setTimeout(r, 300));
+    puppets.forEach((e, i) => e.syncRemoteConstructs(liveRows[i]));
+    const refreshedMargins = puppets.map(
+      (e) => Math.round(e.remoteLiveUntil - t0));
+    // Telegraph rows keep the long expiry on the same puppets.
+    puppets.forEach((e, i) => e.syncRemoteConstructs(
+      liveRows[i].map((r) => [r[0], r[1], r[2], 0])));
+    const teleMargins = puppets.map(
+      (e) => Math.round(e.remoteTeleUntil - s.time.now));
+    // Back to live rows, then wait past every live expiry with
+    // no further packets (the dropped end packet): all three
+    // hazards must stop drawing (and therefore judging).
+    puppets.forEach((e, i) => e.syncRemoteConstructs(liveRows[i]));
+    const gfx = [b15.tideG, b16.colG, b17.orbG];
+    let clearedAt = -1;
+    try {
+      await new Promise((resolve) => {
+        const wallStart = Date.now();
+        const sample = () => {
+          const elapsed = s.time.now - t0;
+          const drawn = [b15.tideG, b16.colG, b17.orbG]
+            .some((g) => (g?.commandBuffer?.length ?? 0) > 0);
+          if (!drawn && elapsed > 400 && clearedAt < 0) {
+            clearedAt = Math.round(elapsed);
+          }
+          if (elapsed >= 2500 || Date.now() - wallStart > 9000) {
+            s.events.off('postupdate', sample);
+            resolve();
+          }
+        };
+        s.events.on('postupdate', sample);
+      });
+    } finally {
+      for (const e of puppets) {
+        e.deactivate?.();
+        sm.netEnemies.delete(e.netId);
+      }
+    }
+    return { liveMargins, refreshedMargins, teleMargins, clearedAt,
+      gfxSeen: gfx.map((g) => !!g) };
+  });
+  const marginsOk = liveExpiry.liveMargins[0] >= 1250
+    && liveExpiry.liveMargins[0] <= 1450
+    && liveExpiry.liveMargins[1] >= 1000
+    && liveExpiry.liveMargins[1] <= 1200
+    && liveExpiry.liveMargins[2] >= 400
+    && liveExpiry.liveMargins[2] <= 650;
+  if (marginsOk && liveExpiry.clearedAt > 0) break;
+  if (!marginsOk) break; // wrong expiry is a regression, not a flake
+  ({ host, guest } = await settle(A, B, 'EditorLevel'));
+  }
+  check('guest live rows expire at duration+~200ms (boss15/16/17)',
+    liveExpiry.liveMargins[0] >= 1250 && liveExpiry.liveMargins[0] <= 1450
+    && liveExpiry.liveMargins[1] >= 1000 && liveExpiry.liveMargins[1] <= 1200
+    && liveExpiry.liveMargins[2] >= 400 && liveExpiry.liveMargins[2] <= 650,
+    `live expiry +${liveExpiry.liveMargins.join('/')}ms`);
+  check('identical snapshot refresh does not extend live expiry',
+    liveExpiry.refreshedMargins.every(
+      (m, i) => Math.abs(m - liveExpiry.liveMargins[i]) <= 50),
+    `before +${liveExpiry.liveMargins.join('/')}ms, after refresh +${liveExpiry.refreshedMargins.join('/')}ms`);
+  check('guest telegraph rows keep long expiry (boss15/16/17)',
+    liveExpiry.teleMargins[0] >= 1400
+    && liveExpiry.teleMargins[1] >= 1400
+    && liveExpiry.teleMargins[2] >= 1500,
+    `tele expiry +${liveExpiry.teleMargins.join('/')}ms`);
+  // Bound is expiry (+~1650ms worst case) plus headless frame-
+  // stall slack: a stall jumps scene time between samples, so
+  // the first cleared sample can land well past the expiry.
+  check('dropped end packet: live hazards clear by live expiry',
+    liveExpiry.clearedAt > 400 && liveExpiry.clearedAt <= 2400,
+    `cleared at +${liveExpiry.clearedAt}ms`);
   }
   // ---------- Level1 host-only bat/sun spawns ----------
   // Note: Level1's 46 tilemap ducks nearly fill the 48-entry

@@ -362,11 +362,23 @@ export default class Boss14 extends BaseEnemy {
         g.setVisible(above || below);
         if (!above && !below) return;
         const W = this.scene.scale.width, H = this.scene.scale.height;
-        const y = above ? 72 : H - 72;
+        // Below the boss bar + inside the safe area (playerUI
+        // edge-strip geometry): the old fixed y=72 / H-72 strip
+        // crossed the bar on narrow screens and sat under a
+        // notch. Fallbacks keep the old offsets if the UI scene
+        // is not up yet.
+        const ui = this.scene.player?.playerUI;
+        const insets = ui?.safeAreaInsets?.()
+            ?? { top: 0, right: 0, bottom: 0, left: 0 };
+        const y = above
+            ? (ui?.edgeStripTop?.() ?? Math.max(72, insets.top + 27))
+            : (ui?.edgeStripBottom?.()
+                ?? H - Math.max(72, insets.bottom + 27));
         const dir = above ? -1 : 1;
-        g.fillStyle(Boss14.COLOR, 0.85).fillRect(0, y - 5, W, 10);
+        const x0 = insets.left, x1 = W - insets.right;
+        g.fillStyle(Boss14.COLOR, 0.85).fillRect(x0, y - 5, x1 - x0, 10);
         g.fillStyle(0xffffff, 0.95);
-        for (let x = 50; x < W - 30; x += 110) {
+        for (let x = x0 + 50; x < x1 - 30; x += 110) {
             g.fillTriangle(x, y + dir * 22, x - 15, y + dir * 4,
                 x + 15, y + dir * 4);
         }

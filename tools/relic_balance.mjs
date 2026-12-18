@@ -1,0 +1,110 @@
+#!/usr/bin/env node
+// Relic balance simulation (Part C): simulated clear of each
+// campaign world with each equipped relic pair (equip-2), to
+// check stacking stays bounded — worst damage pair must stay
+// Sniper Lens + Floodwarden Seal = x1.21 (also pinned in
+// tools/test_relics.mjs over all pairs).
+//
+// This is a MODEL, not a playtest: values are provisional and
+// the assumptions are stated so Yaya/Evan can retune them.
+//   * Player DPS baseline 18 (mixed sword/shurikan, ~60%
+//     uptime on a moving target; no shard-shop lines, no cards).
+//     Relic dmg multiplies DPS, relic cd divides it.
+//   * Boss HP is the real MAX_HEALTH per world boss; bosses are
+//     only damageable in their open windows, modelled as a duty
+//     cycle (fraction of fight time the window is open).
+//   * Enemy HP pool + traversal time per world are estimates
+//     from map size / enemy count; traversal is relic-invariant
+//     (no relic touches movement), so time deltas come only
+//     from combat.
+//   * Damage taken = exposure rate (hp/s while in combat,
+//     a mid-skill player) x combat time x relic taken mult,
+//     against 25 base HP + relic maxHp. Money/cardLuck relics
+//     show as economy-only (no time/damage effect) by design.
+//
+// Usage: node tools/relic_balance.mjs [--md]
+// relics.js -> GameManager -> timeTrialGhost extends Phaser at
+// module scope, and save/load use localStorage: stub both first
+// (same shape as tools/test_relics.mjs).
+globalThis.Phaser = { GameObjects: { Container: class {} } };
+globalThis.localStorage = {
+    getItem: () => null, setItem: () => {}, removeItem: () => {},
+};
+const { RELICS } = await import('../src/things/relics.js');
+
+const DPS = 18;
+const BASE_HP = 25;
+// world, bossHp (real MAX_HEALTH; 0 = no boss), window duty,
+// enemy HP pool (est), traversal s (est), exposure hp/s (est)
+const WORLDS = [
+    ['Flowline', 520, 0.50, 220, 95, 0.10],
+    ['World 1', 600, 0.45, 260, 110, 0.11],
+    ['World 2', 0, 1.00, 300, 120, 0.10],
+    ['World 3', 640, 0.40, 320, 125, 0.12],
+    ['World 4', 380, 0.45, 280, 115, 0.11],
+    ['World 5', 320, 0.40, 300, 120, 0.12],
+    ['World 6', 420, 0.35, 340, 130, 0.13],
+    ['World 7', 440, 0.35, 360, 135, 0.13],
+    ['World 8', 460, 0.35, 380, 140, 0.14],
+    ['World 9', 480, 0.35, 380, 140, 0.14],
+    ['World 10', 500, 0.35, 400, 145, 0.14],
+];
+
+const pairs = [];
+for (let i = 0; i < RELICS.length; i++) {
+    for (let j = i + 1; j < RELICS.length; j++) {
+        pairs.push([RELICS[i], RELICS[j]]);
+    }
+}
+const mult = (pair, field) => pair.reduce((a, r) => a * (r[field] ?? 1), 1);
+const sum = (pair, field) => pair.reduce((a, r) => a + (r[field] ?? 0), 0);
+
+function simulate(world, pair) {
+    const [, bossHp, duty, pool, traversal, exposure] = world;
+    const dps = DPS * mult(pair, 'dmg') / mult(pair, 'cd');
+    const combat = pool / dps + (bossHp ? bossHp / (dps * duty) : 0);
+    const time = traversal + combat;
+    const taken = exposure * combat * mult(pair, 'taken');
+    const margin = BASE_HP + sum(pair, 'maxHp') - taken;
+    return { time, combat, taken, margin };
+}
+
+const md = process.argv.includes('--md');
+const rows = [];
+for (const world of WORLDS) {
+    const base = simulate(world, []);
+    let best = null, safest = null, worstTime = null;
+    for (const pair of pairs) {
+        const r = simulate(world, pair);
+        const name = pair.map((r2) => r2.key).join('+');
+        if (!best || r.time < best.r.time) best = { name, r };
+        if (!safest || r.margin > safest.r.margin) safest = { name, r };
+        if (!worstTime || r.time > worstTime.r.time) worstTime = { name, r };
+    }
+    rows.push({ world: world[0], base, best, safest, worstTime });
+}
+
+let worstDmg = 0, worstDmgPair = '';
+for (const pair of pairs) {
+    const d = mult(pair, 'dmg');
+    if (d > worstDmg) { worstDmg = d; worstDmgPair = pair.map((r) => r.key).join('+'); }
+}
+
+if (md) {
+    console.log('| World | No-relic clear | Fastest pair | Fastest clear | Δtime | Safest pair | HP margin (base→safest) |');
+    console.log('|---|---|---|---|---|---|---|');
+    for (const { world, base, best, safest } of rows) {
+        console.log(`| ${world} | ${base.time.toFixed(0)}s | ${best.name} | ${best.r.time.toFixed(0)}s | ${((best.r.time / base.time - 1) * 100).toFixed(1)}% | ${safest.name} | ${base.margin.toFixed(1)} → ${safest.r.margin.toFixed(1)} |`);
+    }
+} else {
+    for (const { world, base, best, safest, worstTime } of rows) {
+        console.log(`${world}: base ${base.time.toFixed(0)}s taken ${base.taken.toFixed(1)}hp | `
+            + `fastest ${best.name} ${best.r.time.toFixed(0)}s (${((best.r.time / base.time - 1) * 100).toFixed(1)}%) | `
+            + `slowest ${worstTime.name} ${worstTime.r.time.toFixed(0)}s | `
+            + `safest ${safest.name} margin ${safest.r.margin.toFixed(1)}hp (base ${base.margin.toFixed(1)})`);
+    }
+}
+console.log(`\n${pairs.length} pairs x ${WORLDS.length} worlds simulated. `
+    + `Worst damage pair: ${worstDmgPair} x${worstDmg.toFixed(4)} (cap x1.21: ${worstDmg <= 1.21 ? 'OK' : 'BREACHED'}).`);
+console.log('Provisional model — assumptions in the file header; human playtest is the verdict.');
+process.exit(worstDmg <= 1.21 ? 0 : 1);

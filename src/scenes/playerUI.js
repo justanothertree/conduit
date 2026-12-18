@@ -4,29 +4,48 @@ import { getRank } from "../things/RankSystem.js";
 import { isTouchDevice, loadTouchSettings } from "../domStuff/TouchControls.js";
 import { minimapBox } from "../domStuff/minimap.js";
 
-// Reads env(safe-area-inset-left) — 0 on devices without a notch. The
-// Phaser canvas is full-bleed (viewport-fit=cover), so the left HUD
-// column (score / shard counter / health bar) can sit under a landscape
-// notch. Cached; resetSafeAreaCache() runs on resize since rotating the
-// phone changes which edge has the inset.
-let _safeLeftCache = null;
-export function safeAreaLeft() {
-    if (_safeLeftCache !== null) return _safeLeftCache;
-    let v = 0;
+// Reads env(safe-area-inset-*) — 0 on devices without a notch. The
+// Phaser canvas is full-bleed (viewport-fit=cover), so HUD elements
+// can sit under a notch / home bar: the left HUD column (score /
+// shard counter / health bar) in landscape, and the boss edge-
+// indicator strips (boss14-17) on whichever edge they hug. Cached;
+// resetSafeAreaCache() runs on resize since rotating the phone
+// changes which edge has the inset.
+let _safeInsetsCache = null;
+export function safeAreaInsets() {
+    if (_safeInsetsCache !== null) return _safeInsetsCache;
+    const insets = { top: 0, right: 0, bottom: 0, left: 0 };
     try {
-        const probe = document.createElement('div');
-        probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;';
-        // Unsupported browsers ignore the env() assignment and keep left:0.
-        probe.style.left = 'env(safe-area-inset-left, 0px)';
-        document.body.appendChild(probe);
-        v = probe.getBoundingClientRect().left || 0;
-        probe.remove();
-    } catch { v = 0; }
-    _safeLeftCache = v;
-    return v;
+        // One probe per side: a fixed 0x0 box with both left and
+        // right set is over-constrained (right loses in LTR), so
+        // each side is measured on its own. Unsupported browsers
+        // ignore the env() assignment and keep the 0 offset.
+        for (const side of ['top', 'right', 'bottom', 'left']) {
+            const probe = document.createElement('div');
+            probe.style.cssText = 'position:fixed;width:0;height:0;visibility:hidden;pointer-events:none;';
+            probe.style[side] = `env(safe-area-inset-${side}, 0px)`;
+            document.body.appendChild(probe);
+            const r = probe.getBoundingClientRect();
+            insets[side] = side === 'left' ? r.left
+                : side === 'top' ? r.top
+                : side === 'right' ? window.innerWidth - r.right
+                : window.innerHeight - r.bottom;
+            probe.remove();
+        }
+        for (const side of Object.keys(insets)) {
+            if (!Number.isFinite(insets[side]) || insets[side] < 0) {
+                insets[side] = 0;
+            }
+        }
+    } catch { /* keep zeros */ }
+    _safeInsetsCache = insets;
+    return insets;
+}
+export function safeAreaLeft() {
+    return safeAreaInsets().left;
 }
 function resetSafeAreaCache() {
-    _safeLeftCache = null;
+    _safeInsetsCache = null;
 }
 
 // Height of the touch action-button cluster (#tc-actions in
@@ -221,6 +240,45 @@ export default class PlayerUI extends Phaser.Scene {
             }
         }
         return y;
+    }
+
+    // ---- Boss edge-indicator strips (boss14-17): screen-space
+    // telegraph strips hugging an edge when the hazard is
+    // off-camera. Their fixed offsets (y=72, x=26, top y=21)
+    // crossed the boss bar / top HUD on narrow screens and
+    // ignored notches, so the geometry lives here next to the
+    // bar layout it must clear. Strip is 10px thick with
+    // chevrons reaching 22px toward the hazard edge from the
+    // strip centre; every centre below keeps strip + chevrons
+    // inside the safe area and clear of the boss bar.
+    safeAreaInsets() { return safeAreaInsets(); }
+
+    // Centre y for a top strip: below the boss bar (bar bottom
+    // + chevron reach + margin), never inside the top inset.
+    // Computed from the bar LAYOUT even when no bar is shown, so
+    // the strip does not jump when the bar appears/disappears.
+    edgeStripTop() {
+        const { cx, w } = this.bossBarLayout();
+        const barBottom = this.bossBarY(cx, w) + 11;
+        return Math.max(safeAreaInsets().top + 27, barBottom + 28);
+    }
+
+    // Centre y for a bottom strip: the old H-72, pushed up past
+    // a home-bar inset when there is one.
+    edgeStripBottom() {
+        return this.scale.height
+            - Math.max(72, safeAreaInsets().bottom + 27);
+    }
+
+    // Centre x for left/right strips: the old 26px, pushed in
+    // past a landscape notch when there is one.
+    edgeStripLeft() {
+        return Math.max(26, safeAreaInsets().left + 24);
+    }
+
+    edgeStripRight() {
+        return this.scale.width
+            - Math.max(26, safeAreaInsets().right + 24);
     }
 
     showBossBar(boss, label = 'BOSS') {

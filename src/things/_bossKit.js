@@ -194,3 +194,54 @@ export function liftPlayerTo(p, x, topY) {
     p.setPosition(x, ny);
     p.body.reset(x, ny);
 }
+
+// Guest constructs-row expiry, split by row state (boss15/16/17:
+// state 0 telegraph, state 1 live/damaging). Telegraph rows are
+// constant for their whole window and delta sync sends them
+// once, so they get the long expiry (teleMs) covering the window
+// on that single packet. Live rows must NOT inherit that: if the
+// host's end-of-attack empty rows drop, a long expiry keeps
+// judging damage from a hazard that no longer exists (phantom
+// damage). Live expiry is the row's own constant duration +
+// ~200ms margin (liveMs), counted from FIRST sight of that exact
+// row set — an identical full-snapshot refresh does not extend
+// it, or the ~1s snapshot would push expiry ~1s past the real
+// end. Moving live rows (boss15 rise/recede, boss17 moons)
+// change every broadcast, so each change starts a fresh window;
+// their liveMs is a refresh-gap budget, not the attack length.
+export function syncRemoteRowExpiry(boss, rows, teleMs, liveMs) {
+    const now = boss.scene?.time?.now ?? 0;
+    const tele = rows.filter((r) => r[3] === 0);
+    const live = rows.filter((r) => r[3] === 1);
+    if (tele.length) boss.remoteTeleUntil = now + teleMs;
+    if (!live.length) {
+        boss._remoteLiveKey = null;
+        boss.remoteLiveUntil = 0;
+        return;
+    }
+    const key = JSON.stringify(live);
+    if (key !== boss._remoteLiveKey) {
+        boss._remoteLiveKey = key;
+        boss.remoteLiveUntil = now + liveMs;
+    }
+}
+
+// The guest rows still within their expiry, split by state.
+// Expired live rows are dropped here so tickRemoteConstructs
+// neither draws nor judges them.
+export function liveRemoteRows(boss) {
+    const now = boss.scene?.time?.now ?? 0;
+    const rows = boss.remoteRows ?? [];
+    return {
+        tele: now <= (boss.remoteTeleUntil ?? 0)
+            ? rows.filter((r) => r[3] === 0) : [],
+        live: now <= (boss.remoteLiveUntil ?? 0)
+            ? rows.filter((r) => r[3] === 1) : [],
+    };
+}
+
+export function clearRemoteRowExpiry(boss) {
+    boss.remoteTeleUntil = 0;
+    boss.remoteLiveUntil = 0;
+    boss._remoteLiveKey = null;
+}

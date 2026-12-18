@@ -122,142 +122,87 @@ export default class Home extends BaseGame {
                 tint: 0x00FF00,
                 targetScene: 'LevelYaya1',
             },
-            // Flowline — movement showcase level
+            // Hub-restoration portals (Flowline + Worlds 1-10) sit in
+            // built alcoves — see tools/gen_hub.py for the geometry.
+            // Each portal centre is 88-160px above its alcove floor
+            // (floorY; 160px for floor alcoves, so the thoroughfare
+            // passes under the 140px box and a jump enters it), with
+            // a label 80px above the centre and a brazier at
+            // brazierX on the same floor. Krazay17's nine portals
+            // above keep their original positions.
+            // Flowline — raised platform in the south undercroft
+            // wing, step east, corridor passing under it.
             portalFlow: {
-                x: 2500,
-                y: 1500,
-                tex: 'portal3',
-                tint: 0x7CFC00,
-                targetScene: 'LevelFlow',
+                x: 5024, y: 3784, floorY: 3872, brazierX: 5120,
+                label: 'FLOWLINE',
+                tex: 'portal3', tint: 0x7CFC00, targetScene: 'LevelFlow',
             },
-            // World 1 — combat-forward level. Burnt orange, on the west
-            // end of the spawn plaza: the old spot (1500, 1200) floated
-            // in open sky ~2900px above the floor with no platform under
-            // it, unreachable on foot. The plaza top here is y=3200, so
-            // the portal sits 110px above it — the same gap the other
-            // portals sit above their platforms — and walking west from
-            // spawn (3200, 3150) walks straight into it. 1618px from
-            // Flowline's lime portal (2500, 1500), so the two can never
-            // overlap the player at once — see the freeze note below.
+            // World 1 — floor alcove off the west lower corridor.
             portalWorld1: {
-                x: 2800,
-                y: 3090,
-                tex: 'portal3',
-                tint: 0xFF6600,
-                targetScene: 'World1',
+                x: 2320, y: 3200, floorY: 3360, brazierX: 2400,
+                label: 'WORLD 1',
+                tex: 'portal3', tint: 0xFF6600, targetScene: 'World1',
             },
-            // World 2 — the second World 1 stage. Deep sky blue, west
-            // of the World 1 portal on the same plaza top (y=3200):
-            // 1100px from it, so the two 140px portal boxes can never
-            // overlap the player at once (see the freeze note below),
-            // and 530px east of the devil shop — clear of his 150px
-            // interact radius. Walking west from spawn (3200, 3150)
-            // passes World 1's portal first, then World 2's.
+            // World 2 — floor alcove in the pocket west of his
+            // x58-59 column.
             portalWorld2: {
-                x: 1700,
-                y: 3090,
-                tex: 'portal3',
-                tint: 0x00BFFF,
-                targetScene: 'World2',
+                x: 1784, y: 3200, floorY: 3360, brazierX: 1712,
+                label: 'WORLD 2',
+                tex: 'portal3', tint: 0x00BFFF, targetScene: 'World2',
             },
-            // World 3 — the tower climb. Rose-pink, at the west end of
-            // the same plaza top (y=3200): 1100px west of the World 2
-            // portal, so the two 140px boxes can never overlap the
-            // player at once (see the freeze note below). The spot was
-            // checked against tilemapHome.json: no objects within 400px,
-            // no solid tiles in rows 94-98 above it, floor solid at
-            // rows 99-100 — the east side of the plaza was rejected
-            // instead (a solid structure sits at x~130, rows 95-97).
+            // World 3 — west wing floor alcove, nearest the tower.
             portalWorld3: {
-                x: 600,
-                y: 3090,
-                tex: 'portal3',
-                tint: 0xFF2D78,
-                targetScene: 'World3',
+                x: 624, y: 3200, floorY: 3360, brazierX: 656,
+                label: 'WORLD 3',
+                tex: 'portal3', tint: 0xFF2D78, targetScene: 'World3',
             },
-            // World 4 — crumble causeway + Sniper. Amber, east of
-            // spawn on plaza floor (top y=3200), 600px east of
-            // World 1 portal so 140px boxes never overlap.
+            // World 4 — floor alcove in the south undercroft wing,
+            // corridor passing under its box toward World 9.
             portalWorld4: {
-                x: 3400,
-                y: 3090,
-                tex: 'portal3',
-                tint: 0xF59E0B,
-                targetScene: 'World4',
+                x: 4832, y: 3936, floorY: 4096, brazierX: 4928,
+                label: 'WORLD 4',
+                tex: 'portal3', tint: 0xF59E0B, targetScene: 'World4',
             },
-            // World 5 — switch/key doors + Reshuffler. Teal, between
-            // the World 3 and World 2 portals on the same y=3090
-            // line: 550px from each, so 140px boxes never overlap.
+            // World 5 — west wing alcove.
             portalWorld5: {
-                x: 1150,
-                y: 3090,
-                tex: 'portal3',
-                tint: 0x2dd4bf,
-                targetScene: 'World5',
+                x: 1200, y: 3200, floorY: 3360, brazierX: 1232,
+                label: 'WORLD 5',
+                tex: 'portal3', tint: 0x2dd4bf, targetScene: 'World5',
             },
-            // World 6 — Percher terraces + Counterweight. Violet,
-            // east of spawn on the lower floor (top y=3360) below
-            // the plaza edge: walking east off the plaza drops you
-            // in front of it. 304px from the World 4 portal with
-            // 160px of vertical separation, so the 140px boxes
-            // never overlap the player at once. Checked against
-            // tilemapHome.json: floor solid rows 105-106, headroom
-            // rows 97-104 under the row-95 platform.
+            // World 6 — floor alcove in the south undercroft wing,
+            // corridor passing under its box toward World 9.
             portalWorld6: {
-                x: 3650,
-                y: 3250,
-                tex: 'portal3',
-                tint: 0xa78bfa,
-                targetScene: 'World6',
+                x: 4340, y: 3936, floorY: 4096, brazierX: 4436,
+                label: 'WORLD 6',
+                tex: 'portal3', tint: 0xa78bfa, targetScene: 'World6',
             },
-            // World 7 — Coil Serpents + Floodwarden. Cyan, on the
-            // plaza top (y=3200) between the World 5 (1150) and
-            // World 2 (1700) portals: 275px from each, so the
-            // 140px boxes leave 135px gaps a 115px player body
-            // cannot span two at once (see the freeze note below).
-            // Checked against tilemapHome.json: floor solid rows
-            // 100-101 under it, headroom open above; its
-            // scoreboard needs a custom offset (BOARD_OFFSETS).
+            // World 7 — west wing alcove, nearest the west wall door.
             portalWorld7: {
-                x: 1425,
-                y: 3090,
-                tex: 'portal3',
-                tint: 0x22d3ee,
-                targetScene: 'World7',
+                x: 1520, y: 3200, floorY: 3360, brazierX: 1568,
+                label: 'WORLD 7',
+                tex: 'portal3', tint: 0x22d3ee, targetScene: 'World7',
             },
-            // World 8 — Bellcrabs + Bellwright. Bell gold, on the
-            // same y=3090 line between the World 3 (600) and
-            // World 5 (1150) portals: 275px from each, the same
-            // spacing World 7 uses between its neighbours, so the
-            // 140px boxes leave 135px gaps a player body cannot
-            // span two at once (see the freeze note below). Its
-            // scoreboard hangs above its own portal like World
-            // 7's (BOARD_OFFSETS) — the default east offset would
-            // cover the World 5 portal, the west offset World 3's.
+            // World 8 — west wing alcove.
             portalWorld8: {
-                x: 875,
-                y: 3090,
-                tex: 'portal3',
-                tint: 0xfacc15,
-                targetScene: 'World8',
+                x: 1008, y: 3200, floorY: 3360, brazierX: 1040,
+                label: 'WORLD 8',
+                tex: 'portal3', tint: 0xfacc15, targetScene: 'World8',
             },
-            // World 9 — Striders + Orrery. Starlight silver, east
-            // of the World 6 portal on the same lower floor (top
-            // y=3360, portal 110 above it): 300px from World 6
-            // (3650,3250), so the 140px boxes leave a 160px gap a
-            // player body cannot span two at once. Checked
-            // against tilemapHome.json: floor solid rows 105-109
-            // at x~3950, the row-95 platform underside (3104)
-            // above it clears the label (3170); its scoreboard
-            // gets a wider east offset (BOARD_OFFSETS) so the
-            // board text clears the portal sprite, not just its
-            // 140px box.
+            // World 9 — south undercroft room at the east end,
+            // 1780px east of the tutorial portal (3980,3260).
             portalWorld9: {
-                x: 3950,
-                y: 3250,
-                tex: 'portal3',
-                tint: 0xe2e8f0,
-                targetScene: 'World9',
+                x: 5760, y: 4008, floorY: 4096, brazierX: 5872,
+                label: 'WORLD 9',
+                tex: 'portal3', tint: 0xe2e8f0, targetScene: 'World9',
+            },
+            // World 10 — floor alcove in the south undercroft
+            // corridor west of World 6, under the tapered
+            // underside (arch cap in gen_hub.py); the thoroughfare
+            // to W6/W4/W9 passes under its box.
+            portalWorld10: {
+                x: 4032, y: 3936, floorY: 4096, brazierX: 4128,
+                label: 'WORLD 10',
+                tex: 'portal3', tint: 0xf472b6, targetScene: 'World10',
             },
         }
 
@@ -271,58 +216,31 @@ export default class Home extends BaseGame {
             changeCollision(portal, 140, 140);
         });
 
-        // Labels so the two new portals read as separate destinations,
-        // not one blur (same treatment as the 'HOME' return-portal labels).
-        this.add.text(2500, 1420, 'FLOWLINE', {
-            fontSize: '18px',
-            color: '#7CFC00',
-            fontStyle: 'bold',
-        }).setOrigin(.5);
-        this.add.text(2800, 3010, 'WORLD 1', {
-            fontSize: '18px',
-            color: '#FF6600',
-            fontStyle: 'bold',
-        }).setOrigin(.5);
-        this.add.text(1700, 3010, 'WORLD 2', {
-            fontSize: '18px',
-            color: '#00BFFF',
-            fontStyle: 'bold',
-        }).setOrigin(.5);
-        this.add.text(600, 3010, 'WORLD 3', {
-            fontSize: '18px',
-            color: '#FF2D78',
-            fontStyle: 'bold',
-        }).setOrigin(.5);
-        this.add.text(3400, 3010, 'WORLD 4', {
-            fontSize: '18px',
-            color: '#F59E0B',
-            fontStyle: 'bold',
-        }).setOrigin(.5);
-        this.add.text(1150, 3010, 'WORLD 5', {
-            fontSize: '18px',
-            color: '#2dd4bf',
-            fontStyle: 'bold',
-        }).setOrigin(.5);
-        this.add.text(3650, 3170, 'WORLD 6', {
-            fontSize: '18px',
-            color: '#a78bfa',
-            fontStyle: 'bold',
-        }).setOrigin(.5);
-        this.add.text(1425, 3010, 'WORLD 7', {
-            fontSize: '18px',
-            color: '#22d3ee',
-            fontStyle: 'bold',
-        }).setOrigin(.5);
-        this.add.text(875, 3010, 'WORLD 8', {
-            fontSize: '18px',
-            color: '#facc15',
-            fontStyle: 'bold',
-        }).setOrigin(.5);
-        this.add.text(3950, 3170, 'WORLD 9', {
-            fontSize: '18px',
-            color: '#e2e8f0',
-            fontStyle: 'bold',
-        }).setOrigin(.5);
+        // Sign label + brazier for each hub-restoration portal, so
+        // every alcove reads as its own destination. The label sits
+        // 80px above the portal centre; the brazier flame is tinted
+        // to match the portal.
+        Object.values(this.portalData).forEach((data) => {
+            if (!data.label) return;
+            this.add.text(data.x, data.y - 80, data.label, {
+                fontSize: '18px',
+                color: `#${data.tint.toString(16).padStart(6, '0')}`,
+                fontStyle: 'bold',
+            }).setOrigin(.5).setDepth(6);
+            const g = this.add.graphics().setDepth(5);
+            g.fillStyle(0x2a2a3a, 1);
+            g.fillRect(data.brazierX - 6, data.floorY - 34, 12, 34);
+            g.fillStyle(0x4a3a2a, 1);
+            g.fillTriangle(data.brazierX - 18, data.floorY - 34,
+                data.brazierX + 18, data.floorY - 34,
+                data.brazierX, data.floorY - 16);
+            const flame = this.add.sprite(data.brazierX, data.floorY - 52, 'greenFlame')
+                .setScale(.65).setTint(data.tint).setDepth(6);
+            this.tweens.add({
+                targets: flame, scaleY: .78, duration: 420,
+                yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+            });
+        });
 
         // One-shot transition guard — reset on every Home entry
         // (setupPortals runs in create()).
@@ -417,6 +335,10 @@ export default class Home extends BaseGame {
                     x = this.portalData['portalWorld9'].x;
                     y = this.portalData['portalWorld9'].y;
                     break;
+                case 'World10':
+                    x = this.portalData['portalWorld10'].x;
+                    y = this.portalData['portalWorld10'].y;
+                    break;
                 case 'Level2':
                     x = this.portalData['portal2'].x;
                     y = this.portalData['portal2'].y;
@@ -461,38 +383,26 @@ export default class Home extends BaseGame {
 
             // Board is 200x250 from its origin (scoreBoard.js), so
             // the default (+100,-125) spans portalX+100..+300 by
-            // portalY-125..+125. Two boards need their own offset:
-            // World 4's default span (3500-3700 x 2965-3215) sat
-            // over the WORLD 6 label (3650,3170) and the top of
-            // its portal below the plaza edge — raised so its
-            // bottom (3090) clears both. World 6's default bottom
-            // (3375) sank 15px into its floor (top y=3360) —
-            // raised 20px to sit 5px above the floor, still below
-            // the row-95 platform underside (3104) east of it.
-            // World 7 sits between the World 5 and World 2
-            // portals: the default east offset would cover the
-            // World 2 portal (1700,3090) and the west offset the
-            // World 5 portal (1150,3090), so its board hangs
-            // above its own portal instead (1325-1525 x
-            // 2705-2955) — clear of the WORLD 7 label (3010),
-            // the World 5 board top (2965) and both neighbours.
-            // World 8 (875,3090) between World 3 and World 5 gets
-            // the same treatment: board 775-975 x 2705-2955,
-            // clear of the WORLD 8 label (3010), the World 3
-            // board (700-900 x 2965-3215) and the World 5 board
-            // (1250-1450 x 2965-3215). World 9 (3950,3250) takes
-            // a wider east offset: board 4120-4320 x
-            // 3125-3375, clear of the World 6 board (3750-3950 x
-            // 3105-3355), its own label (3950,3170), the portal
-            // sprite (screenshot-checked: the default +100 offset
-            // put board text over the sprite's east edge) and the
-            // row-95 platform underside (3104).
+            // portalY-125..+125. Hub-restoration portals hang their
+            // boards above their own alcove (-100,-385: spans
+            // portalX-100..+100 by portalY-385..-135, clear of the
+            // label at portalY-80) except World 4 (east offset,
+            // clear of the Level1 board), World 6 (west offset,
+            // clear of the stair) and World 2 (shifted 8px west so
+            // the board clears the x58-59 column). tools/test_hub.mjs
+            // checks every label/board pair for overlap.
             const BOARD_OFFSETS = {
-                World4: [100, -250],
-                World6: [100, -145],
+                LevelFlow: [-100, -385],
+                World1: [-100, -385],
+                World2: [-140, -385],
+                World3: [-100, -385],
+                World4: [100, -145],
+                World5: [-100, -385],
+                World6: [-100, -385],
                 World7: [-100, -385],
-                World8: [-100, -385],
-                World9: [170, -125],
+                World8: [-100, -650],
+                World9: [-100, -385],
+                World10: [-100, -385],
             };
             const [offX, offY] = BOARD_OFFSETS[obj.level] ?? [100, -125];
             const board = new ScoreBoard(this, x + offX, y + offY, obj.scores);

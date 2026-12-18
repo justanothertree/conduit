@@ -1,4 +1,5 @@
 import { startKeyFor } from './timeTrialGhost.js';
+import { RELIC_KEYS } from './relicKeys.js';
 
 const CURRENT_VERSION = 0.118;
 
@@ -105,6 +106,7 @@ const DEFAULT_FLAGS = {
     world7Complete: false,
     world8Complete: false,
     world9Complete: false,
+    world10Complete: false,
     // One-time boss bounties / first-kill loot (enemyBoss.js,
     // enemyBoss2.js, enemyMiniboss.js, enemyBoss3.js) and the daily
     // bonus card claim stamp (Home.js) — all persisted through the save.
@@ -134,6 +136,8 @@ const DEFAULT_FLAGS = {
     boss16LootDropped: false,
     boss17RewardPaid: false,
     boss17LootDropped: false,
+    boss18RewardPaid: false,
+    boss18LootDropped: false,
     bonusCard: 0,
 };
 
@@ -228,7 +232,7 @@ const LEGIT_SHARD_IDS = new Set([
     // w4/w5 were missing here (found 2026-12-12): their shards
     // were dropped by sanitize on every load, so the ◆ counters
     // and shard-shop pool lost them after a reload.
-    ...['flow', 'w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7', 'w8', 'w9'].flatMap((p) =>
+    ...['flow', 'w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7', 'w8', 'w9', 'w10'].flatMap((p) =>
         Array.from({ length: 12 }, (_, i) => `${p}-${String(i + 1).padStart(2, '0')}`)),
     'bossloot-1', 'bossloot-2',
     'w1boss-1', 'w1boss-2',
@@ -238,6 +242,7 @@ const LEGIT_SHARD_IDS = new Set([
     'w7boss-1', 'w7boss-2',
     'w8boss-1', 'w8boss-2',
     'w9boss-1', 'w9boss-2',
+    'w10boss-1', 'w10boss-2',
 ]);
 
 function sanitizeShardIds(v) {
@@ -355,22 +360,21 @@ function sanitizeUpgrades(v) {
             out.world6ModClaims = claims;
         } else if (k === 'relics') {
             // Boss relics (relics.js): { owned: [key...],
-            // equipped: [key...] }. Whitelist only — keep this key
-            // list in sync with RELICS in relics.js (hardcoded here
-            // like the mod keys above; importing relics.js would be
-            // circular). Deduped, equipped must be a subset of
-            // owned, equipped capped at 2 (RELIC_EQUIP_MAX): a
-            // hand-edited save equipping all 7 would stack every
-            // multiplier at once. Anything malformed (non-object,
-            // non-array fields, junk entries) degrades to the
-            // valid subset instead of dropping the whole field.
-            // Pre-relic saves simply lack the field; ownership is
-            // also flag-derived in relics.js, so veterans keep
-            // relics for bosses beaten before this shipped.
+            // equipped: [key...] }. Whitelist only, from the
+            // shared RELIC_KEYS leaf (relicKeys.js — importing
+            // relics.js here would be circular, and a hand-copied
+            // list is how the World 8/9 relics got dropped from
+            // equipped on reload). Deduped, equipped must be a
+            // subset of owned, equipped capped at 2
+            // (RELIC_EQUIP_MAX): a hand-edited save equipping
+            // every relic would stack every multiplier at once.
+            // Anything malformed (non-object, non-array fields,
+            // junk entries) degrades to the valid subset instead
+            // of dropping the whole field. Pre-relic saves simply
+            // lack the field; ownership is also flag-derived in
+            // relics.js, so veterans keep relics for bosses
+            // beaten before this shipped.
             if (!isObj(val)) continue;
-            const RELIC_KEYS = ['flowfeather', 'wardenplate',
-                'sentinelgear', 'sniperlens', 'reshufflerdie',
-                'counterweightcore', 'floodwardenseal'];
             const clean = (arr) => [...new Set(
                 (Array.isArray(arr) ? arr : [])
                     .filter((key) => RELIC_KEYS.includes(key)))];
@@ -415,6 +419,7 @@ function sanitizeFlags(v) {
         world7Complete: v.world7Complete === true,
         world8Complete: v.world8Complete === true,
         world9Complete: v.world9Complete === true,
+        world10Complete: v.world10Complete === true,
         // One-time boss bounties and first-kill loot: same class of
         // bug — dropping them on load re-paid the 500 bounty and
         // re-armed the first-kill loot after every reload (die() pays
@@ -447,6 +452,8 @@ function sanitizeFlags(v) {
         boss16LootDropped: v.boss16LootDropped === true,
         boss17RewardPaid: v.boss17RewardPaid === true,
         boss17LootDropped: v.boss17LootDropped === true,
+        boss18RewardPaid: v.boss18RewardPaid === true,
+        boss18LootDropped: v.boss18LootDropped === true,
         // Daily bonus card claim stamp (a midnight timestamp, Home.js
         // spawnBonusCard): without it the daily CardDaily respawned on
         // every reload and could be claimed once per boot. A finite

@@ -723,6 +723,129 @@ try {
     console.log(`  ${ok ? 'ok' : 'FAIL'} World9: ${name}`);
     if (!ok) failures.push(`World9: ${name}`);
   }
+    // --- World 10: spool windup/snap, boss18 threads + window ---
+  const w10errors = await bootScene(page, 'World10');
+  if (w10errors.length) failures.push(`World10 boot: ${w10errors.join(' | ')}`);
+  const w10 = await page.evaluate(async () => {
+    const scene = window.__conduitGame.scene.getScene('World10');
+    const boss = [...scene.spawnManager.netEnemies.values()]
+      .find((e) => e.netType === 'boss18');
+    const spool = [...scene.spawnManager.netEnemies.values()]
+      .find((e) => e.netType === 'spool');
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // Spool at timeScale 1 (same headless-stall reason as the
+    // strider): 900ms windup, then the 350ms snap.
+    scene.time.timeScale = 1;
+    scene.player.health = 999;
+    scene.player.iFrame = true;
+    let sawWindup = false;
+    let windupRow = false;
+    let sawSnap = false;
+    let snapRow = false;
+    if (spool) {
+      const origPre = spool.preUpdate.bind(spool);
+      spool.preUpdate = (t, d) => {
+        origPre(t, d);
+        if (spool.mode === 'windup') {
+          spool._sawWindup = true;
+          if (spool.netConstructs().length === 2
+            && spool.netConstructs().every((r) => r[3] === 1)) {
+            spool._windupRow = true;
+          }
+        }
+        if (spool.mode === 'snap') {
+          spool._sawSnap = true;
+          if (spool.netConstructs().length === 2
+            && spool.netConstructs().every((r) => r[3] === 2)) {
+            spool._snapRow = true;
+          }
+        }
+      };
+      for (let i = 0; i < 160
+        && !(spool._sawWindup && spool._sawSnap); i++) {
+        scene.player.setPosition(spool.x - 220, spool.y);
+        scene.player.setVelocity(0, 0);
+        scene.player.health = 999;
+        await sleep(150);
+      }
+      sawWindup = !!spool._sawWindup;
+      windupRow = !!spool._windupRow;
+      sawSnap = !!spool._sawSnap;
+      snapRow = !!spool._snapRow;
+    }
+    scene.time.timeScale = 4;
+    // Arena entry (floor tile 154,49, inside the +96px intro
+    // trigger past the x147 divider): intro +
+    // lock, thread telegraph/snap rows (endpoint pairs), then
+    // the shuttle window after three weaves; damage only lands
+    // while open.
+    scene.player.setPosition(154 * 32, 49 * 32);
+    scene.player.setVelocity(0, 0);
+    await sleep(600);
+    const arenaLock = !!boss && boss.introShown === true
+      && Array.isArray(boss._arenaLockZones)
+      && boss._arenaLockZones.length > 0;
+    let sawTele = false;
+    let teleRows = false;
+    let sawSnapB = false;
+    let sawOpen = false;
+    let guardedHit = null;
+    let openHit = null;
+    if (boss) {
+      const hp0 = boss.health;
+      guardedHit = boss.mode === 'open'
+        ? null
+        : boss.TakeDamage(0, 0, 10, 0, false, false) === false
+          && boss.health === hp0;
+      for (let i = 0; i < 160 && !sawOpen; i++) {
+        await sleep(400);
+        if (boss.mode === 'tele') {
+          sawTele = true;
+          const rows = boss.netConstructs();
+          if (rows.length >= 4 && rows.length % 2 === 0
+            && rows.every((r) => r[3] === 0)) {
+            teleRows = true;
+          }
+        }
+        if (boss.mode === 'snap'
+          && boss.netConstructs().some((r) => r[3] === 1)) {
+          sawSnapB = true;
+        }
+        if (boss.mode === 'open') {
+          sawOpen = true;
+          const before = boss.health;
+          openHit = boss.TakeDamage(0, 0, 10, 0, false, false) === true
+            && boss.health === before - 10;
+        }
+        scene.player.health = 999;
+        if (boss.mode !== 'open') {
+          scene.player.setPosition(154 * 32, 49 * 32);
+          scene.player.setVelocity(0, 0);
+        }
+      }
+    }
+    return {
+      boss: !!boss, spool: !!spool, sawWindup, windupRow,
+      sawSnap, snapRow, arenaLock, sawTele, teleRows, sawSnapB,
+      sawOpen, guardedHit, openHit,
+    };
+  });
+  for (const [name, ok] of [['boss18 present', w10.boss],
+      ['spool present', w10.spool],
+      ['spool winds up (windup)', w10.sawWindup],
+      ['spool windup constructs pair', w10.windupRow],
+      ['spool thread snaps', w10.sawSnap],
+      ['spool snap constructs pair', w10.snapRow],
+      ['arena intro + lock', w10.arenaLock],
+      ['thread telegraph', w10.sawTele],
+      ['thread telegraph constructs pairs', w10.teleRows],
+      ['threads snap live', w10.sawSnapB],
+      ['shuttle core opens after weaves', w10.sawOpen],
+      ['shielded outside open window', w10.guardedHit === true],
+      ['damage lands while open', w10.openHit]]) {
+    console.log(`  ${ok ? 'ok' : 'FAIL'} World10: ${name}`);
+    if (!ok) failures.push(`World10: ${name}`);
+  }
 } finally {
   await browser.close();
   server.close();

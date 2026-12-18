@@ -254,7 +254,16 @@ async function botInPage(spec) {
         if (meditate) { meditate = false; lastGain = Date.now(); }
         else break;
       }
-      if (meditate && grounded && !nearestEnemy(360)) {
+      const threat = nearestEnemy(170);
+      if (threat && grounded) {
+        // Never stand and heal inside contact range: a wisp
+        // walked into the bot at 16,65 on The Long Climb and
+        // chained 10-damage contacts through the heal. Back
+        // away while W-healing (heal works while moving).
+        keys(threat.x > p.x, threat.x < p.x, false);
+        p.controls.up.isDown = money() > 3;
+        climbFire();
+      } else if (meditate && grounded && !nearestEnemy(360)) {
         keys(false, false, false);
         p.controls.up.isDown = false;
         stopFire(); // firing resets the meditate timer
@@ -293,7 +302,7 @@ async function botInPage(spec) {
       // Fell a full tier below the target: abort now so the route
       // executor can re-climb from the tier we landed on, instead
       // of bonking under a slab until the goto timeout.
-      if (ty && feet() > ty * 32 + 13 * 32
+      if (tierRows && ty && feet() > ty * 32 + 13 * 32
         && (p.body.blocked.down || p.body.touching.down)) {
         throw new Error(`fell below goto ${tx},${ty} at ${pos()}`);
       }
@@ -309,7 +318,10 @@ async function botInPage(spec) {
       }
       // Already well above the target (recovery rewind landed us
       // a tier up): route has advanced past this step.
-      if (ty && feet() < ty * 32 - 96 && grounded) {
+      // Tower-only: on horizontal world routes being above a
+      // waypoint means the bot is on a gallery over the route,
+      // not past it — skipping there stranded World 10's bot.
+      if (tierRows && ty && feet() < ty * 32 - 96 && grounded) {
         keys(false, false, false);
         return;
       }
@@ -320,7 +332,10 @@ async function botInPage(spec) {
         return;
       }
       const now = Date.now();
-      if (grounded && p.health <= 13 && money() > 25) {
+      // Heal earlier when rich: projectile chains (5/hit) killed
+      // the bot at 40,177 from hp14 before the old <=13 trigger.
+      if (grounded && ((p.health <= 13 && money() > 25)
+        || (p.health <= 17 && money() > 150))) {
         const h0 = Date.now();
         await healUp(22);
         deadline += Date.now() - h0; // healing is not goto failure
@@ -464,8 +479,14 @@ async function botInPage(spec) {
       }
       const blocked = grounded && Math.abs(dx) > 40
         && now - stillSince > 500;
+      // needUp only once horizontal progress stalls: jumping
+      // while still walking toward the target bonks the bot
+      // into arena walls whose floor doorway it should walk
+      // through first (Long Climb mid arena east wall — the
+      // recovery loop after the first Duelist kill).
       const needUp = ty && !opts.noNeedUp && grounded
         && feet() > ty * 32 + 24 && Math.abs(dx) < 280
+        && now - stillSince > 400
         && opts.jumpAt === undefined;
       if ((blocked || needUp) && now - lastJump > 800) {
         lastJump = now;
@@ -621,7 +642,7 @@ async function botInPage(spec) {
         wantFire && tDist < 140 && weaponReady(p.rightWeapon));
       // W-heal while grounded and not about to jump: +4hp/s.
       const healWanted = grounded && p.health < p.healthMax
-        && money() > 6 && (p.health <= 14 || (p.health <= 19 && money() > 90));
+        && money() > 6 && (p.health <= 14 || (p.health <= 21 && money() > 120));
       p.controls.up.isDown = healWanted;
       window.__botProgress = { minFeetRow, pos: pos(), health: p.health,
         step: `fight ${bossName} hp${Math.round(boss.health)}/${startHp} mode${boss.mode || ''} step${boss.step ?? ''} `
@@ -959,7 +980,7 @@ async function botInPage(spec) {
         if (sp < 60) return false;
         return (-sx * vx - sy * vy) / (d * sp) > 0.82;
       });
-      if (threat && !vuln) {
+      if (threat && (!vuln || alwaysVuln)) {
         const dir = p.x >= threat.x ? 1 : -1;
         if (Math.hypot(threat.x - p.x, threat.y - p.y) < 105
           && await dash(dir)) { await sleep(50); continue; }
@@ -975,7 +996,29 @@ async function botInPage(spec) {
       }
 
       // ---- default positioning ----
-      if (vuln) {
+      if (alwaysVuln) {
+        // Kite: contact bosses (Sentinel 10dmg) chase at ~140px/s
+        // vs player 250 — hold 320-400px and shurikan, never hug.
+        // (Previously the vuln branch below hugged at 185px and
+        // the boss walked into the bot for repeated 10s.)
+        if (Math.abs(dx) < 300) {
+          keys(dx > 0, dx < 0);
+          if (Math.abs(dx) < 190 && await dash(dx > 0 ? -1 : 1)) {
+            await sleep(50); continue;
+          }
+        } else if (Math.abs(dx) > 430) keys(dx < 0, dx > 0);
+        else if (now > strafeUntil) {
+          strafeDir = -strafeDir; strafeUntil = now + 1100;
+          keys(strafeDir < 0, strafeDir > 0);
+        }
+        if (grounded && boss.slamArmed && Math.abs(dx) < 300
+          && now - lastHop > 900) {
+          lastHop = now;
+          keys(dx > 0, dx < 0);
+          await jump(400);
+          continue;
+        }
+      } else if (vuln) {
         // Punish: hug for sword range only when contact is free
         // (boss5/4/3 deal contact damage: shurikan from 185px).
         const hug = (boss.damage || 0) > 0 && !boss.exposed ? 185 : 95;
@@ -986,15 +1029,6 @@ async function botInPage(spec) {
           && now - lastHop > 750) {
           lastHop = now;
           await jump(420);
-          continue;
-        }
-      } else if (alwaysVuln) {
-        standoff(bossName === 'boss3' ? 290 : 270);
-        if (grounded && boss.slamArmed && Math.abs(dx) < 260
-          && now - lastHop > 900) {
-          lastHop = now;
-          keys(dx > 0, dx < 0);
-          await jump(400);
           continue;
         }
       } else if (p.health <= 8 && money() > 5) {

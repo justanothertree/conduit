@@ -34,3 +34,19 @@ halves remain clearance + BFS + lint verified, not bot-verified.
 Run-to-run variance is high (enemy knockback, bridge landings);
 several runs died or timed out low in a tower the bot had
 previously climbed past.
+
+## Part C update (2026-12-15)
+
+Bot fixes: kite always-vulnerable contact bosses at 320-400px
+(tower-lane WIP, preserved), goto needUp jump only when
+horizontal progress stalls (walk through arena floor doorways
+instead of bonking the wall), heal backs away from contact
+threats, heal at hp17 when rich.
+
+The Long Climb now kills the mid Duelist (boss7 360->0, three
+separate attempts) and climbs the top half: best highestRow 58
+(top tier 37), died at 16,65 to a wisp contact chain during a
+heal (pre-fix); later attempts died at 40,177 (projectile
+chain, pre-heal-trigger-fix) and 40,149. No full tower clear
+yet — top boss (Sentinel) not yet reached. Towers remain
+local, unpublished, Evan decides.

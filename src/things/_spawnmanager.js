@@ -21,6 +21,8 @@ import Boss16 from "./enemyBoss16.js"
 import Bellcrab from "./enemyBellcrab.js"
 import Boss17 from "./enemyBoss17.js"
 import Strider from "./enemyStrider.js"
+import Boss18 from "./enemyBoss18.js"
+import Spool from "./enemySpool.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
 import Charger from "./enemyCharger.js"
@@ -101,6 +103,10 @@ const GROUP_DEFS = [
     ['boss17Group', Boss17, { allowGravity: false }, 'enemyHit', true, false],
     // Strider: gravity ground enemy, walls on so it plants on floors.
     ['striderGroup', Strider, {}, 'enemyHit', true, true],
+    // Loomweaver floats on its chains like the Orrery.
+    ['boss18Group', Boss18, { allowGravity: false }, 'enemyHit', true, false],
+    // Spool: gravity ground enemy, walls on so it plants on floors.
+    ['spoolGroup', Spool, {}, 'enemyHit', true, true],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
     ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
@@ -158,6 +164,8 @@ const REMOTE_SPAWNS = [
     ['bellcrab', 'spawnBellcrab', true],
     ['boss17', 'spawnBoss17', false],
     ['strider', 'spawnStrider', true],
+    ['boss18', 'spawnBoss18', false],
+    ['spool', 'spawnSpool', true],
     ['miniboss', 'spawnMiniboss', false],
 ];
 
@@ -482,6 +490,11 @@ export default class SpawnManager {
         return this._spawnBoss(this.boss17Group, 'boss17', x, y, obj, Boss17.MAX_HEALTH, 'boss17RewardPaid', isRemote, id);
     }
 
+    // The Loomweaver (World 10 braid end: snapping warp threads + shuttle window).
+    spawnBoss18(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss18Group, 'boss18', x, y, obj, Boss18.MAX_HEALTH, 'boss18RewardPaid', isRemote, id);
+    }
+
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —
     // bomb spreads, then aimed fans). A per-run set piece guarding the
     // antechamber before the Iron Warden — unlike regular bombers it does
@@ -666,6 +679,12 @@ export default class SpawnManager {
     // shard, recoil punish window (Strider class).
     spawnStrider(x, y, obj, health = 26, isRemote = false, id = null) {
         return this._spawnPooledFromProps(this.striderGroup, Strider, 'strider', x, y, obj, health, isRemote, id);
+    }
+
+    // World 10 thread spool: dashed thread line, snap, recoil
+    // punish window (Spool class).
+    spawnSpool(x, y, obj, health = 24, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.spoolGroup, Spool, 'spool', x, y, obj, health, isRemote, id);
     }
 
     // One swarmer, for the splitter's death split (see Splitter.die):

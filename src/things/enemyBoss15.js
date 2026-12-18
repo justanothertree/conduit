@@ -338,11 +338,23 @@ export default class Boss15 extends BaseEnemy {
         g.setVisible(above || below);
         if (!above && !below) return;
         const W = this.scene.scale.width, H = this.scene.scale.height;
-        const y = above ? 72 : H - 72;
+        // Below the boss bar + inside the safe area (playerUI
+        // edge-strip geometry): the old fixed y=72 / H-72 strip
+        // crossed the bar on narrow screens and sat under a
+        // notch. Fallbacks keep the old offsets if the UI scene
+        // is not up yet.
+        const ui = this.scene.player?.playerUI;
+        const insets = ui?.safeAreaInsets?.()
+            ?? { top: 0, right: 0, bottom: 0, left: 0 };
+        const y = above
+            ? (ui?.edgeStripTop?.() ?? Math.max(72, insets.top + 27))
+            : (ui?.edgeStripBottom?.()
+                ?? H - Math.max(72, insets.bottom + 27));
         const dir = above ? -1 : 1;
-        g.fillStyle(Boss15.COLOR, 0.85).fillRect(0, y - 5, W, 10);
+        const x0 = insets.left, x1 = W - insets.right;
+        g.fillStyle(Boss15.COLOR, 0.85).fillRect(x0, y - 5, x1 - x0, 10);
         g.fillStyle(0xffffff, 0.95);
-        for (let x = 50; x < W - 30; x += 110) {
+        for (let x = x0 + 50; x < x1 - 30; x += 110) {
             g.fillTriangle(x, y + dir * 22, x - 15, y + dir * 4,
                 x + 15, y + dir * 4);
         }
@@ -457,26 +469,26 @@ export default class Boss15 extends BaseEnemy {
             && c.length === 4 && c.slice(0, 3).every(Number.isFinite)
             && c[2] >= 32 && c[2] <= 640
             && Number.isInteger(c[3]) && c[3] >= 0 && c[3] <= 1);
-        // 1500ms, not 900: the telegraph and hold rows are constant
-        // for their whole 1150ms windows, so delta sync sends each
-        // once and the next refresh is the ~1s full snapshot (which
-        // is volatile and can drop). The guest expiry must cover
-        // the full window on that single packet, with margin; the
-        // host's empty row at tide end clears it sooner in the
-        // normal case.
-        this.remoteTeleUntil = (this.scene?.time?.now ?? 0) + 1500;
+        // Split expiry (K.syncRemoteRowExpiry): telegraph rows
+        // get 1500ms — constant for their 1150ms window, delta-
+        // synced once, next refresh the volatile ~1s snapshot.
+        // Live rows get hold duration + 200ms (1150+200): the
+        // tide surface is constant only during hold (rise/recede
+        // rows move and refresh), and a dropped end packet must
+        // not keep judging tide damage past the real recede.
+        K.syncRemoteRowExpiry(this, this.remoteRows, 1500, 1350);
     }
 
     tickRemoteConstructs() {
-        const rows = this.remoteRows ?? [];
-        if (!rows.length
-            || (this.scene?.time?.now ?? 0) > (this.remoteTeleUntil ?? 0)) {
+        const { tele, live } = K.liveRemoteRows(this);
+        if (!tele.length && !live.length) {
             this.clearTide();
             return;
         }
-        for (const [, y, , state] of rows) {
-            this.drawTide(y, state === 0);
-            if (state === 1) this.judgeTide(y);
+        for (const [, y] of tele) this.drawTide(y, true);
+        for (const [, y] of live) {
+            this.drawTide(y, false);
+            this.judgeTide(y);
         }
     }
 
@@ -494,6 +506,7 @@ export default class Boss15 extends BaseEnemy {
 
     clearConstructs() {
         this.remoteRows = [];
+        K.clearRemoteRowExpiry(this);
         // clearTide, not just tideG: the screen-edge strip is part
         // of the tide telegraph, and clearing only the tide body
         // left the strip frozen on screen across an authority flip

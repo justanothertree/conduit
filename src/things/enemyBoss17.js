@@ -27,9 +27,10 @@ import * as K from "./_bossKit.js";
 // state 1 live, one row per moon. Guests draw the same moons
 // (and the orbit ellipse around the puppet) and judge their own
 // player; the open window rides shieldDown. Guest expiry is
-// 1600ms: telegraph rows are constant for their whole 1100ms
-// window, so delta sync sends each once and the expiry must
-// cover the full window on that single packet.
+// split by row state (K.syncRemoteRowExpiry): telegraph rows
+// 1600ms, live rows a short refresh-gap budget (moons move and
+// refresh every broadcast), so a dropped end packet cannot
+// leave phantom moons judging damage after the sweep.
 export default class Boss17 extends BaseEnemy {
     static MAX_HEALTH = 480;
     static FRAME = 192;
@@ -315,20 +316,40 @@ export default class Boss17 extends BaseEnemy {
         g.setVisible(left || right || top);
         if (!left && !right && !top) return;
         const W = this.scene.scale.width, H = this.scene.scale.height;
-        for (const [on, x, dir] of [[left, 26, -1], [right, W - 26, 1]]) {
+        // Inside the safe area + below the boss bar (playerUI
+        // edge-strip geometry): the old fixed x=26 / W-26
+        // full-height strips sat under a landscape notch and
+        // crossed the bar's ends, and the top strip at y=21-31
+        // sat inside the top HUD / boss bar.
+        const ui = this.scene.player?.playerUI;
+        const insets = ui?.safeAreaInsets?.()
+            ?? { top: 0, right: 0, bottom: 0, left: 0 };
+        const lx = ui?.edgeStripLeft?.()
+            ?? Math.max(26, insets.left + 24);
+        const rx = ui?.edgeStripRight?.()
+            ?? W - Math.max(26, insets.right + 24);
+        const topY = ui?.edgeStripTop?.()
+            ?? Math.max(72, insets.top + 27);
+        const y0 = topY - 5;
+        const y1 = H - insets.bottom;
+        for (const [on, x, dir] of [[left, lx, -1], [right, rx, 1]]) {
             if (!on) continue;
-            g.fillStyle(Boss17.COLOR, 0.85).fillRect(x - 5, 0, 10, H);
+            g.fillStyle(Boss17.COLOR, 0.85)
+                .fillRect(x - 5, y0, 10, Math.max(0, y1 - y0));
             g.fillStyle(0x334155, 0.95);
-            for (let y = 70; y < H - 40; y += 110) {
+            for (let y = y0 + 45; y < y1 - 40; y += 110) {
                 g.fillTriangle(x + dir * 22, y, x + dir * 4, y - 15,
                     x + dir * 4, y + 15);
             }
         }
         if (top) {
-            g.fillStyle(Boss17.COLOR, 0.85).fillRect(0, 21, W, 10);
+            const x0 = insets.left, x1 = W - insets.right;
+            g.fillStyle(Boss17.COLOR, 0.85)
+                .fillRect(x0, topY - 5, x1 - x0, 10);
             g.fillStyle(0x334155, 0.95);
-            for (let x = 70; x < W - 40; x += 110) {
-                g.fillTriangle(x, 4, x - 15, 26, x + 15, 26);
+            for (let x = x0 + 70; x < x1 - 40; x += 110) {
+                g.fillTriangle(x, topY - 22, x - 15, topY - 4,
+                    x + 15, topY - 4);
             }
         }
     }
@@ -444,27 +465,25 @@ export default class Boss17 extends BaseEnemy {
             && c.length === 4 && c.slice(0, 3).every(Number.isFinite)
             && c[2] >= 32 && c[2] <= 640
             && Number.isInteger(c[3]) && c[3] >= 0 && c[3] <= 1);
-        // 1600ms: the telegraph rows are constant for their whole
-        // 1100ms window, so delta sync sends them once and the
-        // next refresh is the ~1s full snapshot (volatile, can
-        // drop). The guest expiry must cover the full window on
-        // that single packet, with margin; live rows move and
-        // refresh every broadcast, and the host's empty rows at
-        // sweep end clear them sooner in the normal case.
-        this.remoteTeleUntil = (this.scene?.time?.now ?? 0) + 1600;
+        // Split expiry (K.syncRemoteRowExpiry): telegraph rows
+        // 1600ms (constant 1100ms window, delta-synced once,
+        // next refresh the volatile ~1s snapshot). Live moons
+        // move ~30px per 83ms broadcast, so their expiry is a
+        // 500ms refresh-gap budget (~6 missed broadcasts), NOT
+        // liveMs+200: the 4200ms sweep length as an expiry
+        // would leave frozen phantom moons judging damage for
+        // seconds if the end packet dropped.
+        K.syncRemoteRowExpiry(this, this.remoteRows, 1600, 500);
     }
 
     tickRemoteConstructs() {
-        const rows = this.remoteRows ?? [];
-        if (!rows.length
-            || (this.scene?.time?.now ?? 0) > (this.remoteTeleUntil ?? 0)) {
+        const rows = K.liveRemoteRows(this);
+        const tele = rows.tele.map((r) => ({ x: r[0], y: r[1] }));
+        const live = rows.live.map((r) => ({ x: r[0], y: r[1] }));
+        if (!tele.length && !live.length) {
             this.clearOrbs();
             return;
         }
-        const tele = rows.filter((r) => r[3] === 0)
-            .map((r) => ({ x: r[0], y: r[1] }));
-        const live = rows.filter((r) => r[3] === 1)
-            .map((r) => ({ x: r[0], y: r[1] }));
         if (tele.length) this.drawOrbs(tele, true);
         if (live.length) {
             this.drawOrbs(live, false);
@@ -485,6 +504,7 @@ export default class Boss17 extends BaseEnemy {
 
     clearConstructs() {
         this.remoteRows = [];
+        K.clearRemoteRowExpiry(this);
         this.clearOrbs();
     }
 

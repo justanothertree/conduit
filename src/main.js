@@ -23,6 +23,7 @@ import World6 from './scenes/World6.js';
 import World7 from './scenes/World7.js';
 import World8 from './scenes/World8.js';
 import World9 from './scenes/World9.js';
+import World10 from './scenes/World10.js';
 import Level7 from './scenes/Level7.js';
 import Level8 from './scenes/Level8.js';
 import EditorLevel, { installBackToEditorButton, installCommunityMapButtons } from './scenes/EditorLevel.js';
@@ -104,7 +105,7 @@ const config = {
 
   scene: [Boot, Preloader, Home,
     Level1, Level2, Level3, Level4, Level5, Level6, Level7, Level8,
-    LevelYaya1, LevelFlow, World1, World2, World3, World4, World5, World6, World7, World8, World9,
+    LevelYaya1, LevelFlow, World1, World2, World3, World4, World5, World6, World7, World8, World9, World10,
     ...(isEditorPlay || communityCode ? [EditorLevel] : []),
     ...(procMatch ? [ProceduralLevel] : []),
     PlayerUI, Inventory, EscMenu],

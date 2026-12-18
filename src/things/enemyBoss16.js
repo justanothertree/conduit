@@ -28,10 +28,10 @@ import * as K from "./_bossKit.js";
 // rows [centreX, groundTop, width, state]: state 0 telegraph,
 // state 1 live, one row per column. Guests draw the same bands
 // from their own arena bounds and judge their own player; the
-// open window rides shieldDown. Guest expiry is 1500ms (the
-// boss15 pattern): telegraph/hold rows are constant for their
-// whole 1150/900ms windows, so delta sync sends each once and
-// the expiry must cover the full window on that single packet.
+// open window rides shieldDown. Guest expiry is split by row
+// state (K.syncRemoteRowExpiry): telegraph rows 1500ms, live
+// rows live duration + 200ms, so a dropped end packet cannot
+// keep judging column damage past the real volley end.
 export default class Boss16 extends BaseEnemy {
     static MAX_HEALTH = 460;
     static FRAME = 192;
@@ -343,11 +343,26 @@ export default class Boss16 extends BaseEnemy {
         g.setVisible(left || right);
         if (!left && !right) return;
         const W = this.scene.scale.width, H = this.scene.scale.height;
-        for (const [on, x, dir] of [[left, 26, -1], [right, W - 26, 1]]) {
+        // Inside the safe area + starting below the boss bar
+        // (playerUI edge-strip geometry): the old fixed x=26 /
+        // W-26 full-height strips sat under a landscape notch
+        // and crossed the bar's ends on narrow screens.
+        const ui = this.scene.player?.playerUI;
+        const insets = ui?.safeAreaInsets?.()
+            ?? { top: 0, right: 0, bottom: 0, left: 0 };
+        const lx = ui?.edgeStripLeft?.()
+            ?? Math.max(26, insets.left + 24);
+        const rx = ui?.edgeStripRight?.()
+            ?? W - Math.max(26, insets.right + 24);
+        const y0 = (ui?.edgeStripTop?.()
+            ?? Math.max(72, insets.top + 27)) - 5;
+        const y1 = H - insets.bottom;
+        for (const [on, x, dir] of [[left, lx, -1], [right, rx, 1]]) {
             if (!on) continue;
-            g.fillStyle(Boss16.COLOR, 0.85).fillRect(x - 5, 0, 10, H);
+            g.fillStyle(Boss16.COLOR, 0.85)
+                .fillRect(x - 5, y0, 10, Math.max(0, y1 - y0));
             g.fillStyle(0xffffff, 0.95);
-            for (let y = 70; y < H - 40; y += 110) {
+            for (let y = y0 + 45; y < y1 - 40; y += 110) {
                 g.fillTriangle(x + dir * 22, y, x + dir * 4, y - 15,
                     x + dir * 4, y + 15);
             }
@@ -460,25 +475,24 @@ export default class Boss16 extends BaseEnemy {
             && c.length === 4 && c.slice(0, 3).every(Number.isFinite)
             && c[2] >= 32 && c[2] <= 640
             && Number.isInteger(c[3]) && c[3] >= 0 && c[3] <= 1);
-        // 1500ms, not 900 (boss15 pattern): the telegraph row is
-        // constant for its whole 1150ms window, so delta sync
-        // sends it once and the next refresh is the ~1s full
-        // snapshot (volatile, can drop). The guest expiry must
-        // cover the full window on that single packet, with
-        // margin; the host's empty rows at volley end clear it
-        // sooner in the normal case.
-        this.remoteTeleUntil = (this.scene?.time?.now ?? 0) + 1500;
+        // Split expiry (K.syncRemoteRowExpiry): telegraph rows
+        // 1500ms (constant 1150ms window, delta-synced once,
+        // next refresh the volatile ~1s snapshot); live rows
+        // liveMs max + 200ms (900+200) from first sight, so a
+        // dropped end packet stops judging columns ~200ms
+        // after the real volley end instead of 1500ms after
+        // the last snapshot refresh.
+        K.syncRemoteRowExpiry(this, this.remoteRows, 1500, 1100);
     }
 
     tickRemoteConstructs() {
-        const rows = this.remoteRows ?? [];
-        if (!rows.length
-            || (this.scene?.time?.now ?? 0) > (this.remoteTeleUntil ?? 0)) {
+        const rows = K.liveRemoteRows(this);
+        const tele = rows.tele.map((r) => r[0]);
+        const live = rows.live.map((r) => r[0]);
+        if (!tele.length && !live.length) {
             this.clearColumns();
             return;
         }
-        const tele = rows.filter((r) => r[3] === 0).map((r) => r[0]);
-        const live = rows.filter((r) => r[3] === 1).map((r) => r[0]);
         if (tele.length) this.drawColumns(tele, true);
         if (live.length) {
             this.drawColumns(live, false);
@@ -500,6 +514,7 @@ export default class Boss16 extends BaseEnemy {
 
     clearConstructs() {
         this.remoteRows = [];
+        K.clearRemoteRowExpiry(this);
         // clearColumns, not just colG: the screen-edge strips are
         // part of the telegraph (boss15 lesson).
         this.clearColumns();
