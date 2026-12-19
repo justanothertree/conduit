@@ -1,5 +1,6 @@
 import BaseGame from "./_basegame.js";
 import GameManager from "../things/GameManager.js";
+import { activateModal, closeModalById } from "../domStuff/domPanels.js";
 
 // BOSS ARENA / BOSS RUSH (Part 2). One generic arena reusing the
 // existing boss classes through SpawnManager, entered from the
@@ -202,7 +203,7 @@ export default class BossArena extends BaseGame {
             .some((e) => e.active && !e.dead && /^boss/.test(e.netType ?? ''));
         if (bossActive) {
             this._arenaFighting = true;
-            if (this.menuPanel?.style.display !== 'none') this.hideMenu();
+            if (this.menuPanel?.isConnected) this.hideMenu();
         } else if (this._arenaFighting && !run && !this.canPick()) {
             this._arenaFighting = false;
             this.showMenu();
@@ -298,10 +299,18 @@ export default class BossArena extends BaseGame {
     }
 
     // ---- DOM menu (44px+ targets, phone-first) ----
+    // A modal like every other DOM panel (domPanels.js): while it
+    // is open, game input / touch overlay / Esc-settings / chat
+    // Enter pause behind it, Escape closes it, and Tab stays
+    // inside. It is only in the DOM while open — isDomPanelOpen
+    // keys on presence, so a display:none panel would gate input
+    // for the whole fight.
     buildMenu() {
         this.teardownMenu();
         const panel = document.createElement('div');
         panel.id = 'boss-arena-menu';
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-label', 'Boss Arena');
         panel.style.cssText = [
             'position:fixed', 'left:50%', 'top:50%',
             'transform:translate(-50%,-50%)', 'z-index:18',
@@ -344,7 +353,9 @@ export default class BossArena extends BaseGame {
         btn(`BOSS RUSH — ALL SEVEN${best ? ` (best ${fmtMs(best)})` : ''}`,
             () => this.startGauntlet(), true);
         btn('EXIT TO HUB', () => this.exitToHub());
-        document.body.appendChild(panel);
+        // Phones have no Escape key: without this the menu could
+        // only be left by picking a fight or exiting to the hub.
+        btn('CLOSE', () => this.hideMenu());
         this.menuPanel = panel;
 
         const menuBtn = document.createElement('button');
@@ -361,25 +372,49 @@ export default class BossArena extends BaseGame {
             'border:2px solid #ffd76a', 'border-radius:10px',
             'cursor:pointer', 'touch-action:manipulation',
         ].join(';');
-        menuBtn.addEventListener('click', () => this.showMenu());
+        menuBtn.setAttribute('aria-haspopup', 'dialog');
+        menuBtn.setAttribute('aria-controls', 'boss-arena-menu');
+        menuBtn.setAttribute('aria-expanded', 'false');
+        menuBtn.addEventListener('click', () => {
+            if (this.menuPanel?.isConnected) this.hideMenu();
+            else this.showMenu();
+        });
         document.body.appendChild(menuBtn);
         this.menuBtn = menuBtn;
     }
 
     showMenu() {
-        // Rebuild so best time / host state are fresh.
+        // Rebuild so best time / host state are fresh. The rebuild
+        // replaces the Arena button, so map a focused old button
+        // to its replacement as the modal's focus-return target.
+        const openerWasMenuBtn = document.activeElement === this.menuBtn;
+        const opener = !openerWasMenuBtn
+            && document.activeElement instanceof HTMLElement
+            && document.activeElement !== document.body
+            ? document.activeElement : null;
         this.buildMenu();
-        if (this.menuPanel) this.menuPanel.style.display = 'block';
+        document.body.appendChild(this.menuPanel);
+        this.menuBtn.setAttribute('aria-expanded', 'true');
+        activateModal(this.menuPanel, this.menuPanel,
+            openerWasMenuBtn ? this.menuBtn : opener, () => {
+                this.menuPanel = null;
+                this.menuBtn?.setAttribute('aria-expanded', 'false');
+            });
     }
 
     hideMenu() {
-        if (this.menuPanel) this.menuPanel.style.display = 'none';
+        // No focus restore: the fight starts right after this on
+        // the pick paths, and a refocused Arena button would eat
+        // the next Space (jump) as a button press.
+        closeModalById('boss-arena-menu', false);
+        this.menuPanel = null;
+        this.menuBtn?.setAttribute('aria-expanded', 'false');
     }
 
     teardownMenu() {
-        this.menuPanel?.remove();
-        this.menuBtn?.remove();
+        closeModalById('boss-arena-menu', false);
         this.menuPanel = null;
+        this.menuBtn?.remove();
         this.menuBtn = null;
     }
 }

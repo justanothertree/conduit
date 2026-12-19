@@ -1127,7 +1127,7 @@ try {
   }, null, 20000);
   check('arena guest receives telegraph constructs', arenaTele);
   const guestMenuHidden = await ev(guest, 'BossArena', () =>
-    document.getElementById('boss-arena-menu')?.style.display === 'none');
+    !document.getElementById('boss-arena-menu')); // modal: absent while closed
   check('arena guest menu hides when fight starts', guestMenuHidden);
   await ev(host, 'BossArena', () => {
     const s = window.__conduitGame.scene.getScene('BossArena');

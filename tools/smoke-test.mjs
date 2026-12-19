@@ -944,7 +944,9 @@ try {
     const menu = document.getElementById('boss-arena-menu');
     const btns = [...(menu?.querySelectorAll('button') ?? [])];
     const menuOk = !!menu && menu.style.display !== 'none'
-      && btns.length === 9
+      && menu.getAttribute('role') === 'dialog'
+      && menu.getAttribute('aria-modal') === 'true'
+      && btns.length === 10
       && btns.every((b) => b.getBoundingClientRect().height >= 44);
     // Practice: Sniper spawns, intro locks on entry, kill returns
     // the menu and pays nothing.
@@ -953,6 +955,9 @@ try {
     await sleep(300);
     const boss = scene.currentBoss;
     const spawned = !!boss && boss.netType === 'boss9' && !boss.dead;
+    // Modal menu leaves the DOM for the fight, so the
+    // isDomPanelOpen input gate lifts.
+    const menuGone = !document.getElementById('boss-arena-menu');
     scene.player.setPosition(700, 1080);
     scene.player.setVelocity(0, 0);
     await sleep(600);
@@ -1112,14 +1117,15 @@ try {
       if ((save.flags?.bossRushBestMs ?? 0) > 0) break;
     }
     return {
-      menuOk, spawned, locked, menuBack, noPay, order,
+      menuOk, menuGone, spawned, locked, menuBack, noPay, order,
       gwSpawned, gwTele, gwTeleRows, gwLive, gwOpen, gwGuarded,
       gwOpenHit, cinderWindup, cinderWindupRow, cinderRing,
       cinderRingRow, cinderLos, cinderFlash, cinderStunTick,
       best: save.flags?.bossRushBestMs ?? 0,
     };
   });
-  for (const [name, ok] of [['menu with 9 44px+ buttons', ba.menuOk],
+  for (const [name, ok] of [['menu modal with 10 44px+ buttons', ba.menuOk],
+      ['menu leaves DOM for the fight', ba.menuGone],
       ['practice Sniper spawns', ba.spawned],
       ['arena intro + lock on entry', ba.locked],
       ['menu returns after practice kill', ba.menuBack],

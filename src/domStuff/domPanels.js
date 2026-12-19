@@ -14,7 +14,7 @@
 // one). A future panel only needs its id added here.
 export const DOM_PANEL_IDS = ['inventory-panel', 'shard-shop', 'world3-pick',
     'world6-mod', 'community-maps', 'community-finish', 'loadout-panel',
-    'daily-map'];
+    'daily-map', 'boss-arena-menu'];
 
 // Is any DOM panel open? `exceptId` ignores one panel — the C key
 // opens the inventory, so it must not block on the inventory itself,
