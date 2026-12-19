@@ -151,10 +151,17 @@ export default class Bellcrab extends BaseEnemy {
             if (v && Math.abs(v.x) > 10) this.flipX = v.x < 0;
             return;
         }
-        if (this.aiBlocked()) return;
         const now = this.scene.time.now;
-        const p = this.nearestPlayer();
+        // Detached waves keep tolling while the caster is
+        // hit-stunned: they were already rung, so freezing them
+        // mid-floor (the old aiBlocked-first return) left a
+        // drawn, damaging crest parked on the floor line until
+        // the stun ended. Only the crab's own AI (scuttle /
+        // windup / recoil) waits out the stun. Remote puppets
+        // returned above; dead returned above that.
         this.tickWaves(now, delta);
+        if (this.aiBlocked()) return;
+        const p = this.nearestPlayer();
 
         if (this.mode === 'scuttle') {
             this.setTexture('bellcrab');
@@ -166,7 +173,7 @@ export default class Bellcrab extends BaseEnemy {
                 // Toll only at a player on roughly its own level —
                 // it owns the floor line, not the platforms above.
                 if (Math.abs(dx) > 60 && Math.abs(dx) < 380
-                    && Math.abs(dy) < 110) {
+                    && Math.abs(dy) < 110 && this.canSeePlayer(p)) { // LOS rule
                     this.mode = 'windup';
                     this.windupUntil = now + Bellcrab.WINDUP_MS;
                     this.setTexture('bellcrabRaised');
@@ -211,6 +218,10 @@ export default class Bellcrab extends BaseEnemy {
         const step = Bellcrab.WAVE_SPEED * Math.min(delta, 50) / 1000;
         this.waves = this.waves.filter((w) => {
             w.x += w.dir * step;
+            // LOS rule: the floor wave dies on a solid wall column
+            // instead of tolling through it (guest rows follow).
+            const t = this.scene.walls?.getTileAtWorldXY(w.x, w.floorY - 16);
+            if (t && t.index !== -1) return false;
             return Math.abs(w.x - this.x) < Bellcrab.WAVE_RANGE + 70;
         });
         this.drawWaves(this.waves);

@@ -287,3 +287,47 @@
   font-size: 14px;
   color: #cde;
 }
+
+/* Inline validation chips + palette search (play-test loop pass).
+   Chips wrap (never a sideways hunt) and stay one glance tall for
+   the common no-issues / one-warning case. */
+#conduit-editor .ed-validation {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  overflow-y: visible;
+  align-items: center;
+}
+#conduit-editor .ed-issue {
+  font-size: 12px;
+  line-height: 1.3;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid #44445e;
+  background: #23233a;
+  color: #cde;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+#conduit-editor .ed-issue-error { border-color: #ef4444; color: #fecaca; }
+#conduit-editor .ed-issue-warn { border-color: #f59e0b; color: #fde68a; }
+#conduit-editor .ed-issue-ok { border-color: #166534; color: #86efac; }
+#conduit-editor .ed-search {
+  min-height: 44px;
+  min-width: 132px;
+  flex: 1 1 132px;
+  padding: 8px 10px;
+  font-size: 16px; /* >=16px: no iOS focus zoom */
+  color: #eee;
+  background: #0e0e18;
+  border: 1px solid #44445e;
+  border-radius: 8px;
+  box-sizing: border-box;
+}
+/* 360px portrait: Play + Cursor must stay reachable in the top bar
+   without wrapping under the palette — drop the title first. */
+@media (max-width: 520px) {
+  #conduit-editor .ed-title { display: none; }
+  #conduit-editor .ed-bar { gap: 4px; padding: 6px; }
+  #conduit-editor .ed-bar button,
+  #conduit-editor .ed-bar select { padding: 8px 7px; }
+}

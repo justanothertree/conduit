@@ -1,6 +1,9 @@
 import BaseGame from "./_basegame.js";
 import GameManager from "../things/GameManager.js";
 import { generateProcMap, dailyDateFromSeed } from "../things/procgen.js";
+import {
+    decideDailyEntry, finishDailyRun, dailyRunElapsed,
+} from "../things/dailyRun.js";
 import { showDailyFinishPanel } from "../domStuff/communityMaps.js";
 
 // Procedural run scene (#proc=SEED, Part 19 D3 C5). The map is
@@ -22,8 +25,10 @@ const SNAPSHOT_FIELDS = ['power', 'upgrades', 'collectedItems', 'cards', 'bestRu
 // Daily run state, module-level so a death-restart (scene restart)
 // keeps the race clock running from the original spawn — dying
 // costs time instead of resetting it, same as community runs
-// (EditorLevel.communityRun). A fresh entry, Play again, or the
-// Restart button clears it and the next create() starts a new run.
+// (EditorLevel.communityRun). Entry decisions (continue vs fresh)
+// live in things/dailyRun.js: a fresh clock ALWAYS clears the
+// checkpoint, so post-finish death/R can never pair a 0.00s timer
+// with a late checkpoint respawn (the timer exploit).
 let dailyRun = null;
 
 export function procSeedFromHash(hash = window.location.hash) {
@@ -43,13 +48,18 @@ export default class ProceduralLevel extends BaseGame {
         const dailyDate = dailyDateFromSeed(seed);
         this.dailyMap = dailyDate ? { date: dailyDate, seed } : null;
         let continuingRun = false;
+        // Fresh daily run => spawn at the map spawn, never at a
+        // checkpoint inherited from a finished/previous run.
+        this.dailyFreshRun = false;
         if (this.dailyMap) {
-            if (!dailyRun || dailyRun.seed !== seed || dailyRun.finished) {
-                dailyRun = {
-                    seed, startedAt: performance.now(), finished: false,
-                };
-            } else {
-                continuingRun = true;
+            const entry = decideDailyEntry(
+                dailyRun, seed, performance.now());
+            dailyRun = entry.run;
+            continuingRun = entry.continuing;
+            if (entry.clearCheckpoint) {
+                this.dailyFreshRun = true;
+                GameManager.checkpoint = null;
+                GameManager.useLastLocation = false;
             }
         }
         if (!preRunSnapshot) {
@@ -84,7 +94,7 @@ export default class ProceduralLevel extends BaseGame {
         // Death/respawn restarts the scene and setupRaceTimer zeroed
         // the clock; put back the elapsed daily-run time.
         if (continuingRun && this.raceTimer) {
-            this.raceTime = (performance.now() - dailyRun.startedAt) / 1000;
+            this.raceTime = dailyRunElapsed(dailyRun, performance.now());
             this.raceTimeText?.setText(this.raceTime.toFixed(2));
         }
     }
@@ -92,8 +102,12 @@ export default class ProceduralLevel extends BaseGame {
     // Finish line reached on the Daily Map (finishLine.js routes
     // here instead of the score boards): local best + shared board.
     onDailyFinish(time) {
-        if (!this.dailyMap || dailyRun?.finished) return;
-        if (dailyRun) dailyRun.finished = true;
+        if (!this.dailyMap || !finishDailyRun(dailyRun)) return;
+        // A finished run owns no respawn point: clear it now so a
+        // post-finish death/R starts a genuine fresh run from the
+        // map spawn (decideDailyEntry also clears on re-entry).
+        GameManager.checkpoint = null;
+        GameManager.useLastLocation = false;
         showDailyFinishPanel({
             date: this.dailyMap.date,
             time,
@@ -112,7 +126,11 @@ export default class ProceduralLevel extends BaseGame {
     }
 
     spawnPlayer(x, y) {
-        const cp = GameManager.checkpoint;
+        // Belt and braces with the checkpoint clear in create():
+        // a fresh daily run never spawns at a checkpoint, even if
+        // one was recorded between create() and the tilemap spawn
+        // dispatch.
+        const cp = this.dailyFreshRun ? null : GameManager.checkpoint;
         if (cp && cp.scene === 'ProceduralLevel') {
             super.spawnPlayer(cp.x, cp.y);
             return;

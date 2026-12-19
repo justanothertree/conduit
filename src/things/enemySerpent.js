@@ -141,7 +141,7 @@ export default class Serpent extends BaseEnemy {
                 // Rear only at a player on roughly its own level —
                 // it owns the flat, not the platforms above.
                 if (Math.abs(dx) > 70 && Math.abs(dx) < 340
-                    && Math.abs(dy) < 110) {
+                    && Math.abs(dy) < 110 && this.canSeePlayer(p)) { // LOS rule
                     this.mode = 'windup';
                     this.windupUntil = now + 650;
                     this.setTexture('serpentReared');

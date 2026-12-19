@@ -24,9 +24,11 @@ import World7 from './scenes/World7.js';
 import World8 from './scenes/World8.js';
 import World9 from './scenes/World9.js';
 import World10 from './scenes/World10.js';
+import BossArena from './scenes/BossArena.js';
 import Level7 from './scenes/Level7.js';
 import Level8 from './scenes/Level8.js';
-import EditorLevel, { installBackToEditorButton, installCommunityMapButtons } from './scenes/EditorLevel.js';
+import EditorLevel, { installBackToEditorButton, removeBackToEditorButton, flushEditorGhost, installCommunityMapButtons } from './scenes/EditorLevel.js';
+import GameManager from './things/GameManager.js';
 import ProceduralLevel, { installDailyMapButtons } from './scenes/ProceduralLevel.js';
 import { dailyDateFromSeed } from './things/procgen.js';
 import { fetchMap, consumeStashFlag, stashFetchedMap } from './domStuff/communityMaps.js';
@@ -34,10 +36,11 @@ import setupChat from './domStuff/Chat.js';
 import { initMinimap } from './domStuff/minimap.js';
 
 // Level editor routing: #editor opens the DOM editor instead of
-// booting the game; #editor-play boots the game with the editor's
-// play-test scene registered (the editor's Play button navigates to
-// ?scene=EditorLevel#editor-play). Normal URLs are unchanged —
-// EditorLevel is only in the scene list on the play-test route, so
+// booting the game up front; Play boots Phaser lazily in the same
+// page (editor DOM hidden) and snap-back stops EditorLevel and
+// re-shows the editor — no reload, no lost editor state.
+// #editor-play is the standalone fallback route. Normal URLs are
+// unchanged — EditorLevel is only registered on editor routes, so
 // ?scene= validation and the smoke test never see it.
 const isEditor = window.location.hash === '#editor';
 const isEditorPlay = window.location.hash === '#editor-play';
@@ -105,13 +108,18 @@ const config = {
 
   scene: [Boot, Preloader, Home,
     Level1, Level2, Level3, Level4, Level5, Level6, Level7, Level8,
-    LevelYaya1, LevelFlow, World1, World2, World3, World4, World5, World6, World7, World8, World9, World10,
-    ...(isEditorPlay || communityCode ? [EditorLevel] : []),
+    LevelYaya1, LevelFlow, World1, World2, World3, World4, World5, World6, World7, World8, World9, World10, BossArena,
+    ...(isEditor || isEditorPlay || communityCode ? [EditorLevel] : []),
     ...(procMatch ? [ProceduralLevel] : []),
     PlayerUI, Inventory, EscMenu],
 };
 
 let game = null;
+// In-page editor play-test session: exit callback into the editor
+// closure + the real save's area/location, restored on snap-back
+// so a test run can never move the player's saved position.
+let editorPlaytestExit = null;
+let editorSavedPlace = null;
 
 function startGame() {
   game = new Phaser.Game(config);
@@ -121,6 +129,7 @@ function startGame() {
   setupChat();
   initMinimap();
   if (isEditorPlay) installBackToEditorButton();
+  if (isEditor) installBackToEditorButton(stopEditorPlaytest);
   if (communityCode) installCommunityMapButtons();
   // Daily Map run (#proc=daily-YYYY-MM-DD): Home/Restart exits.
   if (procMatch && dailyDateFromSeed(procMatch[1])) {
@@ -184,6 +193,65 @@ if (!isEditor && !communityCode) {
         loading.appendChild(box);
       });
   }
+}
+
+// Editor Play/Cursor entry point (editor.js hides its DOM, then
+// calls start). First test boots the game (?scene=EditorLevel so
+// Preloader lands in the play-test scene, hash stays #editor);
+// later tests just restart the scene — assets stay loaded, so
+// re-entry is instant. Snap-back stops the play scenes, restores
+// the saved place, and hands control back to the editor.
+function stopEditorPlaytest() {
+  if (!editorPlaytestExit) return;
+  const exit = editorPlaytestExit;
+  editorPlaytestExit = null;
+  // Scene stop is queued; flush the ghost now so the editor's
+  // snap-back read sees the whole run, not the 1s-throttled copy.
+  flushEditorGhost();
+  if (game) {
+    for (const key of ['EditorLevel', 'PlayerUI', 'EscMenu', 'Inventory']) {
+      if (game.scene.isActive(key) || game.scene.isPaused(key)) {
+        game.scene.stop(key);
+      }
+    }
+  }
+  removeBackToEditorButton();
+  if (editorSavedPlace) {
+    GameManager.area = editorSavedPlace.area;
+    GameManager.location = editorSavedPlace.location;
+    GameManager.useLastLocation = editorSavedPlace.useLastLocation;
+    GameManager.checkpoint = editorSavedPlace.checkpoint;
+    editorSavedPlace = null;
+    GameManager.save();
+  }
+  history.replaceState(null, '', `${window.location.pathname}#editor`);
+  exit();
+}
+if (isEditor) {
+  window.__conduitEditorPlaytest = {
+    start(onExit) {
+      editorPlaytestExit = onExit;
+      if (!editorSavedPlace) {
+        GameManager.load();
+        editorSavedPlace = {
+          area: GameManager.area,
+          location: { ...GameManager.location },
+          useLastLocation: GameManager.useLastLocation,
+          checkpoint: GameManager.checkpoint,
+        };
+      }
+      installBackToEditorButton(stopEditorPlaytest);
+      if (!game) {
+        history.replaceState(null, '',
+          `${window.location.pathname}?scene=EditorLevel#editor`);
+        startGame();
+      } else {
+        GameManager.useLastLocation = false;
+        GameManager.checkpoint = null;
+        game.scene.start('EditorLevel');
+      }
+    },
+  };
 }
 
 const resizeGame = () => {

@@ -1,32 +1,48 @@
-// Hub restoration test — static geometry checks + a real-input bot.
+// Hub rethink test — static geometry checks + a real-input bot.
 //
 // Static (always runs):
 //   * Krazay17's snapshot tiles (tools/hub_original.json) unchanged
-//     in every layer except the explicit doorway cuts; objects and
-//     his nine portal positions unchanged.
+//     in every layer except the explicit doorway cuts (2 wide x 4
+//     high; east-hall cut removes only row 124); objects and his
+//     nine portal positions unchanged. The old 25-tile drop shaft
+//     is filled back (his tiles there restored, covered above).
 //   * Generator output matches tilemapHome.json (gen_hub.py --check).
 //   * No two portal boxes (140x140) overlap, all 20 portals.
-//   * Hub-restoration portals (Flowline + Worlds 1-9): box overlaps
-//     no solid tile, solid floor within 160px below centre.
-//   * No label/scoreboard overlaps (boards for all 20 portals with
-//     Home.js BOARD_OFFSETS, labels for the ten new portals).
-//   His nine portals are exempt from the solid-below / box-vs-solid
-//   / reachability checks: the brief forbids moving them, and two
-//   (portal4, portal7) already overlap his own tiles by design.
+//   * Labelled portals (Worlds 1-10 + Flowline): box overlaps no
+//     solid tile, solid floor 60-160px below centre (160 by design).
+//   * No label/scoreboard/sign overlaps (boards for all 20 portals
+//     with Home.js BOARD_OFFSETS, labels + SIGNS for the halls).
+//   * Clearance on new geometry: grand/plaza/east stairs tread >= 3
+//     tiles and rise <= 2, headroom >= body (87.5px) + 1 tile above
+//     every stair step, doorway and hall bay; east-hall floor
+//     continuous from the arch doorway to the Flowline bay (the
+//     Flowline route needs no step up, flap or wall-run).
+//   His nine portals are exempt from solid-below / box-vs-solid
+//   checks (brief forbids moving them; portal4/portal7 already
+//   overlap his own tiles). Portal8's gallery route is
+//   bot-verified below; portal7 is reachable on foot via the
+//   west-end stairwell + plinth corridor (static clearance
+//   audited; the bot's drop through the opening beside the W6
+//   box is too imprecise at headless fps to prove it), and the
+//   other seven keep his original platforming access.
 //
 // Bot (unless --static): boots Home in headless Chromium (same
-// hermetic setup as tools/smoke-test.mjs) and drives the actual
-// player input (controls.left/right/jump .isDown, no teleports, no
-// flap/dash/wall-run inputs) from spawn (3200,3150) to each new
-// portal — success is the scene actually changing to the target —
-// and to the shop (2230,3200), shard shop (2450,3200) and vault
-// (1956,3310) within interact range, grounded.
+// hermetic setup as tools/smoke-test.mjs) and drives actual player
+// input (left/right/jump/crouch .isDown only — NO teleports, NO
+// flap (up never held), NO dash, NO wall-jump) with ZERO retries:
+// one attempt per route, a failure is a failure.
+//   * Entry routes: spawn (3200,3150) -> each labelled portal,
+//     tutorial, portal8; success is the scene changing.
+//   * Return routes: spawn -> portal vicinity (grounded, outside
+//     the box, still in Home) -> back to the spawn platform,
+//     proving two-way traversal with no one-way drops/traps.
+//   * Shops/vault: spawn -> interact range -> back to spawn.
 //
 // --shots additionally writes portrait+landscape screenshots of
-// each wing to tools/phone_shots/hub/ (local only, gitignored;
-// camera framing only, the bot routes above are the proof).
+// each hall to tools/phone_shots/hub/ (local only, gitignored).
 //
 // Usage: node tools/test_hub.mjs [--static] [--no-build] [--shots]
+//        [--route=<substring>]
 // Exit 0 clean, 1 failures, 2 setup missing.
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
@@ -49,9 +65,10 @@ const homeSrc = await readFile(join(REPO, 'src/scenes/Home.js'), 'utf8');
 const W = tilemap.width;
 
 const DOORWAY_CUTS = new Set();
-for (const xs of [[50, 51], [58, 59], [131, 132]])
-  for (const x of xs) for (const y of [102, 103, 104]) DOORWAY_CUTS.add(y * W + x);
-for (const x of [116, 117, 118, 119, 120]) for (const y of [105, 106, 107, 108, 109]) DOORWAY_CUTS.add(y * W + x);
+for (const xs of [[50, 51], [58, 59]])
+  for (const x of xs) for (const y of [101, 102, 103, 104]) DOORWAY_CUTS.add(y * W + x);
+for (const x of [131, 132]) DOORWAY_CUTS.add(124 * W + x);
+for (const x of [138, 139]) for (const y of [91, 92, 93, 94]) DOORWAY_CUTS.add(y * W + x);
 
 console.log('test_hub: static checks');
 for (const layer of tilemap.layers) {
@@ -75,61 +92,62 @@ try {
   check('tilemap matches gen_hub.py output', false, String(e.stdout || e.message));
 }
 
-// Parse portalData + BOARD_OFFSETS from Home.js (source of truth).
+// Parse portalData + BOARD_OFFSETS + SIGNS from Home.js.
 const portals = {};
 for (const m of homeSrc.matchAll(/(portal\w+): \{\s*\n?\s*x: (\d+), y: (\d+)(?:, floorY: (\d+), brazierX: (\d+))?,?\s*\n?\s*(?:label: '([^']+)',\s*\n?\s*)?tex: 'portal3', tint: (0x[0-9a-fA-F]+), targetScene: '(\w+)'/g)) {
   portals[m[1]] = { x: +m[2], y: +m[3], floorY: m[4] ? +m[4] : null,
     label: m[6] || null, target: m[8] };
 }
-// His portals use the older multi-line format; parse those too.
 for (const m of homeSrc.matchAll(/(portal\w+): \{\s*\n\s*x: (\d+),\s*\n\s*y: (\d+),/g)) {
   if (!portals[m[1]]) portals[m[1]] = { x: +m[2], y: +m[3], floorY: null, label: null };
   const tgt = homeSrc.slice(m.index).match(/targetScene: '(\w+)'/);
   if (tgt) portals[m[1]].target = tgt[1];
 }
-check('parsed 20 portals from Home.js', Object.keys(portals).length === 20,
+check('parsed 21 portals from Home.js', Object.keys(portals).length === 21,
   Object.keys(portals).join(','));
 for (const [name, [x, y]] of Object.entries(snap.hisPortals)) {
   check(`his ${name} position unchanged`, portals[name]?.x === x && portals[name]?.y === y,
     `${portals[name]?.x},${portals[name]?.y} != ${x},${y}`);
 }
 const ours = Object.entries(portals).filter(([, p]) => p.label);
-check('11 hub-restoration portals labelled', ours.length === 11, `${ours.length}`);
+check('12 labelled portals (Worlds 1-10 + Flowline + Boss Arena)', ours.length === 12, `${ours.length}`);
 
 const box = (cx, cy, w, h) => [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
 const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 const names = Object.keys(portals);
+let portalBoxBad = 0;
 for (let i = 0; i < names.length; i++)
   for (let j = i + 1; j < names.length; j++) {
     const a = portals[names[i]], b = portals[names[j]];
-    if (overlaps(box(a.x, a.y, 140, 140), box(b.x, b.y, 140, 140)))
-      check(`portal boxes ${names[i]} vs ${names[j]}`, false, 'overlap');
+    if (overlaps(box(a.x, a.y, 140, 140), box(b.x, b.y, 140, 140))) portalBoxBad++;
   }
-check('no portal-box overlaps (all 19)', !failures.some((f) => f.startsWith('portal boxes')));
+check('no portal-box overlaps (all 21)', portalBoxBad === 0, `${portalBoxBad} overlaps`);
 
 const solid = new Set();
 for (const layer of tilemap.layers)
   if (layer.name === 'walls' || layer.name === 'walls2')
     layer.data.forEach((gid, i) => { if (gid) solid.add(i); });
+const isSolid = (tx, ty) => solid.has(ty * W + tx);
 for (const [name, p] of ours) {
   const [x0, y0, x1, y1] = box(p.x, p.y, 140, 140);
   const hit = [];
   for (let ty = Math.floor(y0 / 32); ty * 32 < y1; ty++)
     for (let tx = Math.floor(x0 / 32); tx * 32 < x1; tx++)
-      if (solid.has(ty * W + tx) && tx * 32 < x1 && tx * 32 + 32 > x0
+      if (isSolid(tx, ty) && tx * 32 < x1 && tx * 32 + 32 > x0
         && ty * 32 < y1 && ty * 32 + 32 > y0) hit.push([tx, ty]);
   check(`${name} box overlaps no solid tile`, hit.length === 0, JSON.stringify(hit));
   let floorDist = Infinity;
   for (let ty = 0; ty < tilemap.height; ty++)
     for (let tx = Math.floor(x0 / 32); tx * 32 < x1; tx++)
-      if (solid.has(ty * W + tx) && ty * 32 >= p.y && tx * 32 + 32 > x0)
+      if (isSolid(tx, ty) && ty * 32 >= p.y && tx * 32 + 32 > x0)
         floorDist = Math.min(floorDist, ty * 32 - p.y);
-  check(`${name} solid within 160px below (${floorDist}px)`,
+  check(`${name} solid 60-160px below (${floorDist}px)`,
     floorDist >= 60 && floorDist <= 160, `${floorDist}px`);
   check(`${name} floorY matches solid (${p.floorY})`, p.y + floorDist === p.floorY);
 }
 
-// Labels (~90x22 at x, y-80) and boards (200x250 at offset origin).
+// Labels (~90x22 at x, y-80), boards (200x250 at offset origin),
+// signs (18px bold text, ~11px/char + stroke, 22 high).
 const offsets = {};
 for (const m of homeSrc.matchAll(/(\w+): \[(-?\d+), (-?\d+)\],/g))
   offsets[m[1]] = [+m[2], +m[3]];
@@ -139,6 +157,8 @@ for (const [name, p] of Object.entries(portals)) {
   rects.push([`${name} board`, [p.x + ox, p.y + oy, p.x + ox + 200, p.y + oy + 250]]);
   if (p.label) rects.push([`${name} label`, box(p.x, p.y - 80, 90, 22)]);
 }
+for (const m of homeSrc.matchAll(/\[(\d+), (\d+), '([^']+)'\]/g))
+  rects.push([`sign "${m[3]}"`, box(+m[1], +m[2], m[3].length * 11 + 8, 22)]);
 let rectBad = 0;
 for (let i = 0; i < rects.length; i++)
   for (let j = i + 1; j < rects.length; j++)
@@ -146,7 +166,56 @@ for (let i = 0; i < rects.length; i++)
       rectBad++;
       check(`${rects[i][0]} vs ${rects[j][0]}`, false, 'overlap');
     }
-check('no label/scoreboard overlaps', rectBad === 0, `${rectBad} overlaps`);
+check('no label/scoreboard/sign overlaps', rectBad === 0, `${rectBad} overlaps`);
+
+// ---- clearance on new geometry (body 40.25x87.5 from Player.js)
+const BODY_H = 87.5, HEADROOM_MIN = BODY_H + 32;
+function headroomAt(px, feetY) {
+  const tx = Math.floor(px / 32);
+  let ty = Math.floor(feetY / 32) - 1, clear = 0;
+  while (ty >= 0 && !isSolid(tx, ty)) { clear += 32; ty--; }
+  return clear - (feetY % 32);
+}
+function auditStair(name, steps) { // steps: [centreX, topY, treadTiles]
+  let ok = true, detail = '';
+  for (let i = 0; i < steps.length; i++) {
+    const [cx, top, tread] = steps[i];
+    if (tread < 3) { ok = false; detail = `tread ${tread} at ${cx},${top}`; }
+    if (i && Math.abs(top - steps[i - 1][1]) > 64) {
+      ok = false; detail = `rise ${Math.abs(top - steps[i - 1][1])} at ${cx},${top}`;
+    }
+    const head = headroomAt(cx, top);
+    if (head < HEADROOM_MIN) { ok = false; detail = `headroom ${head} at ${cx},${top}`; }
+  }
+  check(`${name}: tread>=3, rise<=2 tiles, headroom>=body+1`, ok, detail);
+}
+auditStair('grand stair (plaza gap -> east hall)',
+  Array.from({ length: 11 }, (_, k) => [(98 + 3 * k) * 32 + 16, 3424 + 64 * k, 3]));
+auditStair('west stairwell (west hall -> old undercroft)',
+  Array.from({ length: 10 }, (_, k) => [(5 + 3 * k) * 32 + 16, 3488 + 64 * k, 3]));
+auditStair('east steps (spawn -> gallery platform)',
+  [[3424, 3136, 4], [3584, 3072, 4]]);
+for (const [name, px, feetY] of [
+  ['west wall doorway', 51 * 32, 3360], ['column doorway', 59 * 32, 3360],
+  ['east hall arch doorway', 132 * 32, 4096], ['gallery doorway', 139 * 32, 3040],
+  ['service corridor under stair', 115 * 32, 4096],
+]) {
+  const head = headroomAt(px, feetY);
+  check(`${name} headroom ${head}px >= ${HEADROOM_MIN}`, head >= HEADROOM_MIN);
+}
+for (const [name, p] of ours) {
+  const head = headroomAt(p.x, p.floorY);
+  check(`${name} bay headroom ${head}px`, head >= HEADROOM_MIN);
+}
+// Flowline route floor: continuous slab from arch doorway to bay.
+let flowFloorOk = true;
+for (let tx = 133; tx <= 197; tx++) if (!isSolid(tx, 128)) flowFloorOk = false;
+check('east hall floor continuous doorway -> Flowline (no step up)', flowFloorOk);
+// Drop shaft filled: his tiles x116-120 rows105-109 solid again.
+let shaftFilled = true;
+for (let x = 116; x <= 120; x++) for (let y = 105; y <= 109; y++)
+  if (!isSolid(x, y)) shaftFilled = false;
+check('25-tile east drop shaft filled back', shaftFilled);
 
 if (process.argv.includes('--static')) {
   console.log(failures.length ? `test_hub: ${failures.length} FAILURES` : 'test_hub: static clean');
@@ -188,41 +257,70 @@ const server = createServer(async (req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
-// Route waypoints [x, feetY]: steer toward x, ground-jump when
-// blocked or when feet are below the waypoint level (the playtest
-// bot's goto model). No flap (up never held), no dash, no wall-run
-// input. Final portal waypoint feetY is the portal centre, so the
-// bot hops into the box; thoroughfare waypoints cross platforms
-// on foot under the box.
-const WEST_DROP = [[2400, 3360], [1850, 3360]];
-const WEST_WING = [...WEST_DROP, [1560, 3360]];
-const PAST_W7 = [...WEST_WING, [1300, 3360]];
-const PAST_W5 = [...PAST_W7, [1010, 3360]];
-const PAST_W8 = [...PAST_W5, [720, 3360]];
-const EAST_DROP = [[3760, 4096]];
-const ROUTES = [
-  ['portalWorld1', 'World1', [[2400, 3360], [2320, 3200]]],
-  ['portalWorld4', 'World4', [...EAST_DROP, [4600, 4096, true], [4832, 3936]]],
-  ['shop', null, [...WEST_DROP, [2230, 3360]], [2230, 3200]],
-  ['shardShop', null, [...WEST_DROP, [2450, 3360]], [2450, 3200]],
-  ['vault', null, [...WEST_DROP, [1956, 3360]], [1956, 3310]],
-  ['portalWorld2', 'World2', [...WEST_DROP, [1784, 3200]]],
-  ['portalWorld7', 'World7', [...WEST_WING, [1520, 3200]]],
-  ['portalWorld5', 'World5', [...PAST_W7, [1200, 3200]]],
-  ['portalWorld8', 'World8', [...PAST_W5, [1008, 3200]]],
-  ['portalWorld3', 'World3', [...PAST_W8, [624, 3200]]],
-  ['portalFlow', 'LevelFlow', [...EAST_DROP, [5200, 4096, true], [5160, 3968], [5024, 3784]]],
-  ['portalWorld6', 'World6', [...EAST_DROP, [4250, 4096, true], [4340, 3936]]],
-  ['portalWorld9', 'World9', [...EAST_DROP, [5200, 4096, true], [5760, 4008]]],
-  ['portalWorld10', 'World10', [...EAST_DROP, [4032, 3936]]],
-];
+// Route waypoints [x, feetY, crouch?]: steer toward x, ground-jump
+// when blocked or below the waypoint level. No flap/dash/wall-jump.
+// Final return hop onto Josh's 160px spawn ledge: the one
+// approved-flap waypoint (flagged, counted, reported per route).
+const PLAZA_UP = [[2704, 3360], [3050, 3200, 'flap'], [3200, 3200]];
+const WEST_OUT = [[2400, 3360], [1900, 3360]];
+const WEST_BACK = [[1900, 3360], [2400, 3360], ...PLAZA_UP];
+const STAIR_DOWN = Array.from({ length: 11 }, (_, k) =>
+  [(98 + 3 * k) * 32 + 16, 3424 + 64 * k, k >= 1 && k <= 3 ? true : undefined]);
+const EAST_OUT = [[3750, 3360], ...STAIR_DOWN, [4176, 4096]];
+const STAIR_UP = Array.from({ length: 11 }, (_, i) => {
+  const k = 10 - i;
+  // Crouch under his lower-floor edge (steps k0-k3) so the jump
+  // arc does not bonk the floor underside.
+  return [(98 + 3 * k) * 32 + 16, 3424 + 64 * k, k <= 3 ? true : undefined];
+});
+const EAST_BACK = [[4176, 4096], ...STAIR_UP, [3000, 3360], ...PLAZA_UP];
+
+const west = [['portalWorld1', 'World1', 1392], ['portalWorld2', 'World2', 1168],
+  ['portalWorld3', 'World3', 944], ['portalWorld4', 'World4', 720],
+  ['portalWorld5', 'World5', 496], ['portalWorld6', 'World6', 272]];
+const east = [['portalWorld7', 'World7', 4624], ['portalWorld8', 'World8', 4944],
+  ['portalWorld9', 'World9', 5264], ['portalWorld10', 'World10', 5584],
+  ['portalFlow', 'LevelFlow', 5904]];
+
+// mode 'enter': outbound ends inside the portal box, scene must
+// change. mode 'return': outbound ends at vicinity (grounded, in
+// Home), then return steps must end on the spawn platform.
+// mode 'interact': outbound ends in interact range, then return.
+const ROUTES = [];
+for (const [name, target, x] of west) {
+  ROUTES.push([`${name} enter`, 'enter', [...WEST_OUT, [x + 180, 3360], [x, 3200]], target]);
+  ROUTES.push([`${name} return`, 'return', [...WEST_OUT, [x + 180, 3360]], null, WEST_BACK]);
+}
+for (const [name, target, x] of east) {
+  ROUTES.push([`${name} enter`, 'enter', [...EAST_OUT, [x - 180, 4096], [x, 3936]], target]);
+  ROUTES.push([`${name} return`, 'return', [...EAST_OUT, [x - 180, 4096]], null, EAST_BACK]);
+}
+ROUTES.push(['portalBossArena enter', 'enter',
+  [...WEST_OUT, [1940, 3360], [1760, 3200]], 'BossArena']);
+ROUTES.push(['portalBossArena return', 'return',
+  [...WEST_OUT, [1940, 3360]], null, WEST_BACK]);
+ROUTES.push(['portal5 tutorial enter', 'enter', [[3750, 3360], [3980, 3260]], 'Level5']);
+ROUTES.push(['portal5 tutorial return', 'return', [[3750, 3360]], null,
+  [[3136, 3424], [3000, 3360], ...PLAZA_UP]]);
+ROUTES.push(['portal8 gallery enter', 'enter',
+  [[3424, 3136], [3584, 3072], [4000, 3040, 'jump'], [4450, 3040], [4590, 2976]], 'Level8']);
+ROUTES.push(['portal8 gallery return', 'return',
+  [[3424, 3136], [3584, 3072], [4000, 3040, 'jump'], [4450, 3040]], null,
+  [[4000, 3040], [2400, 3360], ...PLAZA_UP]]);
+ROUTES.push(['shop out+back', 'interact', [...WEST_OUT, [2230, 3360]], null,
+  WEST_BACK, [2230, 3200]]);
+ROUTES.push(['shardShop out+back', 'interact', [[2400, 3360], [2450, 3360]], null,
+  [[2400, 3360], ...PLAZA_UP], [2450, 3200]]);
+ROUTES.push(['vault out+back', 'interact', [...WEST_OUT, [1956, 3360]], null,
+  WEST_BACK, [1956, 3310]]);
 
 const browser = await chromium.launch({
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--autoplay-policy=no-user-gesture-required'],
 });
 
-async function driveRoute(page, steps, targetScene, interactAt) {
-  return page.evaluate(async ({ steps, targetScene, interactAt }) => {
+async function driveRoute(page, route) {
+  const [name, mode, outbound, targetScene, returnSteps, interactAt] = route;
+  return page.evaluate(async ({ mode, outbound, targetScene, returnSteps, interactAt }) => {
     const game = window.__conduitGame;
     const scene = game.scene.getScene('Home');
     const p = scene.player;
@@ -230,185 +328,227 @@ async function driveRoute(page, steps, targetScene, interactAt) {
     const active = () => Object.keys(game.scene.keys)
       .find((k) => game.scene.isActive(k) && !['Boot', 'Preloader', 'PlayerUI', 'Inventory', 'EscMenu'].includes(k));
     const feet = () => p.body?.bottom ?? p.y + 44;
-    async function jump(tx, ty) {
-      // Playtest-bot model: direction keys stay held (goto set
-      // them), hold jump until full power — headless fps is low,
-      // so a fixed wall-clock hold cuts the arc.
+    const grounded = () => !!(p.body && (p.body.blocked.down || p.body.touching.down));
+    let wallSlides = 0, recoveries = 0, flaps = 0;
+    async function jump(ty, powerCap) {
+      // Ground jump only: up is never held, so no flap can fire.
       p.controls.up.isDown = false;
       p.controls.jump.isDown = true;
-      const deadline = Date.now() + 1400;
+      const deadline = Date.now() + 2000;
+      let started = false;
       while (Date.now() < deadline) {
         await sleep(50);
-        if (!p.isJumping || p.jumpPower >= (feet() - ty > 120 ? 420 : 300)) break;
+        if (p.isJumping) started = true;
+        if (started && (!p.isJumping || p.jumpPower >= (powerCap ?? (feet() - ty > 120 ? 420 : 300)))) break;
       }
       await sleep(120);
       p.controls.jump.isDown = false;
-      // Planned flap (playtest-bot model): fresh Up+Jump press
-      // while airborne if the ground jump fell short.
-      if (feet() > ty + 20 && p.canFlap
-        && !(p.body?.blocked.down || p.body?.touching.down)) {
+    }
+    async function flapJump(tx) {
+      // Approved mid-air flap, ONLY where a waypoint is flagged
+      // 'flap' (final hop onto Josh's 160px spawn ledge).
+      flaps++;
+      // Rise straight up first (moving east during the rise bonks
+      // the spawn platform underside), steer over the ledge after.
+      p.controls.left.isDown = false;
+      p.controls.right.isDown = false;
+      p.controls.up.isDown = false;
+      p.controls.jump.isDown = true;
+      let deadline = Date.now() + 2000;
+      let started = false;
+      while (Date.now() < deadline) {
+        await sleep(50);
+        if (p.isJumping) started = true;
+        if (started && (!p.isJumping || p.jumpPower >= 420)) break;
+      }
+      p.controls.jump.isDown = false;
+      await sleep(200);
+      if (p.canFlap && !grounded()) {
         p.controls.up.isDown = true;
-        await sleep(70);
+        await sleep(120);
         p.controls.jump.isDown = true;
-        const fdeadline = Date.now() + 900;
-        while (Date.now() < fdeadline) {
+        deadline = Date.now() + 2000;
+        started = false;
+        while (Date.now() < deadline) {
           await sleep(50);
-          if (!p.canFlap && (!p.isJumping || p.jumpPower >= 300)) break;
+          if (p.isJumping) started = true;
+          if (!p.canFlap && started && (!p.isJumping || p.jumpPower >= 420)) break;
         }
-        await sleep(80);
         p.controls.jump.isDown = false;
         p.controls.up.isDown = false;
+        p.controls.left.isDown = tx < p.x;
+        p.controls.right.isDown = tx > p.x;
       }
+    }
+    async function drive(steps, expectScene) {
+      for (const [tx, ty, crouch] of steps) {
+        const useFlap = crouch === 'flap';
+        const useJump = crouch === 'jump' || crouch === 'hop';
+        let lastX = p.x, stillSince = Date.now(), lastJump = 0;
+        const dir = Math.sign(tx - p.x) || 1;
+        let bestDx = Math.abs(tx - p.x), lastProgress = Date.now();
+        const deadline = Date.now() + 25000;
+        let flapDone = false;
+        while (Date.now() < deadline) {
+          if (expectScene && active() === expectScene) return { ok: true };
+          if (active() !== 'Home')
+            return { ok: false, why: `entered ${active()} en route goto ${tx},${ty} at ${Math.round(p.x)},${Math.round(feet())} state=${p.currentState}` };
+          if (!p.body) { await sleep(300); continue; }
+          const dx = tx - p.x;
+          if (useFlap && flapDone && grounded() && p.x < 2720
+              && feet() > ty + 40 && Date.now() - lastJump > 3000)
+            flapDone = false;
+          if (useFlap && !flapDone && grounded() && p.x < 2720) {
+            flapDone = true;
+            lastJump = Date.now();
+            await flapJump(tx);
+            stillSince = Date.now(); lastX = p.x;
+            continue;
+          }
+          if (useJump && !flapDone && grounded()) {
+            flapDone = true;
+            lastJump = Date.now();
+            p.controls.left.isDown = tx < p.x;
+            p.controls.right.isDown = tx > p.x;
+            await jump(ty, crouch === 'hop' ? 210 : 420);
+            stillSince = Date.now(); lastX = p.x;
+            continue;
+          }
+          if (p.currentState === 'wallSlide' || p.currentState === 'wallRun') {
+            // No wall-jump: release input, drop clear, ground-jump retry.
+            wallSlides++;
+            p.controls.left.isDown = p.controls.right.isDown = false;
+            p.controls.jump.isDown = false;
+            await sleep(400);
+            stillSince = Date.now(); lastX = p.x;
+            continue;
+          }
+          const steerX = useFlap && feet() > ty + 40 && p.x >= 2720 ? 2600
+            : feet() < ty - 80 && Math.sign(dx) === dir && Math.abs(dx) > 60
+            ? tx + dir * 140 : tx;
+          if (grounded() && Math.abs(dx) < 48 && feet() - ty < 64 && ty - feet() < 80) break;
+          p.controls.left.isDown = steerX - p.x < -10;
+          p.controls.right.isDown = steerX - p.x > 10;
+          p.controls.up.isDown = false;
+          p.controls.dash.isDown = false;
+          p.controls.down.isDown = crouch === true;
+          const now = Date.now();
+          if (Math.abs(dx) < bestDx - 20) { bestDx = Math.abs(dx); lastProgress = now; }
+          if (now - lastProgress > 7000) {
+            recoveries++;
+            p.controls.left.isDown = dir > 0;
+            p.controls.right.isDown = dir < 0;
+            await sleep(1200);
+            p.controls.left.isDown = p.controls.right.isDown = false;
+            bestDx = Math.abs(tx - p.x); lastProgress = Date.now();
+            stillSince = Date.now(); lastX = p.x;
+            continue;
+          }
+          if (Math.abs(p.x - lastX) > 12) { lastX = p.x; stillSince = now; }
+          const blocked = grounded() && Math.abs(dx) > 40 && now - stillSince > 450;
+          const needUp = grounded() && feet() > ty + 40 && Math.abs(dx) < 300
+            && now - stillSince > 400;
+          if ((blocked || needUp) && now - lastJump > 800) {
+            lastJump = now;
+            if (useFlap && p.x < 2720) await flapJump(tx);
+            else {
+              // Hop straight up into a portal box overhead rather
+              // than overshooting past it.
+              if (Math.abs(dx) < 70 && feet() - ty > 100)
+                p.controls.left.isDown = p.controls.right.isDown = false;
+              await jump(ty);
+            }
+            continue;
+          }
+          if (!grounded() && now - stillSince > 800) {
+            p.controls.left.isDown = p.controls.right.isDown = false;
+            await sleep(350);
+            stillSince = Date.now(); lastX = p.x;
+          }
+          await sleep(50);
+        }
+        p.controls.left.isDown = p.controls.right.isDown =
+          p.controls.jump.isDown = p.controls.down.isDown = false;
+        if (expectScene && active() === expectScene) return { ok: true };
+        if (Date.now() >= deadline)
+          return { ok: false, why: `stuck goto ${tx},${ty} at ${Math.round(p.x)},${Math.round(feet())} state=${p.currentState}` };
+      }
+      return { ok: true };
     }
     await sleep(800); // settle on plaza
-    for (const [tx, ty, crouch] of steps) {
-      let lastX = p.x, stillSince = Date.now(), lastJump = 0;
-      const dir = Math.sign(tx - p.x) || 1;
-      let bestDx = Math.abs(tx - p.x), lastProgress = Date.now();
-      const deadline = Date.now() + 25000;
-      while (Date.now() < deadline) {
-        if (targetScene && active() === targetScene) return { ok: true, at: targetScene };
-        if (active() !== 'Home') return { ok: false, why: `entered ${active()} en route to ${targetScene || interactAt} at ${Math.round(p.x)},${Math.round(feet())} goto ${tx},${ty} state=${p.currentState}` };
-        if (!p.body) { await sleep(300); continue; }
-        const grounded = p.body.blocked.down || p.body.touching.down;
-        const dx = tx - p.x;
-        // Wall-slide/run pin on a step face: release input so the
-        // player drops clear, then retry the hop.
-        if (p.currentState === 'wallSlide' || p.currentState === 'wallRun') {
-          // Playtest-bot wall jump: press away from the wall,
-          // then steer back toward the target after the kick.
-          p.controls.jump.isDown = false;
-          p.controls.left.isDown = dx > 0;
-          p.controls.right.isDown = dx < 0;
-          await sleep(280);
-          p.controls.left.isDown = dx < 0;
-          p.controls.right.isDown = dx > 0;
-          await sleep(220);
-          stillSince = Date.now(); lastX = p.x;
-          continue;
-        }
-        // Drop waypoint: steer past the target until feet descend.
-        const steerX = feet() < ty - 80 && Math.sign(dx) === dir && Math.abs(dx) > 60
-          ? tx + dir * 140 : tx;
-        if (grounded && Math.abs(dx) < 48 && feet() - ty < 64 && ty - feet() < 80) break;
-        p.controls.left.isDown = steerX - p.x < -10;
-        p.controls.right.isDown = steerX - p.x > 10;
-        p.controls.up.isDown = false;
-        p.controls.dash.isDown = false;
-        p.controls.down.isDown = !!crouch;
-        const now = Date.now();
-        if (Math.abs(dx) < bestDx - 20) { bestDx = Math.abs(dx); lastProgress = now; }
-        // No progress: backtrack opposite the target to drop to
-        // corridor level, then retry (player-like recovery).
-        if (now - lastProgress > 7000) {
-          p.controls.left.isDown = dir > 0;
-          p.controls.right.isDown = dir < 0;
-          await sleep(1200);
-          p.controls.left.isDown = p.controls.right.isDown = false;
-          bestDx = Math.abs(tx - p.x); lastProgress = Date.now();
-          stillSince = Date.now(); lastX = p.x;
-          continue;
-        }
-        if (Math.abs(p.x - lastX) > 12) { lastX = p.x; stillSince = now; }
-        const blocked = grounded && Math.abs(dx) > 40 && now - stillSince > 450;
-        // needUp only once horizontal progress stalls (same fix
-        // as the tower bot): jumping while still walking toward
-        // the step overshoots west under the Flowline platform.
-        const needUp = grounded && feet() > ty + 40 && Math.abs(dx) < 300
-          && now - stillSince > 400;
-        if ((blocked || needUp) && now - lastJump > 800) {
-          lastJump = now;
-          // Hop mostly vertically when the target is nearly
-          // overhead: holding direction through a full-power
-          // jump overshoots a 2-tile step (Flowline step) and
-          // lands under the platform beyond it. Steering
-          // resumes next loop while falling.
-          if (Math.abs(dx) < 110) {
-            p.controls.left.isDown = false;
-            p.controls.right.isDown = false;
-          }
-          await jump(tx, ty);
-          continue;
-        }
-        // Wall-slide pin: release direction to drop and retry.
-        if (!grounded && now - stillSince > 800) {
-          p.controls.left.isDown = p.controls.right.isDown = false;
-          await sleep(350);
-          stillSince = Date.now(); lastX = p.x;
-        }
-        await sleep(50);
-      }
-      p.controls.left.isDown = p.controls.right.isDown = p.controls.jump.isDown = false;
-      if (targetScene && active() === targetScene) return { ok: true, at: targetScene };
-      if (Date.now() >= deadline)
-        return { ok: false, why: `stuck goto ${tx},${ty} at ${Math.round(p.x)},${Math.round(feet())} state=${p.currentState}` };
-    }
-    if (targetScene) {
+    const out = await drive(outbound, mode === 'enter' ? targetScene : null);
+    if (!out.ok) return { ...out, wallSlides, recoveries, flaps };
+    if (mode === 'enter') {
       await sleep(600);
       return active() === targetScene
-        ? { ok: true, at: targetScene }
-        : { ok: false, why: `route done but scene=${active()} pos=${Math.round(p.x)},${Math.round(p.y)}` };
+        ? { ok: true, wallSlides, recoveries, flaps }
+        : { ok: false, why: `route done but scene=${active()} pos=${Math.round(p.x)},${Math.round(p.y)}`, wallSlides, recoveries, flaps };
     }
-    const dist = Math.hypot(p.x - interactAt[0], p.y - interactAt[1]);
-    return { ok: dist < 145 && (p.body.blocked.down || p.body.touching.down), why: `dist=${Math.round(dist)} pos=${Math.round(p.x)},${Math.round(p.y)}` };
-  }, { steps, targetScene, interactAt });
+    if (active() !== 'Home')
+      return { ok: false, why: `vicinity reached but scene=${active()}`, wallSlides, recoveries, flaps };
+    if (mode === 'interact') {
+      const dist = Math.hypot(p.x - interactAt[0], p.y - interactAt[1]);
+      if (!(dist < 145 && grounded()))
+        return { ok: false, why: `interact dist=${Math.round(dist)} pos=${Math.round(p.x)},${Math.round(p.y)}`, wallSlides, recoveries, flaps };
+    }
+    const back = await drive(returnSteps, null);
+    if (!back.ok) return { ...back, wallSlides, recoveries, flaps };
+    await sleep(400);
+    const spawnDist = Math.hypot(p.x - 3200, feet() - 3200);
+    return spawnDist < 120 && grounded() && active() === 'Home'
+      ? { ok: true, wallSlides, recoveries, flaps }
+      : { ok: false, why: `return ended pos=${Math.round(p.x)},${Math.round(feet())} spawnDist=${Math.round(spawnDist)} scene=${active()}`, wallSlides, recoveries, flaps };
+  }, { mode, outbound, targetScene, returnSteps: returnSteps || null, interactAt: interactAt || null });
 }
 
-console.log('test_hub: bot routes from spawn (real input, no teleports)');
+console.log(`test_hub: bot routes (${ROUTES.length}, real input, no teleports/flap, zero retries)`);
 const only = process.argv.find((a) => a.startsWith('--route='))?.slice(8);
-for (const [name, target, steps, interactAt] of ROUTES.filter(([n]) => !only || n.includes(only))) {
-  // Headless timing makes individual traversals flaky; one clean
-  // real-input traversal proves reachability. Up to 3 attempts.
-  let result = null;
-  for (let attempt = 1; attempt <= 3 && !result?.ok; attempt++) {
+for (const route of ROUTES.filter(([n]) => !only || n.includes(only))) {
+  const [name] = route;
   const page = await browser.newPage({ viewport: { width: 480, height: 360 } });
-  await page.route('**cdn.socket.io/**', async (route) => {
-    const file = route.request().url().includes('.esm.')
+  await page.route('**cdn.socket.io/**', async (routeReq) => {
+    const file = routeReq.request().url().includes('.esm.')
       ? 'socket.io.esm.min.js' : 'socket.io.min.js';
     const body = await readFile(join(REPO, 'node_modules/socket.io-client/dist', file));
-    await route.fulfill({ contentType: 'text/javascript', body });
+    await routeReq.fulfill({ contentType: 'text/javascript', body });
   });
+  let result;
   try {
-    await page.goto(`${base}/?scene=Home`, { waitUntil: 'load', timeout: 30000 });
+    await page.goto(`${base}/?scene=Home`, { waitUntil: 'load', timeout: 60000 });
     await page.waitForFunction(() => {
       const g = window.__conduitGame;
       return g && g.scene.isActive('Home') && g.scene.getScene('Home').player;
-    }, null, { timeout: 30000 });
-    result = await driveRoute(page, steps, target, interactAt || null);
-    if (!result.ok) console.log(`  retry ${name} attempt ${attempt}: ${result.why || ''}`);
+    }, null, { timeout: 60000 });
+    result = await driveRoute(page, route);
   } catch (e) {
     result = { ok: false, why: e.message.split('\n')[0] };
-    console.log(`  retry ${name} attempt ${attempt}: ${result.why}`);
   } finally {
     await page.close();
   }
-  }
-  check(`bot reaches ${name}${target ? ` -> ${target}` : ''}`, result.ok, result.why || '');
+  const extra = result.wallSlides || result.recoveries || result.flaps
+    ? ` (wallSlides=${result.wallSlides || 0} recoveries=${result.recoveries || 0} flaps=${result.flaps || 0})` : '';
+  check(`bot ${name}${extra}`, result.ok, result.why || '');
 }
 
 if (process.argv.includes('--shots')) {
-  const wings = [['west-wing', 900, 3050], ['flowline-tower', 320, 3000],
-    ['plaza', 3200, 3000], ['south-wing', 5200, 3950]];
+  const wings = [['west-hall', 800, 3050], ['plaza', 3200, 3000],
+    ['grand-stair', 3600, 3700], ['east-hall', 5400, 3800],
+    ['east-gallery', 5400, 2900], ['flowline-bay', 6050, 3800]];
   await mkdir(join(REPO, 'tools/phone_shots/hub'), { recursive: true });
   for (const [orient, vp] of [['portrait', { width: 360, height: 740 }],
                               ['landscape', { width: 740, height: 360 }]]) {
     const page = await browser.newPage({ viewport: vp });
-    await page.route('**cdn.socket.io/**', async (route) => {
-      const file = route.request().url().includes('.esm.')
+    await page.route('**cdn.socket.io/**', async (routeReq) => {
+      const file = routeReq.request().url().includes('.esm.')
         ? 'socket.io.esm.min.js' : 'socket.io.min.js';
       const body = await readFile(join(REPO, 'node_modules/socket.io-client/dist', file));
-      await route.fulfill({ contentType: 'text/javascript', body });
+      await routeReq.fulfill({ contentType: 'text/javascript', body });
     });
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await page.goto(`${base}/?scene=Home`, { waitUntil: 'load', timeout: 60000 });
-        await page.waitForFunction(() => {
-          const g = window.__conduitGame;
-          return g && g.scene.isActive('Home') && g.scene.getScene('Home').player;
-        }, null, { timeout: 60000 });
-        break;
-      } catch (e) { if (attempt >= 3) throw e; }
-    }
+    await page.goto(`${base}/?scene=Home`, { waitUntil: 'load', timeout: 60000 });
+    await page.waitForFunction(() => {
+      const g = window.__conduitGame;
+      return g && g.scene.isActive('Home') && g.scene.getScene('Home').player;
+    }, null, { timeout: 60000 });
     for (const [wing, cx, cy] of wings) {
       await page.evaluate(({ cx, cy }) => {
         const cam = window.__conduitGame.scene.getScene('Home').cameras.main;

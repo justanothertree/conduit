@@ -71,6 +71,7 @@ crumble(61,70); rect(walls,65,70,72,71,STONE)
 crumble(76,70); rect(walls,80,70,93,71,STONE)
 add("spawnSpitter",52,67); add("spawnSwarmer",69,66)
 add("spawnTurret",88,67); checkpoint(84,67); coins(46,56,67)
+add("spawnHarrier",91,63)  # Part 2 mixed room: turret crossfire + harrier dive
 shard(61,66); shard(90,66)
 # lower branch: lava floor under causeway, stairs back up east
 rect(walls2,46,83,58,83,LAVA); rect(walls2,70,83,82,83,LAVA)

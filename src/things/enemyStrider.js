@@ -137,10 +137,17 @@ export default class Strider extends BaseEnemy {
             if (v && Math.abs(v.x) > 10) this.flipX = v.x < 0;
             return;
         }
-        if (this.aiBlocked()) return;
         const now = this.scene.time.now;
-        const p = this.nearestPlayer();
+        // A falling shard keeps falling while the caster is
+        // hit-stunned: it was already dropped, so freezing it
+        // mid-column (the old aiBlocked-first return) left a
+        // drawn, damaging star hanging in the air until the
+        // stun ended. Only the strider's own AI (stride /
+        // windup / recoil) waits out the stun. Remote puppets
+        // returned above; dead returned above that.
         this.tickStar(delta);
+        if (this.aiBlocked()) return;
+        const p = this.nearestPlayer();
 
         if (this.mode === 'stride') {
             this.setTexture('strider');
@@ -150,7 +157,7 @@ export default class Strider extends BaseEnemy {
             if (p && now >= this.cooldownUntil && this.body.blocked.down) {
                 const dx = p.x - this.x, dy = p.y - this.y;
                 if (Math.abs(dx) > 70 && Math.abs(dx) < 420
-                    && Math.abs(dy) < 160) {
+                    && Math.abs(dy) < 160 && this.canSeePlayer(p)) { // LOS rule
                     this.mode = 'windup';
                     this.windupUntil = now + Strider.WINDUP_MS;
                     // Locked NOW: sidestepping during the windup

@@ -169,5 +169,163 @@ ok(r.status === 400, 'future board read rejected');
 r = await call('GET', '/api/daily?date=2026-02-30');
 ok(r.status === 400, 'impossible date read rejected');
 
+// --- Timer exploit: post-finish death/R must not pair a fresh
+// clock with a late checkpoint (things/dailyRun.js) -------------
+const { decideDailyEntry, finishDailyRun, dailyRunElapsed } =
+  await import('../src/things/dailyRun.js');
+{
+  const seed = 'daily-2026-12-18';
+  // Fresh entry: new clock, checkpoint cleared (spawn start).
+  let entry = decideDailyEntry(null, seed, 1000);
+  ok(!entry.continuing && entry.clearCheckpoint
+    && entry.run.startedAt === 1000 && !entry.run.finished,
+    'fresh daily entry clears checkpoint');
+  const run = entry.run;
+  // Mid-run death: same run continues, checkpoint kept, clock
+  // keeps its original start (dying costs time).
+  entry = decideDailyEntry(run, seed, 61_000);
+  ok(entry.continuing && !entry.clearCheckpoint
+    && entry.run === run && dailyRunElapsed(run, 61_000) === 60,
+    'mid-run death continues clock + checkpoint');
+  // Finish, then die / press R: fresh clock AND checkpoint
+  // cleared — never 0.00s at a late checkpoint.
+  ok(finishDailyRun(run) && !finishDailyRun(run),
+    'finish is idempotent');
+  entry = decideDailyEntry(run, seed, 120_000);
+  ok(!entry.continuing && entry.clearCheckpoint
+    && entry.run !== run && !entry.run.finished
+    && dailyRunElapsed(entry.run, 120_000) === 0,
+    'post-finish re-entry is a genuine fresh run from spawn');
+  // A different day never inherits yesterday's run/checkpoint.
+  entry = decideDailyEntry(entry.run, 'daily-2026-12-19', 200_000);
+  ok(!entry.continuing && entry.clearCheckpoint,
+    'new day starts fresh, no inherited checkpoint');
+}
+
+// --- Duplicate "not set up yet" message (domStuff/dailyBoard.js)
+const { dailyBoardErrorMessage, isDailyBoardUnavailable,
+  createErrorDeduper, DAILY_BOARD_UNAVAILABLE_MESSAGE,
+  DAILY_BOARD_GENERIC_MESSAGE } =
+  await import('../src/domStuff/dailyBoard.js');
+{
+  const unconfigured = Object.assign(
+    new Error(DAILY_BOARD_UNAVAILABLE_MESSAGE),
+    { status: 503, code: 'daily_board_unavailable' });
+  ok(isDailyBoardUnavailable(unconfigured)
+    && dailyBoardErrorMessage(unconfigured)
+      === DAILY_BOARD_UNAVAILABLE_MESSAGE,
+    'real 503 daily_board_unavailable shows the setup message');
+  // Same text without the proving status/code (stale body,
+  // generic outage) must not claim the board is unconfigured.
+  ok(dailyBoardErrorMessage(
+      new Error(DAILY_BOARD_UNAVAILABLE_MESSAGE))
+      === DAILY_BOARD_GENERIC_MESSAGE,
+    'setup text without 503/code is downgraded to generic');
+  ok(dailyBoardErrorMessage(Object.assign(
+      new Error('storage unavailable, try again shortly'),
+      { status: 503 }))
+      === 'storage unavailable, try again shortly',
+    'generic 503 storage error keeps its own message');
+  ok(dailyBoardErrorMessage(new Error('Could not reach the map server.'))
+      === 'Could not reach the map server.',
+    'network error keeps its own message');
+  // One panel, submit + board load failing identically: the
+  // full message is claimed once, repeats are suppressed.
+  const deduper = createErrorDeduper();
+  ok(deduper.claim(DAILY_BOARD_UNAVAILABLE_MESSAGE)
+    && !deduper.claim(DAILY_BOARD_UNAVAILABLE_MESSAGE)
+    && deduper.claim('a different error'),
+    'identical panel errors dedupe to one showing');
+}
+
+// --- Board spam wipe: upsert + paging dedupe (mapsApi) ---------
+const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
+  dailyUpsertMissing, dailyTableMissing } =
+  await import('../server/mapsApi.js');
+{
+  // In-memory upsert: best per (day, lower(name)) only.
+  const rows = [];
+  ok(upsertDailyRow(rows, { day: today, player_name: 'Yaya',
+    time_seconds: 80 }) && rows.length === 1, 'upsert inserts');
+  ok(!upsertDailyRow(rows, { day: today, player_name: 'yaya',
+    time_seconds: 90 }) && rows.length === 1
+    && rows[0].time_seconds === 80,
+    'slower resubmit (any casing) changes nothing');
+  ok(upsertDailyRow(rows, { day: today, player_name: 'YAYA',
+    time_seconds: 70 }) && rows.length === 1
+    && rows[0].time_seconds === 70 && rows[0].player_name === 'YAYA',
+    'faster resubmit replaces the one row');
+  ok(upsertDailyRow(rows, { day: yesterday, player_name: 'Yaya',
+    time_seconds: 99 }) && rows.length === 2,
+    'same player on another day is another row');
+
+  // Pre-migration raw rows: 600 spam rows under one name, all
+  // faster than 60 real players. Paging past the spam must
+  // still fill the board (the old limit=500 slice wiped it).
+  const raw = [
+    ...Array.from({ length: 600 }, (_, i) => ({
+      player_name: 'Spam', time_seconds: 20 + i * 0.01 })),
+    ...Array.from({ length: 60 }, (_, i) => ({
+      player_name: `Runner${i}`, time_seconds: 40 + i })),
+  ].sort((a, b) => a.time_seconds - b.time_seconds);
+  const collected = await collectDailyBoardRows(
+    async (offset, limit) => raw.slice(offset, offset + limit));
+  const board = dailyBestTimes(collected);
+  ok(board.length === 50 && board[0].name === 'Spam'
+    && board.some((t) => t.name === 'Runner48'),
+    'paging dedupe: spam cannot wipe the board');
+  const short = await collectDailyBoardRows(
+    async (offset, limit) => raw.slice(600).slice(offset, offset + limit));
+  ok(short.length === 60, 'paging stops when rows run out');
+
+  // Fallback decisions: missing RPC appends; missing table is
+  // the setup 503; lookalike errors are neither.
+  ok(dailyUpsertMissing(new Error(
+    'supabase 404: {"code":"PGRST202","message":"Could not find '
+    + 'the function public.upsert_daily_time in the schema cache"}')),
+    'missing upsert RPC detected for append fallback');
+  ok(!dailyUpsertMissing(new Error('supabase 500: boom')),
+    'generic insert failure does not fall back');
+  ok(dailyTableMissing(new Error(
+    'supabase 404: {"code":"PGRST205","message":"Could not find '
+    + 'the table public.daily_times in the schema cache"}')),
+    'missing daily_times table is the setup state');
+  ok(!dailyTableMissing(new Error(
+    'supabase 400: new row for relation "daily_times" violates '
+    + 'check constraint "daily_times_player_name_len"')),
+    'constraint violation mentioning daily_times is not setup');
+}
+
+// Spam through the real routes (in-memory upsert): 40 submits
+// under one name must leave one board row, others untouched.
+// Vary the client IP so the 30/min times limit is not the test.
+{
+  const spamCall = async (body, i) => {
+    const route = routes.find(([m, p]) =>
+      m === 'POST' && p === '/api/daily/times');
+    let status = 200; let payload = null;
+    const req = { method: 'POST', params: {}, body, headers: {},
+      ip: `10.1.${i >> 8}.${i & 255}`, query: {} };
+    const res = { status(c) { status = c; return this; },
+      json(o) { payload = o; return this; }, end() { return this; } };
+    await route[2](req, res);
+    return { status, payload };
+  };
+  for (let i = 0; i < 40; i++) {
+    const rr = await spamCall(
+      { name: i % 2 ? 'SPAMMER' : 'Spammer', time: 30 + i, date: today }, i);
+    assert.equal(rr.status, 201);
+  }
+  passed++;
+  r = await call('GET', '/api/daily');
+  const names = r.payload.times.map((t) => t.name.toLowerCase());
+  ok(names.filter((n) => n === 'spammer').length === 1
+    && r.payload.times.find((t) => t.name.toLowerCase() === 'spammer')
+      .time === 30
+    && names.includes('evan') && names.includes('yaya'),
+    'route spam upserts to one best row, board intact');
+}
+
 console.log(`test_daily: ${passed} checks passed `
-  + '(helpers, two-client determinism, /api/daily board)');
+  + '(helpers, two-client determinism, /api/daily board, '
+  + 'timer exploit, message dedupe, spam-proof board)');

@@ -3,6 +3,7 @@ import WeaponBase from "./_weaponbase.js";
 import AuraSprite from "./auraSprite.js";
 import DarkOrbProjectile from "./darkOrbProjectile.js";
 import ZapSprite from "./zapSprite.js";
+import { hasLineOfSight } from "../things/combatFeel.js";
 
 export default class AuraZap extends WeaponBase {
     constructor(scene, player) {
@@ -137,7 +138,9 @@ export default class AuraZap extends WeaponBase {
                 const dy = target.y - this.player.y;
                 const distance = Math.sqrt(dx * dx + dy * dy);
 
-                if (distance <= range) {
+                // LOS rule: the aura does not zap through walls.
+                if (distance <= range && hasLineOfSight(this.scene,
+                    this.player.x, this.player.y, target.x, target.y)) {
                     validTargets.push({
                         target,
                         distance,

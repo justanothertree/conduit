@@ -11,6 +11,7 @@ import { chatNetwork, setScene } from '../domStuff/Chat.js';
 import { addSettingsButton } from '../domStuff/KeyBinds.js';
 import { isDomPanelOpen } from '../domStuff/domPanels.js';
 import { changeCollision } from '../myFunctions.js';
+import { spawnWallSpark } from '../things/combatFeel.js';
 
 // Object names a tilemap may dispatch to spawn methods. Maps are
 // untrusted input (editor imports, shared maps): dispatching any
@@ -21,7 +22,7 @@ import { changeCollision } from '../myFunctions.js';
 const SPAWN_ALLOWLIST = new Set([
   'spawnAegis', 'spawnBat', 'spawnBomber', 'spawnBooster', 'spawnBoss',
   'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5', 'spawnBoss6',
-  'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCard', 'spawnCharger',
+  'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnCard', 'spawnCharger',
   'spawnCheckpoint', 'spawnCoin', 'spawnDashBuff', 'spawnDuck',
   'spawnFinishLine', 'spawnHarrier', 'spawnLaser', 'spawnMiniboss',
   'spawnNeedler', 'spawnPercher', 'spawnPlayer', 'spawnPortal', 'spawnSerpent', 'spawnShard',
@@ -39,11 +40,11 @@ const SPAWN_ALLOWLIST = new Set([
 const ENEMY_SPAWN_NAMES = new Set([
   'spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
   'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
-  'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool',
+  'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder',
   'spawnSunman', 'spawnMiniboss',
   'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
   'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
-  'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18',
+  'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19',
 ]);
 
 export default class BaseGame extends Phaser.Scene {
@@ -448,6 +449,21 @@ export default class BaseGame extends Phaser.Scene {
     }
 
     this.weaponWalkableCollider = this.physics.add.collider(this.weaponGroup, this.walkableGroup);
+
+    // LOS rule (combatFeel.js): enemy fireballs die on solid tile
+    // walls with a spark — cover works both ways. Only the `walls`
+    // layer blocks shots; lava (walls2) and boss energy slabs
+    // (walkableGroup) do not. Guest copies of host shots are local
+    // bullets in the same group, so they stop at the same walls.
+    if (this.walls) {
+      const bulletWall = (bullet) => {
+        if (!bullet?.active) return;
+        spawnWallSpark(this, bullet.x, bullet.y);
+        bullet.destroy();
+      };
+      this.physics.add.collider(this.spawnManager.softBulletGroup, this.walls, bulletWall);
+      this.physics.add.collider(this.spawnManager.bulletGroup, this.walls, bulletWall);
+    }
 
 
   }

@@ -89,7 +89,8 @@ export default class Harrier extends BaseEnemy {
     hovering(time, now) {
         this.hoverDrift(time);
         if (!this.player) return;
-        if (now >= this.nextDive && this.distanceToPlayer() < this.diveRange) {
+        if (now >= this.nextDive && this.distanceToPlayer() < this.diveRange
+            && this.canSeePlayer()) { // LOS rule: no diving through walls
             // Telegraph: flash bright so the dive is fair to dodge —
             // same yellow convention as the turret, spitter, and bomber.
             this.state = 'windup';

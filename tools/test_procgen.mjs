@@ -1,18 +1,26 @@
 #!/usr/bin/env node
 // Procedural generator + map lint tests (Part 19 D3 C5/C2/C3;
-// item 5 bigger procgen). 500 seeds: structure valid,
-// validator BFS reachable, lint clean, generation <200ms,
-// same seed => identical hash. Plus: 50 chunks grouped into
-// 5 biomes (every biome x type cell filled, unique ids),
-// biome bands by row with matching tile palettes + enemy
-// pools, danger/density scaling with depth (curve pinned and
-// sampled over seeds), daily seed format. Also:
+// item 5 bigger procgen; Part 4 flow overhaul). 500 seeds:
+// structure valid, validator BFS reachable, lint clean,
+// generation <200ms, same seed => identical hash, and the
+// forward-flow audit clean (serpentine route: no revisits, no
+// backtrack segments, reversals only at row-edge bends, drop
+// shafts aligned, corridor unblocked, checkpoints ordered)
+// with hazard-on-route coverage (every room threatened, every
+// hazard on the floor route, no platform bypass over it).
+// Plus: 50 chunks grouped into 5 biomes (every biome x type
+// cell filled, unique ids), biome bands by row with matching
+// tile palettes + enemy pools, danger/density scaling with
+// depth (curve pinned and sampled over seeds), a year of
+// daily dates audited, combat-feel/LOS presence in daily
+// rooms. Also:
 // published-geometry towers in tools/tall-maps (if present)
 // must FAIL lint; archetype similarity rule.
 import { existsSync, readFileSync } from 'node:fs';
 import {
   generateProcMap, procMapHash, CHUNKS, BIOMES, biomeForRow,
-  procDanger, dailyProcSeed, PROC_ROWS, CHUNK_H,
+  procDanger, dailyProcSeed, PROC_ROWS, PROC_COLS, CHUNK_H,
+  auditProcMap, procLayout,
 } from '../src/things/procgen.js';
 import {
   validateMapStructure, checkFinishReachable, SPAWN_ALLOWLIST,
@@ -42,7 +50,7 @@ for (let b = 0; b < BIOMES.length; b++) {
 for (const c of CHUNKS) {
   for (const [px, py, pw] of c.platforms) {
     ok(px >= 2 && px + pw <= 22 && py >= 5 && py <= 11,
-      `${c.id} platform clear of doorways/floor`);
+      `${c.id} platform clear of route corridor/floor`);
   }
   for (const [kind, sx] of c.slots) {
     ok(sx >= 3 && sx <= 20, `${c.id} slot ${kind} inside chunk`);
@@ -86,6 +94,8 @@ const ENEMIES = new Set(BIOMES.flatMap((b) => b.enemies));
 let maxMs = 0;
 let topEnemies = 0, botEnemies = 0, topSpikes = 0, botSpikes = 0;
 let lasers = 0, maxObjects = 0;
+let hazardChunks = 0, totalChunks = 0, minHazardChunks = Infinity;
+let maxEnemies = 0;
 const gidsSeen = new Set();
 for (let seed = 1; seed <= 500; seed++) {
   const t0 = performance.now();
@@ -99,8 +109,36 @@ for (let seed = 1; seed <= 500; seed++) {
   ok(!lint.errors.length, `seed ${seed} lint: ${lint.errors[0]}`);
   ok(procMapHash(generateProcMap(seed)) === procMapHash(map),
     `seed ${seed} identical hash`);
+  // Forward flow + hazard-on-route audit (Part 4): the route
+  // never revisits or backtracks, bends only at row edges,
+  // every room carries a threat, every hazard is on the floor
+  // route with no platform bypass, corridor + checkpoints sane.
+  const audit = auditProcMap(map, seed);
+  ok(audit.routeCells === PROC_COLS * PROC_ROWS
+    && audit.revisits === 0 && audit.backtrackSegments === 0
+    && audit.edgeReversals === PROC_ROWS - 1,
+  `seed ${seed} forward flow (no backtrack/revisits)`);
+  ok(audit.dropAlignments === PROC_ROWS - 1
+    && audit.straySlabGaps === 0 && audit.corridorBlocked === 0,
+  `seed ${seed} drop shafts aligned, corridor clear`);
+  ok(audit.chunksWithThreat === audit.chunksTotal
+    && audit.chunksWithEnemy === audit.chunksTotal,
+  `seed ${seed} every room threatened`);
+  ok(audit.hazardsTotal > 0
+    && audit.hazardsOnRoute === audit.hazardsTotal
+    && audit.platformOverHazard === 0
+    && audit.threatsOverShaft === 0,
+  `seed ${seed} hazards on route, no platform bypass/shaft threats`);
+  ok(audit.checkpointsOrdered && audit.spawnAtRouteStart
+    && audit.finishAtRouteEnd,
+  `seed ${seed} checkpoints ordered, spawn/finish at route ends`);
+  hazardChunks += audit.chunksWithHazard;
+  totalChunks += audit.chunksTotal;
+  minHazardChunks = Math.min(minHazardChunks, audit.chunksWithHazard);
   const objects = map.layers.find((l) => l.objects).objects;
   maxObjects = Math.max(maxObjects, objects.length);
+  maxEnemies = Math.max(maxEnemies,
+    objects.filter((o) => ENEMIES.has(o.name)).length);
   for (const o of objects) {
     const row = Math.floor((o.y / 32 - 2) / CHUNK_H);
     const top = row < PROC_ROWS / 2;
@@ -127,12 +165,25 @@ ok(procMapHash(generateProcMap('daily')) !== procMapHash(generateProcMap(1)),
 ok(procMapHash(generateProcMap(dailyProcSeed()))
   === procMapHash(generateProcMap(dailyProcSeed())),
   'daily seed deterministic');
-// Density scaling sampled over the 500 seeds: bottom half of
-// the map carries clearly more enemies and spikes than top.
-ok(botEnemies > topEnemies * 1.3,
-  `enemy density scales (top ${topEnemies}, bottom ${botEnemies})`);
-ok(botSpikes > topSpikes,
+// Density scaling sampled over the 500 seeds, per row (the
+// top half holds more rows than the bottom at 5 rows): deeper
+// rows carry clearly more enemies and spikes.
+const topRows = Math.ceil(PROC_ROWS / 2);
+const botRows = PROC_ROWS - topRows;
+ok(botEnemies / botRows > (topEnemies / topRows) * 1.2,
+  `enemy density scales (top ${topEnemies}/${topRows} rows, `
+  + `bottom ${botEnemies}/${botRows} rows)`);
+ok(botSpikes / botRows > topSpikes / topRows,
   `spike density scales (top ${topSpikes}, bottom ${botSpikes})`);
+// Hazard-on-route coverage across all 500 seeds: most rooms
+// carry a spike bed / laser on the route, every map has a
+// solid floor of them, and enemy count stays under the
+// multiplayer broadcast cap the danger curve is sized for.
+ok(hazardChunks / totalChunks >= 0.6,
+  `hazard room coverage ${(hazardChunks / totalChunks).toFixed(2)} >= 0.60`);
+ok(minHazardChunks >= 6,
+  `every map has 6+ hazard rooms (min ${minHazardChunks})`);
+ok(maxEnemies < 48, `enemy count under MP cap (max ${maxEnemies})`);
 ok(lasers > 0, 'deep biomes place lasers');
 ok(maxObjects < 2000, `object count sane (max ${maxObjects})`);
 for (const b of BIOMES) {
@@ -156,7 +207,71 @@ ok(!archetypeSimilarity(
   ['a', 'b', 'c', 'd', 'e', 'f'], ['a', 'b', 'c', 'd', 'x', 'y']).ok,
   'similarity: 4/6 same fails');
 
+// A year of Daily Maps: every date's map flows forward with
+// hazards on route, and consecutive days differ.
+{
+  let dailyHazardChunks = 0, dailyChunks = 0, prevHash = null;
+  for (let d = 0; d < 365; d++) {
+    const key = new Date(Date.UTC(2027, 0, 1 + d))
+      .toISOString().slice(0, 10);
+    const seed = `daily-${key}`;
+    const map = generateProcMap(seed);
+    const audit = auditProcMap(map, seed);
+    ok(audit.backtrackSegments === 0 && audit.revisits === 0
+      && audit.chunksWithThreat === audit.chunksTotal
+      && audit.hazardsOnRoute === audit.hazardsTotal
+      && audit.platformOverHazard === 0
+      && audit.threatsOverShaft === 0
+      && audit.corridorBlocked === 0,
+    `daily ${key} forward flow + hazards on route`);
+    const hash = procMapHash(map);
+    ok(hash !== prevHash, `daily ${key} differs from previous day`);
+    prevHash = hash;
+    dailyHazardChunks += audit.chunksWithHazard;
+    dailyChunks += audit.chunksTotal;
+  }
+  ok(dailyHazardChunks / dailyChunks >= 0.6,
+    'daily hazard room coverage >= 0.60 over a year');
+  // Route shape: start edge is seeded (both directions occur),
+  // direction alternates every row.
+  const dirsSeen = new Set();
+  for (let seed = 1; seed <= 50; seed++) {
+    const { dirs } = procLayout(seed);
+    dirsSeen.add(dirs[0]);
+    ok(dirs.every((dir, i) => i === 0 || dir === -dirs[i - 1]),
+      `seed ${seed} row direction alternates at bends`);
+  }
+  ok(dirsSeen.size === 2, 'both serpentine start directions occur');
+}
+
+// Combat feel + wall LOS present in Daily rooms (Part 2 system):
+// ProceduralLevel is a BaseGame scene and its enemies are the
+// biome-pool BaseEnemy spawns, so hit flash/spark/tick and the
+// LOS initiation gate apply by construction. Pin the wiring and
+// the LOS rule itself against a fake wall layer.
+{
+  const sceneSrc = readFileSync(
+    new URL('../src/scenes/ProceduralLevel.js', import.meta.url), 'utf8');
+  ok(/extends BaseGame/.test(sceneSrc),
+    'ProceduralLevel extends BaseGame (combat feel wiring)');
+  const enemySrc = readFileSync(
+    new URL('../src/things/_baseEnemy.js', import.meta.url), 'utf8');
+  ok(enemySrc.includes('onEnemyHit') && enemySrc.includes('hasLineOfSight'),
+    'biome enemies carry hit feel + LOS gate');
+  const { hasLineOfSight, firstWallHit } =
+    await import('../src/things/combatFeel.js');
+  const wallScene = { walls: { getTileAtWorldXY: (x) =>
+    (x >= 160 && x < 192 ? { index: 157 } : null) } };
+  ok(!hasLineOfSight(wallScene, 32, 100, 320, 100)
+    && firstWallHit(wallScene, 32, 100, 320, 100) !== null,
+    'LOS blocked by a solid wall tile (cover works in daily halls)');
+  ok(hasLineOfSight(wallScene, 32, 100, 128, 100),
+    'LOS clear with no wall between');
+}
+
 console.log(`test_procgen: ${passed} checks passed `
-  + `(500 seeds, ${CHUNKS.length} chunks/${BIOMES.length} biomes, `
-  + `enemies top ${topEnemies} vs bottom ${botEnemies}, `
+  + `(500 seeds + 365 daily dates, ${CHUNKS.length} chunks/`
+  + `${BIOMES.length} biomes, hazard rooms `
+  + `${(hazardChunks / totalChunks).toFixed(2)}, enemies top `
+  + `${topEnemies} vs bottom ${botEnemies}, `
   + `max gen ${maxMs.toFixed(1)}ms)`);

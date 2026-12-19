@@ -23,6 +23,8 @@ import Boss17 from "./enemyBoss17.js"
 import Strider from "./enemyStrider.js"
 import Boss18 from "./enemyBoss18.js"
 import Spool from "./enemySpool.js"
+import Boss19 from "./enemyBoss19.js"
+import Cinder from "./enemyCinder.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
 import Charger from "./enemyCharger.js"
@@ -107,6 +109,10 @@ const GROUP_DEFS = [
     ['boss18Group', Boss18, { allowGravity: false }, 'enemyHit', true, false],
     // Spool: gravity ground enemy, walls on so it plants on floors.
     ['spoolGroup', Spool, {}, 'enemyHit', true, true],
+    // Glasswright floats on its chains like the Loomweaver.
+    ['boss19Group', Boss19, { allowGravity: false }, 'enemyHit', true, false],
+    // Cinder: gravity ground enemy, walls on so it plants on floors.
+    ['cinderGroup', Cinder, {}, 'enemyHit', true, true],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
     ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
@@ -166,6 +172,8 @@ const REMOTE_SPAWNS = [
     ['strider', 'spawnStrider', true],
     ['boss18', 'spawnBoss18', false],
     ['spool', 'spawnSpool', true],
+    ['boss19', 'spawnBoss19', false],
+    ['cinder', 'spawnCinder', true],
     ['miniboss', 'spawnMiniboss', false],
 ];
 
@@ -327,7 +335,10 @@ export default class SpawnManager {
     _spawnBoss(group, type, x, y, obj, maxHealth, rewardFlag, isRemote = false, id = null) {
         const props = getProperty(obj);
         const health = props?.health ?? maxHealth;
-        const rematch = !!GameManager.flags[rewardFlag];
+        // Boss Arena always normal mode (comparable practice/rush
+        // times); campaign spawns go rematch-hard after first kill.
+        const rematch = this.scene.bossArena
+            ? false : !!GameManager.flags[rewardFlag];
         let boss = group.get(x, y);
         if (boss) {
             if (!boss.activate(x, y, health, rematch)) {
@@ -493,6 +504,11 @@ export default class SpawnManager {
     // The Loomweaver (World 10 braid end: snapping warp threads + shuttle window).
     spawnBoss18(x, y, obj, isRemote = false, id = null) {
         return this._spawnBoss(this.boss18Group, 'boss18', x, y, obj, Boss18.MAX_HEALTH, 'boss18RewardPaid', isRemote, id);
+    }
+
+    // The Glasswright (Boss Arena/editor: ring bands + kiln window, no relic).
+    spawnBoss19(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss19Group, 'boss19', x, y, obj, Boss19.MAX_HEALTH, 'boss19RewardPaid', isRemote, id);
     }
 
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —
@@ -685,6 +701,12 @@ export default class SpawnManager {
     // punish window (Spool class).
     spawnSpool(x, y, obj, health = 24, isRemote = false, id = null) {
         return this._spawnPooledFromProps(this.spoolGroup, Spool, 'spool', x, y, obj, health, isRemote, id);
+    }
+
+    // Glasswright signature enemy: dashed ring, ignite, recoil
+    // punish window (Cinder class).
+    spawnCinder(x, y, obj, health = 22, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.cinderGroup, Cinder, 'cinder', x, y, obj, health, isRemote, id);
     }
 
     // One swarmer, for the splitter's death split (see Splitter.die):

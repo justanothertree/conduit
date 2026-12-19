@@ -77,6 +77,7 @@ add("spawnPressurePlate",73,65,[prop("link","string","gate7"),
     prop("hold","float",7)])
 add("spawnText",71,63,text="PLATE HOLDS THE GATE")
 shard(76,64); coins(70,76,65); add("spawnSerpent",79,65)
+add("spawnCharger",75,65)  # Part 2 mixed room: serpent arc + charger dash on the plate flat
 rect(walls,82,48,82,63,STONE)          # wall above the gate door
 add("spawnDoor",82,67,[prop("link","string","gate7"),
     prop("height","int",4)])

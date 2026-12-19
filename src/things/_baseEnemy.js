@@ -3,6 +3,7 @@ import Bullet from "./bullet.js";
 import { playSound } from "./soundUtils.js";
 import { rollBossCard } from "./cardPickup.js";
 import { grantRelicForFlag } from "./relics.js";
+import { hasLineOfSight, onEnemyHit } from "./combatFeel.js";
 
 export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     constructor(scene, x, y, id = 'duck', health = 1) {
@@ -168,7 +169,7 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         if (lvl <= 0) return;
         if (this.name !== 'boss' && this.name !== 'boss2' && this.name !== 'boss3' && this.name !== 'boss4'
             && this.name !== 'boss5' && this.name !== 'boss6' && this.name !== 'boss7' && this.name !== 'boss8'
-            && this.name !== 'boss9' && this.name !== 'boss10' && this.name !== 'boss11' && this.name !== 'boss12' && this.name !== 'boss13' && this.name !== 'boss14' && this.name !== 'boss15' && this.name !== 'boss16' && this.name !== 'boss17' && this.name !== 'boss18'
+            && this.name !== 'boss9' && this.name !== 'boss10' && this.name !== 'boss11' && this.name !== 'boss12' && this.name !== 'boss13' && this.name !== 'boss14' && this.name !== 'boss15' && this.name !== 'boss16' && this.name !== 'boss17' && this.name !== 'boss18' && this.name !== 'boss19'
             && this.name !== 'miniboss') return;
         const player = this.player;
         const now = this.scene?.time?.now ?? 0;
@@ -183,6 +184,7 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         this.updateHealthBar();
 
         if (this.health <= 0) {
+            onEnemyHit(this, damage, { killed: true });
             this.alive = false;
             if (!this.scene) return;
             this.scene?.time?.removeEvent(this.hitRecover);
@@ -216,6 +218,7 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
                 })
             }
 
+            onEnemyHit(this, damage);
             this.recentlyDamaged = true;
             if (this.recentlyDamagedTimer) this.scene?.time.removeEvent(this.recentlyDamagedTimer)
             this.recentlyDamagedTimer = this.scene.time.delayedCall(5000, () => {
@@ -248,10 +251,9 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     // small volatile packet.
     routeHitToHost(x, y, damage, stunDuration, projectile = false) {
         if (!this.createdHealthBar) this.createHealthBar();
-        this.setTint(0xff0000);
-        this.scene?.time?.delayedCall(100, () => {
-            if (!this.dead) this.restoreTint();
-        });
+        // Guest-side confirmation (flash/spark/tick) — the host
+        // still owns HP/knockback/stun; see combatFeel.js.
+        onEnemyHit(this, damage, { routed: true });
         // 0 damage routes only as a stun/knockback-only hit.
         if (!this.netId || !Number.isFinite(damage) || damage < 0) return;
         if (damage === 0 && !(stunDuration > 0)) return;
@@ -362,7 +364,9 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     // callback, with the spitter's plant-feet step as onTelegraph.
     tryRangedShot(fire, onTelegraph) {
         const now = this.scene.time.now;
-        if (now >= this.nextShot && this.distanceToPlayer() < this.fireRange) {
+        // LOS rule (combatFeel.js): no opening fire through a wall.
+        if (now >= this.nextShot && this.distanceToPlayer() < this.fireRange
+            && this.canSeePlayer()) {
             this.telegraphShot(fire, () => { this.nextShot = this.scene.time.now + this.fireRate; }, onTelegraph);
         }
     }
@@ -491,8 +495,11 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         this.unlockBossArena();
         this.setActive(false);
         this.setVisible(false);
-        this.body.stop();
-        this.body.enable = false;
+        // Body can already be gone if the pooled member was
+        // destroyed with its group (scene teardown race) —
+        // deactivate must never throw on the way out.
+        this.body?.stop();
+        if (this.body) this.body.enable = false;
         this.dead = true;
     }
 
@@ -664,7 +671,10 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         const dy = target.y - this.y;
         const distance = Math.sqrt(dx * dx + dy * dy);
 
-        if (distance < 450 && Math.abs(dy) < 80 || this.recentlyDamaged) {
+        // LOS rule: sight starts a chase; recent damage keeps it
+        // going around a corner (memory), but walls break sight.
+        if ((distance < 450 && Math.abs(dy) < 80 && this.canSeePlayer(target))
+            || this.recentlyDamaged) {
             // Player is close and roughly same height
             this.seesPlayer = true;
             this.speed = 200;
@@ -729,6 +739,15 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         const dy = target.y - this.y;
 
         return Math.sqrt(dx * dx + dy * dy); // Euclidean distance
+    }
+
+    // Clear sight to a player (default: nearest live) under the
+    // LOS rule in combatFeel.js — solid `walls` tiles block, lava
+    // and energy slabs do not. Attack initiation gates on this;
+    // bosses are exempt (telegraphed arena constructs).
+    canSeePlayer(target = this.nearestPlayer()) {
+        if (!target) return false;
+        return hasLineOfSight(this.scene, this.x, this.y, target.x, target.y);
     }
 
     // Nearest live player in this scene, for host-side AI targeting
@@ -1020,6 +1039,9 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     // player.updateMoney, and updateMoney calls GameManager.save(), so the
     // flag persists with the payout.
     payBossBounty(player, rewardFlag, firstKillAmount) {
+        // Boss Arena practice/rush: no bounty, card, relic or flag
+        // — the scene owns the reward policy (see BossArena.js).
+        if (this.scene.bossArena) return;
         const reward = this.rematch ? 100 : (GameManager.flags[rewardFlag] ? 50 : firstKillAmount);
         // World-boss relic (relics.js): grant BEFORE the flag flips
         // — ownership is flag-derived, so after the flip the grant
@@ -1067,6 +1089,7 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     // spawnManager is missing, the flag stays unset and the loot is retried
     // on the next kill instead of being lost forever with a burned flag.
     dropFirstKillLoot(lootFlag, shardId1, shardId2, cardType) {
+        if (this.scene.bossArena) return; // arena: no loot (above)
         // Editor play-test: loot still drops in-map, but the flag
         // below isn't set, so the real first kill still pays it.
         if (!this.scene.editorPlaytest && GameManager.flags[lootFlag]) return;
@@ -1100,6 +1123,8 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     // must never re-spawn the boss locally — if that client later becomes
     // host, onHostChanged re-arms it.
     armBossRematch(spawnFn) {
+        // Arena scene sequences its own spawns; no rematch trigger.
+        if (this.scene.bossArena) return;
         if (this.scene.network?.isHost() !== false) {
             this.armRematchTrigger(this.homeX, this.homeY, spawnFn);
         }

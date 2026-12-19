@@ -74,6 +74,7 @@ switch("gate1",52,61)
 rect(walls,72,40,72,58,STONE)          # wall above door (rows 59-63)
 door("gate1",72,63)
 add("spawnSpitter",55,61); add("spawnSwarmer",76,60)
+add("spawnSpitter",70,61)  # Part 2 mixed room: spit cover over the swarm island
 add("spawnTurret",96,61); checkpoint(92,61); coins(46,56,61)
 shard(61,60); shard(68,60); shard(98,60)
 # lower branch: lava floor under causeway, key at east end,

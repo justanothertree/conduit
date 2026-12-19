@@ -1,4 +1,5 @@
 import BaseEnemy from "./_baseEnemy.js";
+import { playSound } from "./soundUtils.js";
 
 // Shared plumbing for the Yalo bosses 9-13 (Sniper, Flip, Swarm
 // Conductor, Decoy, Reshuffler). Plain functions that take the boss,
@@ -113,6 +114,9 @@ export function guardSpark(boss, color = 0xffffff) {
     if (now - (boss._lastGuard ?? -1e9) < 250) return;
     boss._lastGuard = now;
     if (boss.stats) boss.stats.guarded = (boss.stats.guarded ?? 0) + 1;
+    // Guarded-hit confirmation: metallic clink, distinct from the
+    // landed-hit tick, so "shielded" reads by ear too.
+    playSound(boss.scene, 'clinksound', { volume: 0.3, detune: -400 });
     const s = boss.scene.add.star(boss.x + (boss.flipX ? -30 : 30), boss.y, 5, 6, 14, color).setDepth(871);
     boss.scene.tweens.add({ targets: s, scale: 1.6, alpha: 0, duration: 200, onComplete: () => s.destroy() });
 }

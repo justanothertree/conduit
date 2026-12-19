@@ -92,6 +92,7 @@ add("spawnHarrier",90,52)
 # E peak y54 + descent to the arena approach
 rect(walls,98,54,104,57,STONE)
 checkpoint(100,51); add("spawnSplitter",103,51); shard(101,50)
+add("spawnHarrier",101,47)  # Part 2 mixed room: splitter on the peak, harrier above
 platform(106,58,5); add("spawnStrider",108,55); coins(106,110,55)
 platform(112,64,6); shard(114,61)  # flush with arena floor: walk through the doorway
 add("spawnText",108,52,text="THE ORRERY AWAITS")

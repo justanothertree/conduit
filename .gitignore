@@ -5,3 +5,4 @@ types/
 tools/.map-delete-tokens.json
 # Phone-pass screenshots: local only (snapshot push is text-only)
 tools/phone_shots/**/*.png
+tools/encounter_shots/**/*.png

@@ -41,9 +41,10 @@
 //        date defaults to today (UTC); yesterday is also accepted
 //        so a run that crosses midnight still counts. Anything
 //        older/future is rejected — no backfilling old boards.
-// Why a new table (server/supabase-migration-daily.sql, Evan runs
-// it; until then these routes 503 daily_board_unavailable and the
-// client degrades to local-best-only): map_times FKs to a
+// Why a new table (server/supabase-migration-daily.sql; on an
+// environment that has not run it these routes 503
+// daily_board_unavailable and the client degrades to
+// local-best-only): map_times FKs to a
 // published maps row (a synthetic daily map would pollute the
 // community browser), and the JSONBin score store caps at 64
 // levels total, so a board-per-day there would crowd out real
@@ -237,26 +238,50 @@ const store = {
       + '&order=time_seconds.asc&limit=50');
   },
 
+  // One row per (day, lower(player_name)), best time only. The
+  // old shape appended every submission and listDailyTimes read
+  // the fastest 500 raw rows before deduping, so 500 spam rows
+  // under one name wiped everyone else off the board. Now the
+  // write itself upserts (RPC from
+  // supabase-migration-daily-best.sql, Evan runs it) and the read
+  // pages until it holds 50 distinct players, so the board is
+  // spam-proof both before and after that migration.
   async insertDailyTime(row) {
     if (!useSupabase) {
-      memDailyTimes.push({ ...row, created_at: new Date().toISOString() });
+      upsertDailyRow(memDailyTimes,
+        { ...row, created_at: new Date().toISOString() });
       return;
     }
-    await sb('daily_times', { method: 'POST', body: JSON.stringify(row),
-      headers: { Prefer: 'return=minimal' } });
+    try {
+      await sb('rpc/upsert_daily_time', { method: 'POST',
+        body: JSON.stringify({
+          p_day: row.day, p_player_name: row.player_name,
+          p_time_seconds: row.time_seconds,
+        }) });
+    } catch (e) {
+      // Migration not run yet: the RPC does not exist. Degrade
+      // to the old append (the paging read below still protects
+      // the board); a missing daily_times table surfaces from
+      // the append as daily_board_unavailable, as before.
+      if (!dailyUpsertMissing(e)) throw e;
+      await sb('daily_times', { method: 'POST',
+        body: JSON.stringify(row),
+        headers: { Prefer: 'return=minimal' } });
+    }
   },
 
-  // Raw rows fastest-first, capped high enough that best-per-player
-  // dedupe (dailyBestTimes) still fills a top-50 board even when
-  // one player submitted many times.
+  // Fastest-first rows, paged until 50 distinct players are in
+  // hand (or the day's rows run out): slicing a fixed raw-row
+  // cap before per-player dedupe is exactly the spam wipe above.
   async listDailyTimes(day) {
     if (!useSupabase) {
       return memDailyTimes.filter((t) => t.day === day)
-        .sort((a, b) => a.time_seconds - b.time_seconds).slice(0, 500);
+        .sort((a, b) => a.time_seconds - b.time_seconds);
     }
-    return sb('daily_times?select=player_name,time_seconds,created_at'
+    return collectDailyBoardRows(async (offset, limit) => sb(
+      'daily_times?select=player_name,time_seconds,created_at'
       + `&day=eq.${encodeURIComponent(day)}`
-      + '&order=time_seconds.asc&limit=500');
+      + `&order=time_seconds.asc&limit=${limit}&offset=${offset}`));
   },
 
   // Cheapest possible liveness probe for /healthz/deep.
@@ -423,14 +448,72 @@ export function dailyBestTimes(rows) {
   return [...best.values()].sort((a, b) => a.time - b.time).slice(0, 50);
 }
 
-// daily_times not created yet (Evan hasn't run the migration):
+// Upsert one daily row into a rows array (in-memory backend; the
+// Supabase backend does the same in upsert_daily_time): best time
+// per (day, lower(player_name)) wins, slower resubmits change
+// nothing, a faster one replaces name casing + timestamp too.
+// Returns true when the row was stored.
+export function upsertDailyRow(rows, row) {
+  const key = String(row.player_name).toLowerCase();
+  const i = rows.findIndex((t) => t.day === row.day
+    && String(t.player_name).toLowerCase() === key);
+  if (i === -1) { rows.push(row); return true; }
+  if (row.time_seconds < rows[i].time_seconds) {
+    rows[i] = row;
+    return true;
+  }
+  return false;
+}
+
+// Page fastest-first raw rows until the top-50 board is fillable
+// (50 distinct players) or rows run out. fetchPage(offset, limit)
+// returns one page. The page cap bounds a pathological day
+// (20 x 500 = 10k rows read worst case, pre-migration spam);
+// post-migration there is one row per player and the first page
+// always suffices.
+export async function collectDailyBoardRows(fetchPage,
+    { pageSize = 500, maxPages = 20, wantPlayers = 50 } = {}) {
+  const rows = [];
+  const players = new Set();
+  for (let page = 0; page < maxPages; page++) {
+    const batch = await fetchPage(page * pageSize, pageSize);
+    if (!Array.isArray(batch) || batch.length === 0) break;
+    for (const t of batch) {
+      rows.push(t);
+      players.add(String(t?.player_name ?? '').toLowerCase());
+    }
+    if (players.size >= wantPlayers || batch.length < pageSize) break;
+  }
+  return rows;
+}
+
+// upsert_daily_time RPC not created yet (migration not run):
+// PostgREST reports a missing function as PGRST202 / 42883. That
+// is the one insert failure that falls back to a plain append;
+// anything else (including a missing daily_times table, which
+// the append then re-surfaces) propagates.
+export function dailyUpsertMissing(e) {
+  return /PGRST202|42883|upsert_daily_time.*(does not exist|not find|schema cache)/i
+    .test(e.message);
+}
+
+// daily_times not created yet (migration not run on this env):
 // PostgREST reports a missing table as PGRST205 / 42P01 / schema
 // cache. That is a setup state, not an outage — routes answer a
 // distinct 503 code so the client can say "board not set up yet"
 // and keep the run/local best working.
-function dailyTableMissing(e) {
-  return /daily_times|PGRST205|42P01|does not exist|schema cache/i
-    .test(e.message);
+export function dailyTableMissing(e) {
+  // Only a genuinely missing table counts as "not set up yet":
+  // PGRST205/42P01, or a does-not-exist/schema-cache error naming
+  // the daily_times table itself. A constraint violation or RPC
+  // error that merely mentions daily_times is a storage error,
+  // not a setup state — the client shows the setup message only
+  // for this 503 code, so it must never fire spuriously now that
+  // daily_times is live.
+  return /PGRST205|42P01/.test(e.message)
+    || (/daily_times/.test(e.message)
+      && /does not exist|schema cache|could not find the table/i
+        .test(e.message));
 }
 
 function dailyUnavailable(res, where, e) {

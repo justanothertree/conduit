@@ -138,7 +138,10 @@ const DEFAULT_FLAGS = {
     boss17LootDropped: false,
     boss18RewardPaid: false,
     boss18LootDropped: false,
+    boss19RewardPaid: false,
+    boss19LootDropped: false,
     bonusCard: 0,
+    bossRushBestMs: 0, // Boss Arena gauntlet local best (ms)
 };
 
 function sanitizeName(v) {
@@ -454,6 +457,8 @@ function sanitizeFlags(v) {
         boss17LootDropped: v.boss17LootDropped === true,
         boss18RewardPaid: v.boss18RewardPaid === true,
         boss18LootDropped: v.boss18LootDropped === true,
+        boss19RewardPaid: v.boss19RewardPaid === true,
+        boss19LootDropped: v.boss19LootDropped === true,
         // Daily bonus card claim stamp (a midnight timestamp, Home.js
         // spawnBonusCard): without it the daily CardDaily respawned on
         // every reload and could be claimed once per boot. A finite
@@ -463,6 +468,7 @@ function sanitizeFlags(v) {
         // daily card indefinitely — clamped, it stays claimed today
         // and comes back tomorrow.
         bonusCard: Number.isFinite(v.bonusCard) ? Math.max(0, Math.min(v.bonusCard, Date.now())) : 0,
+        bossRushBestMs: Number.isFinite(v.bossRushBestMs) ? Math.max(0, Math.min(v.bossRushBestMs, 86400000)) : 0,
     };
 }
 

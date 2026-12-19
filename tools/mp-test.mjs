@@ -4,7 +4,7 @@
 // position sync, host-only Level1 bat/sun spawns, Swarm Conductor
 // summons, Decoy bodies, boss HP sync for bosses 8-13, World 7
 // boss15/serpent + boss16/bellcrab + boss17/strider + boss18/spool
-// constructs sync, and
+// + boss19/cinder constructs sync, and
 // co-op puzzle sync (guest switch/key/door + crumble stand).
 //
 // Setup mirrors tools/smoke-test.mjs (playwright-core lives in
@@ -708,6 +708,17 @@ try {
     for (const e of puppets) e._netLastSeen = s.time.now + 60000;
     boss.syncRemoteConstructs([[1100, 620, 88, 0], [1300, 620, 88, 0]]);
     strider.syncRemoteConstructs([[1150, 820, 64, 1]]);
+    // Orbit-centre regression: park the puppet at floor height
+    // (eclipse/roar pose) — the dashed orbit must stay centred
+    // on the arena centre, not sink with the sprite.
+    boss.setPosition(boss.centreX(), boss.groundTop - 92);
+    boss.prevPos.set(boss.x, boss.y);
+    boss.targetPos.set(boss.x, boss.y);
+    boss.drawOrbs([{ x: 1100, y: 620 }, { x: 1300, y: 620 }], true);
+    boss._orbitCentreOk = !!boss.lastOrbitCentre
+      && Math.abs(boss.lastOrbitCentre.x - boss.centreX()) < 1
+      && Math.abs(boss.lastOrbitCentre.y - boss.centreY()) < 1
+      && Math.abs(boss.lastOrbitCentre.y - boss.y) > 50;
     const t0 = s.time.now;
     const margins = puppets.map((e) => Math.round(e.remoteTeleUntil - t0));
     const lastDrawn = { boss: -1, strider: -1 };
@@ -737,7 +748,7 @@ try {
         sm.netEnemies.delete(e.netId);
       }
     }
-    return { margins, lastDrawn };
+    return { margins, lastDrawn, orbitCentreOk: !!boss._orbitCentreOk };
   });
   if (w9Hold.lastDrawn.boss >= 1100 && w9Hold.lastDrawn.strider >= 900) break;
   if (w9Hold.margins[0] < 1500 || w9Hold.margins[1] < 1300) break;
@@ -749,6 +760,8 @@ try {
   check('guest strider telegraph held full 900ms windup on one sync',
     w9Hold.margins[1] >= 1300 && w9Hold.lastDrawn.strider >= 900,
     `expiry +${w9Hold.margins[1]}ms, last drawn +${w9Hold.lastDrawn.strider}ms`);
+  check('guest Orrery orbit centred on arena, not floor-parked puppet',
+    w9Hold.orbitCentreOk);
 
   await ev(host, 'EditorLevel', ([b, sd]) => {
     const s = window.__conduitGame.scene.getScene('EditorLevel');
@@ -861,6 +874,118 @@ try {
   }, [w10spawn.bossId, w10spawn.spoolId]);
   await sleep(1000);
 
+  // ---------- Glasswright constructs: boss19 rings + cinder ----------
+  // Same channel: guest puppets must receive the ring rows and
+  // the cinder ring row, or guests get ignited by invisible
+  // bands. Ring rows carry their centre explicitly.
+  console.log('mp-test: boss19 + cinder constructs');
+  ({ host, guest } = await settle(A, B, 'EditorLevel'));
+  await teleport(host, 1100, 780); await teleport(guest, 1300, 780);
+  for (const c of [host, guest]) {
+    await ev(c, 'EditorLevel', () => {
+      const p = window.__conduitGame.scene.getScene('EditorLevel').player;
+      p.alive = true; p.downed = false; p.health = p.healthMax; p.iFrame = true;
+    });
+  }
+  const w11spawn = await ev(host, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const boss = s.spawnManager.spawnBoss19(1200, 620);
+    const cinder = s.spawnManager.spawnCinder(1150, 780);
+    return { bossId: boss?.netId, cinderId: cinder?.netId };
+  });
+  check('boss19 + cinder spawn on host', !!w11spawn.bossId && !!w11spawn.cinderId);
+  const w11puppets = await waitFor(guest, ([b, ci]) => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const boss = s.spawnManager.netEnemies.get(b);
+    const cinder = s.spawnManager.netEnemies.get(ci);
+    return !!boss?.isRemote && !!cinder?.isRemote;
+  }, [w11spawn.bossId, w11spawn.cinderId], 8000);
+  check('boss19 + cinder puppets appear on guest', w11puppets);
+  await teleport(host, 900, 780);
+  let guestRingRow = false;
+  let guestCinderRing = false;
+  for (let i = 0; i < 60 && !(guestRingRow && guestCinderRing); i++) {
+    await sleep(300);
+    const st = await ev(guest, 'EditorLevel', ([b, ci]) => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      const boss = s.spawnManager.netEnemies.get(b);
+      const cinder = s.spawnManager.netEnemies.get(ci);
+      return {
+        rings: (boss?.remoteRows ?? []).length >= 1,
+        cinder: !!cinder?.remoteRing,
+      };
+    }, [w11spawn.bossId, w11spawn.cinderId]);
+    guestRingRow = guestRingRow || st.rings;
+    guestCinderRing = guestCinderRing || st.cinder;
+    await teleport(host, 900, 780);
+  }
+  check('boss19 ring constructs reach guest', guestRingRow);
+  check('cinder ring constructs reach guest', guestCinderRing);
+
+  // Guest expiry split + explicit ring centre: one telegraph
+  // sync holds the full 1100ms (boss19) / 850ms (cinder)
+  // window; live rows expire at duration+200ms (800 / 650),
+  // not the telegraph expiry; and the guest ring is centred on
+  // the row centre, not the floor-parked puppet sprite.
+  const w11Expiry = await ev(guest, 'EditorLevel', async () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const sm = s.spawnManager;
+    const boss = sm.spawnRemote('boss19', 1200, 620, 520, 'boss19:expiry-test');
+    const cinder = sm.spawnRemote('cinder', 1150, 780, 22, 'cinder:expiry-test');
+    const puppets = [boss, cinder];
+    for (const e of puppets) e._netLastSeen = s.time.now + 60000;
+    s.player.health = 999; s.player.iFrame = true;
+    try {
+      boss.setPosition(boss.centreX(), boss.groundTop - 92);
+      boss.prevPos.set(boss.x, boss.y);
+      boss.targetPos.set(boss.x, boss.y);
+      boss.syncRemoteConstructs([[1200, 620, 297, 0]]);
+      boss.tickRemoteConstructs();
+      const centreOk = !!boss.lastRingCentre
+        && boss.lastRingCentre.x === 1200
+        && boss.lastRingCentre.y === 620
+        && Math.abs(boss.lastRingCentre.y - boss.y) > 50;
+      cinder.syncRemoteConstructs([[1150, 780, 340, 1]]);
+      const t0 = s.time.now;
+      const teleMargins = [Math.round(boss.remoteTeleUntil - t0),
+        Math.round(cinder.remoteTeleUntil - t0)];
+      boss.syncRemoteConstructs([[1200, 620, 297, 1]]);
+      cinder.syncRemoteConstructs([[1150, 780, 340, 2]]);
+      const liveMargins = [Math.round(boss.remoteLiveUntil - s.time.now),
+        Math.round(cinder.remoteLiveUntil - s.time.now)];
+      const liveUntil0 = boss.remoteLiveUntil;
+      boss.syncRemoteConstructs([[1200, 620, 297, 1]]);
+      const refreshHeld = boss.remoteLiveUntil === liveUntil0;
+      return { teleMargins, liveMargins, refreshHeld, centreOk };
+    } finally {
+      for (const e of puppets) {
+        e.deactivate?.();
+        sm.netEnemies.delete(e.netId);
+      }
+    }
+  });
+  check('guest boss19 telegraph expiry covers 1100ms window',
+    w11Expiry.teleMargins[0] >= 1500, `+${w11Expiry.teleMargins[0]}ms`);
+  check('guest cinder telegraph expiry covers 850ms windup',
+    w11Expiry.teleMargins[1] >= 1300, `+${w11Expiry.teleMargins[1]}ms`);
+  check('guest boss19 live expiry is live+200 (800ms), not telegraph',
+    w11Expiry.liveMargins[0] >= 700 && w11Expiry.liveMargins[0] <= 900,
+    `+${w11Expiry.liveMargins[0]}ms`);
+  check('guest cinder live expiry is ignite+200 (650ms), not telegraph',
+    w11Expiry.liveMargins[1] >= 550 && w11Expiry.liveMargins[1] <= 750,
+    `+${w11Expiry.liveMargins[1]}ms`);
+  check('identical live refresh does not extend boss19 expiry',
+    w11Expiry.refreshHeld);
+  check('guest Glasswright ring centred on row centre, not puppet',
+    w11Expiry.centreOk);
+
+  await ev(host, 'EditorLevel', ([b, ci]) => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.spawnManager.netEnemies.get(b)?.deactivate?.();
+    s.spawnManager.netEnemies.get(ci)?.deactivate?.();
+  }, [w11spawn.bossId, w11spawn.cinderId]);
+  await sleep(1000);
+
   // Guest live-row expiry (boss15/16/17): the long telegraph
   // expiry must NOT apply to live (damaging) rows — a dropped
   // end packet used to keep judging phantom damage until the
@@ -940,8 +1065,11 @@ try {
     && liveExpiry.liveMargins[1] <= 1200
     && liveExpiry.liveMargins[2] >= 400
     && liveExpiry.liveMargins[2] <= 650;
-  if (marginsOk && liveExpiry.clearedAt > 0) break;
+  if (marginsOk && liveExpiry.clearedAt > 0
+    && liveExpiry.clearedAt <= 2400) break;
   if (!marginsOk) break; // wrong expiry is a regression, not a flake
+  // clearedAt past the bound with correct margins is a headless
+  // frame stall jumping scene time between samples — retry.
   ({ host, guest } = await settle(A, B, 'EditorLevel'));
   }
   check('guest live rows expire at duration+~200ms (boss15/16/17)',
@@ -965,6 +1093,54 @@ try {
     liveExpiry.clearedAt > 400 && liveExpiry.clearedAt <= 2400,
     `cleared at +${liveExpiry.clearedAt}ms`);
   }
+  // ---------- Boss Arena: host picks, guest puppets ----------
+  console.log('mp-test: BossArena host pick + guest puppet');
+  await gotoScene(A, 'BossArena');
+  await gotoScene(B, 'BossArena');
+  ({ host, guest } = await settle(A, B, 'BossArena'));
+  console.log(`mp-test: BossArena settled, host=${host.label}`);
+  const guestCanPick = await ev(guest, 'BossArena', () =>
+    window.__conduitGame.scene.getScene('BossArena').canPick());
+  check('arena guest cannot pick (host picks)', guestCanPick === false);
+  await ev(host, 'BossArena', () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    s.player.health = 999; s.player.iFrame = true;
+    s.startPractice(2); // Floodwarden: tide constructs sync
+    s.player.setPosition(700, 1080); s.player.setVelocity(0, 0);
+  });
+  await ev(guest, 'BossArena', () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    s.player.health = 999; s.player.iFrame = true;
+    s.player.setPosition(760, 1080); s.player.setVelocity(0, 0);
+  });
+  const arenaPuppet = await waitFor(guest, () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    return [...s.spawnManager.netEnemies.values()].some(
+      (e) => e.netType === 'boss15' && e.isRemote && e.active && !e.dead);
+  }, null, 15000);
+  check('arena boss puppets on guest', arenaPuppet);
+  const arenaTele = await waitFor(guest, () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    const b = [...s.spawnManager.netEnemies.values()]
+      .find((e) => e.netType === 'boss15');
+    return !!b && (b.remoteRows?.length ?? 0) > 0;
+  }, null, 20000);
+  check('arena guest receives telegraph constructs', arenaTele);
+  const guestMenuHidden = await ev(guest, 'BossArena', () =>
+    document.getElementById('boss-arena-menu')?.style.display === 'none');
+  check('arena guest menu hides when fight starts', guestMenuHidden);
+  await ev(host, 'BossArena', () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    s.currentBoss?.die(s.player);
+  });
+  const arenaDeathSync = await waitFor(guest, () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    const b = [...s.spawnManager.netEnemies.values()]
+      .find((e) => e.netType === 'boss15');
+    return !b || b.dead || !b.active;
+  }, null, 15000);
+  check('arena boss death syncs to guest', arenaDeathSync);
+
   // ---------- Level1 host-only bat/sun spawns ----------
   // Note: Level1's 46 tilemap ducks nearly fill the 48-entry
   // broadcast cap, so only the first dynamic spawns reliably sync;

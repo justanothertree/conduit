@@ -1,29 +1,35 @@
-// Procedural maps (Part 19 D3 C5; item 5 bigger procgen):
-// Spelunky-style stitched chunks. 50 chunk templates grouped
-// into 5 biomes (stone/brick/rust/slate/ember, the tall
-// towers' zones): each biome has 10 chunks (3 filler, 3 path,
-// 2 drop, 2 rise) on a 24x16 grid, seeded solution path, slot
-// markers resolved by biome. Rows descend through the biomes
-// (biomeForRow), and danger scales with depth: deeper rows
-// roll extra enemies, wider/harder spikes and (slate/ember)
-// flicker lasers, so pressure builds the further down a run
-// goes. Pure JS, no Phaser imports: the same seed builds the
-// identical map on every client (and in node, where
-// tools/test_procgen.mjs verifies 500 seeds: BFS reachable +
-// map lint clean + identical hash per seed + density scaling).
+// Procedural maps (Part 19 D3 C5; item 5 bigger procgen;
+// Part 4 flow overhaul): stitched chunks on a forward-flowing
+// serpentine route. 50 chunk templates grouped into 5 biomes
+// (stone/brick/rust/slate/ember, the tall towers' zones): each
+// biome has 10 chunks (3 filler, 3 path, 2 drop, 2 entry) on a
+// 24x16 grid, slot markers resolved by biome. The route
+// traverses each of the 5 rows in one direction, drops at the
+// far edge, and runs back the other way — no dead-end filler
+// wings, no mid-row turnarounds, no doorway cutoffs between
+// chunks (a row is one continuous hall), and hazards sit on
+// the floor route with platforms trimmed away above them so
+// they cannot be bypassed overhead. Rows descend through the
+// biomes (biomeForRow) and danger scales with depth: deeper
+// rows roll extra enemies, wider/harder spikes and (slate/
+// ember) flicker lasers. Pure JS, no Phaser imports: the same
+// seed builds the identical map on every client (and in node,
+// where tools/test_procgen.mjs verifies 500 seeds: BFS
+// reachable + map lint clean + identical hash per seed +
+// forward-flow/hazard-on-route audit + density scaling).
 //
-// Chunk exit types: 0 side (L/R), 1 left-right, 2 left-right-
-// down, 3 left-right-up. Doorways are rows 12-14 in both side
-// walls; floor is row 15, with a down gap at x8-15 for type 2
-// and ceiling gap x8-15 + stairs for type 3. Every chunk
-// connects left-right at floor level, so horizontal traversal
-// never depends on the path; the path only decides where the
-// drops are. No portals, no fans: nothing skips danger.
+// Chunk types: 0/1 middle rooms, 2 exit room (drop shaft at
+// the exit edge, travel u16-21), 3 entry room (landing under
+// the shaft, checkpoint just past it). Floor is chunk row 15;
+// templates are mirrored on right-to-left rows so authored
+// rhythm reads in the direction of travel. No portals, no
+// fans: nothing skips danger, and the only slab gaps are the
+// bend drop shafts.
 
 export const CHUNK_W = 24;
 export const CHUNK_H = 16;
-export const PROC_COLS = 5;
-export const PROC_ROWS = 8;
+export const PROC_COLS = 4;
+export const PROC_ROWS = 5;
 
 const STONE = 157;
 
@@ -46,8 +52,8 @@ export const BIOMES = [
 ];
 
 // Which biome a chunk row belongs to: rows band evenly across
-// the 5 biomes (8 rows => stone x2, brick, rust x2, slate,
-// ember x2 at the default size).
+// the 5 biomes (5 rows => one biome per row, stone at the top
+// to ember at the bottom, at the default size).
 export function biomeForRow(row, rows = PROC_ROWS) {
   return Math.min(BIOMES.length - 1,
     Math.floor(BIOMES.length * row / rows));
@@ -62,9 +68,9 @@ export function procDanger(row, rows = PROC_ROWS) {
     depth: t,
     // Sized so a full map stays near the 48-entry multiplayer
     // broadcast cap while bottom rows run ~1.6x top density.
-    extraEnemyChance: 0.35 * t,
-    secondEnemyChance: Math.max(0, t - 0.6) * 0.5,
-    extraSpikeChance: Math.max(0, t - 0.35) * 0.55,
+    extraEnemyChance: 0.45 * t,
+    secondEnemyChance: Math.max(0, t - 0.5) * 0.6,
+    extraSpikeChance: Math.max(0, t - 0.3) * 0.7,
     spikeWidth: t >= 0.7 ? 4 : 3,
     spikeDamage: 3 + Math.floor(3 * t),
   };
@@ -138,7 +144,7 @@ export function formatDailyCountdown(ms) {
 // (spikes), C checkpoint candidate, L flicker laser (slate/
 // ember only). Variants differ in platform layout + slots;
 // geometry guarantees are in generateProcMap. Platforms keep
-// clear of the doorway rows (12-14) and the rise stairs.
+// clear of the route corridor rows (12-14).
 const C = (biome, type, id, platforms, slots) =>
   ({ biome, type, id: `${BIOMES[biome].id}-${id}`, platforms, slots });
 
@@ -219,46 +225,110 @@ export function hashSeed(str) {
   return h >>> 0;
 }
 
-// Solution path: start top row at a seeded column, walk
-// left/right, drop at edges or randomly (Spelunky rule).
-// Returns cell types grid [row][col] and path cells.
+// Solution route: a full-width serpentine. The seeded start
+// direction picks the spawn edge; each row is traversed in one
+// direction only, the drop shaft sits at the far edge, and the
+// next row runs back the other way. Direction reversals happen
+// only at the bend (row edge, after a drop into new territory),
+// never mid-row and never back over ground already covered —
+// the old random-walk layout could reverse over the columns
+// just traversed, drop mid-chunk onto rise stairs, and left
+// whole filler wings as illegible dead ends because every chunk
+// connected left-right. Here every chunk IS the route: no
+// filler, no dead-end turnarounds, momentum carries around
+// each bend. Returns cell types grid [row][col], per-row
+// direction, and the route in traversal order.
 export function layoutGrid(rng, cols = PROC_COLS, rows = PROC_ROWS) {
-  const types = Array.from({ length: rows }, () => new Array(cols).fill(0));
-  let col = Math.floor(rng() * cols);
-  const startCol = col;
-  let finishCol = col;
+  const types = Array.from({ length: rows }, () => new Array(cols).fill(1));
+  const startDir = rng() < 0.5 ? -1 : 1;
+  const dirs = [];
+  const route = [];
   for (let row = 0; row < rows; row++) {
-    let dir = rng() < 0.5 ? -1 : 1;
-    for (;;) {
-      types[row][col] = Math.max(types[row][col], 1);
-      const next = col + dir;
-      const mustDrop = next < 0 || next >= cols;
-      if (row === rows - 1) { finishCol = col; break; }
-      if (mustDrop || rng() < 0.35) {
-        types[row][col] = 2;
-        types[row + 1][col] = 3;
-        break;
-      }
-      col = next;
+    const dir = row % 2 === 0 ? startDir : -startDir;
+    dirs.push(dir);
+    const entryCol = dir > 0 ? 0 : cols - 1;
+    const exitCol = dir > 0 ? cols - 1 : 0;
+    for (let step = 0; step < cols; step++) {
+      const col = entryCol + dir * step;
+      // Entry rooms (type 3) receive the drop from above; exit
+      // rooms (type 2) hold the drop shaft; the spawn and
+      // finish rooms are plain path rooms.
+      let type = 1;
+      if (step === 0 && row > 0) type = 3;
+      if (step === cols - 1 && row < rows - 1) type = 2;
+      types[row][col] = type;
+      route.push({ row, col, dir, type, order: route.length });
     }
-    finishCol = col;
   }
-  return { types, startCol, finishCol };
+  return {
+    types, dirs, route, startDir,
+    startCol: route[0].col,
+    finishCol: route[route.length - 1].col,
+  };
+}
+
+// Layout for a seed without building the map (layoutGrid is the
+// first consumer of the seeded RNG in generateProcMap, so this
+// reproduces the exact route a generated map was built on).
+export function procLayout(seed) {
+  return layoutGrid(seedRng(seed));
 }
 
 const prop = (name, type, value) => ({ name, type, value });
+
+// Travel coordinate u (0 = entry side of a chunk, 23 = exit
+// side) to chunk-local x for a row direction. Chunk templates
+// are authored left-to-right; rows running right-to-left mirror
+// them so authored rhythm (approach, hazard, reward) always
+// reads in the direction of travel.
+const ux = (u, dir) => (dir > 0 ? u : CHUNK_W - 1 - u);
+// Drop-shaft / landing span in travel coordinates: the shaft is
+// at the exit edge of the exit room (u16-21); the landing below
+// it is at the entry edge of the next row's entry room (u2-7 in
+// that row's travel coordinates — the same global columns).
+const DROP_U = [16, 21];
+const LAND_U = [2, 7];
+const spanX = ([a, b], dir) => dir > 0 ? [a, b] : [CHUNK_W - 1 - b, CHUNK_W - 1 - a];
+const inSpan = (x, [a, b]) => x >= a && x <= b;
+
+// Cut platform segments overlapping any blocked span (hazard
+// columns, landing fall column). A platform highway over a
+// spike bed or laser beam made the hazard bypassable scenery;
+// trimming keeps perch ends for treasure/combat but the route
+// itself must jump the spikes / time the beam. Segments left
+// narrower than 2 tiles are dropped (a 1-tile nub is a cutoff,
+// not a perch).
+function trimPlatforms(platforms, blockedSpans) {
+  const out = [];
+  for (const [px, py, pw] of platforms) {
+    let segments = [[px, px + pw - 1]];
+    for (const [a, b] of blockedSpans) {
+      const next = [];
+      for (const [s, e] of segments) {
+        if (b < s || a > e) { next.push([s, e]); continue; }
+        if (a > s) next.push([s, a - 1]);
+        if (b < e) next.push([b + 1, e]);
+      }
+      segments = next;
+    }
+    for (const [s, e] of segments) {
+      if (e - s + 1 >= 2) out.push([s, py, e - s + 1]);
+    }
+  }
+  return out;
+}
 
 export function generateProcMap(seed) {
   const rng = seedRng(seed);
   const cols = PROC_COLS, rows = PROC_ROWS;
   const W = cols * CHUNK_W, H = rows * CHUNK_H + 6;
-  const { types, startCol, finishCol } = layoutGrid(rng, cols, rows);
+  const { types, dirs, route, startCol, finishCol } =
+    layoutGrid(rng, cols, rows);
   const walls = new Array(W * H).fill(0);
   const walls2 = new Array(W * H).fill(0);
   const blank = () => new Array(W * H).fill(0);
   const objects = [];
   let nextId = 1;
-  let ckpt = 0;
   const set = (x, y, gid = STONE) => {
     if (x >= 0 && y >= 0 && x < W && y < H) walls[y * W + x] = gid;
   };
@@ -270,10 +340,16 @@ export function generateProcMap(seed) {
     };
     if (props) o.properties = props;
     objects.push(o);
+    return o;
   };
   let laserIdx = 0;
 
-  // Shell: ceiling, foundation, side walls.
+  // Shell: ceiling, foundation, side walls. No walls between
+  // chunks in a row — a row is one continuous hall, so there is
+  // no doorway cutoff every 24 tiles; the floor slabs between
+  // rows are the only dividers, pierced only by the drop shaft
+  // at each bend (nothing skips a row: the shaft is one-way
+  // down into the next row's entry, and there is no other gap).
   for (let x = 0; x < W; x++) {
     set(x, 0); set(x, 1);
     for (let y = H - 4; y < H; y++) set(x, y);
@@ -283,113 +359,203 @@ export function generateProcMap(seed) {
   }
 
   // Variants indexed [biome][type]; every cell is non-empty
-  // (pinned by test_procgen).
+  // (pinned by test_procgen). Middle rooms draw from the old
+  // filler + path pools (types 0/1 — both are floor-route rooms
+  // with platforms and slots); entry rooms type 3, exit type 2.
   const byBiomeType = BIOMES.map(() => [[], [], [], []]);
   for (const c of CHUNKS) byBiomeType[c.biome][c.type].push(c);
 
-  for (let row = 0; row < rows; row++) {
-    const biome = BIOMES[biomeForRow(row, rows)];
+  for (const cell of route) {
+    const { row, col, dir, type } = cell;
+    const biomeIdx = biomeForRow(row, rows);
+    const biome = BIOMES[biomeIdx];
     const danger = procDanger(row, rows);
-    for (let col = 0; col < cols; col++) {
-      const type = types[row][col];
-      const variants = byBiomeType[biomeForRow(row, rows)][type];
-      const chunk = variants[Math.floor(rng() * variants.length)];
-      const ox = col * CHUNK_W, oy = 2 + row * CHUNK_H;
-      // Floor row 15 (down gap for type 2, except bottom row),
-      // in the biome palette.
-      for (let x = 0; x < CHUNK_W; x++) {
-        if (type === 2 && row < rows - 1 && x >= 8 && x <= 15) continue;
-        set(ox + x, oy + 15, biome.gid);
+    const pool = type === 1
+      ? [...byBiomeType[biomeIdx][0], ...byBiomeType[biomeIdx][1]]
+      : byBiomeType[biomeIdx][type];
+    const chunk = pool[Math.floor(rng() * pool.length)];
+    const ox = col * CHUNK_W, oy = 2 + row * CHUNK_H;
+    const isSpawnCell = cell.order === 0;
+    const isFinishCell = cell.order === route.length - 1;
+    const isEntryCell = type === 3;
+    const isExitCell = type === 2;
+
+    // Mirror the template into travel direction.
+    let platforms = chunk.platforms.map(([px, py, pw]) =>
+      dir > 0 ? [px, py, pw] : [CHUNK_W - px - pw, py, pw]);
+    let slots = chunk.slots.map(([kind, sx, sy]) =>
+      [kind, ux(sx, dir), sy]);
+
+    // Protected pocket: spawn / finish / landing columns stay
+    // free of threats so entry is never unavoidable damage.
+    // (Landing pocket is in this row's travel coordinates; the
+    // shaft above lands at u2-7 of the entry room.)
+    const pocket = isSpawnCell ? spanX([1, 7], dir)
+      : isFinishCell ? spanX([16, 22], dir)
+      : isEntryCell ? spanX(LAND_U, dir)
+      : null;
+    if (pocket) {
+      slots = slots.filter(([kind, sx]) =>
+        !(kind === 'E' || kind === 'H' || kind === 'L')
+        || !inSpan(sx, pocket));
+    }
+    // Nothing stands over the drop shaft: a floor enemy/spike/
+    // checkpoint slot in the gap would fall into the landing
+    // below (unavoidable damage / respawn over the shaft).
+    const dropSpan = isExitCell ? spanX(DROP_U, dir) : null;
+    if (dropSpan) {
+      slots = slots.filter(([kind, sx]) =>
+        kind === 'T' || !inSpan(sx, dropSpan));
+    }
+
+    // Route pressure guarantee: every room fights back. A room
+    // with no enemy gains a floor enemy mid-room; a room with
+    // no hazard gains one unless it already has a floor threat
+    // and the depth roll spares it (hazard coverage still rises
+    // with depth). Added threats sit mid-room on the floor
+    // route — not off to a side the player can stroll past.
+    const floorSlotXs = () => slots
+      .filter(([, , sy]) => sy >= 14).map(([, sx]) => sx);
+    const centreSpot = () => {
+      for (const u of [12, 9, 15, 7, 17]) {
+        const x = ux(u, dir);
+        if (pocket && inSpan(x, pocket)) continue;
+        if (dropSpan && inSpan(x, dropSpan)) continue;
+        if (floorSlotXs().some((t) => Math.abs(t - x) < 4)) continue;
+        return x;
       }
-      // Ceiling row 0 of chunk = floor of chunk above (already
-      // drawn); type 3 needs the gap in it + stairs up.
-      if (type === 3) {
-        for (let x = 8; x <= 15; x++) {
-          if (oy - 1 >= 2) walls[(oy - 1) * W + ox + x] = 0;
-        }
-        // Stairs: 3-wide treads rising 2, from floor to gap.
-        for (const [sx, sy] of [[4, 13], [7, 11], [10, 9], [13, 7], [10, 5], [10, 3], [10, 1]]) {
-          for (let x = sx; x < sx + 3; x++) set(ox + x, oy + sy, biome.gid);
-        }
-      }
-      // Side walls between chunks with doorway rows 12-14.
-      if (col > 0) {
-        for (let y = 0; y < CHUNK_H; y++) {
-          if (y >= 12 && y <= 14) continue;
-          set(ox, oy + y, biome.gid);
-        }
-      }
-      for (const [px, py, pw] of chunk.platforms) {
-        for (let x = px; x < px + pw; x++) set(ox + x, oy + py, biome.gid);
-      }
-      const spawnEnemy = (sx, sy) => {
-        const pool = biome.enemies;
-        add(pool[Math.floor(rng() * pool.length)], ox + sx, oy + sy - 1);
-      };
-      const spawnSpikes = (sx) => add('spawnSpikes', ox + sx, oy + 14,
-        [prop('width', 'int', danger.spikeWidth),
-         prop('damage', 'int', danger.spikeDamage)], true);
-      for (const [kind, sx, sy] of chunk.slots) {
-        if (kind === 'E') {
-          spawnEnemy(sx, sy);
-        } else if (kind === 'T') {
-          for (let i = 0; i < 3; i++) {
-            add('spawnCoin', ox + sx + i * 2, oy + sy,
-              [prop('float', 'bool', true)]);
-          }
-        } else if (kind === 'H') {
-          spawnSpikes(sx);
-        } else if (kind === 'L') {
-          // Flicker laser firing down to the floor; off-time
-          // shrinks with depth but never closes the route.
-          add('spawnLaser', ox + sx, oy + sy, [
-            prop('length', 'int', 128),
-            prop('index', 'int', ++laserIdx),
-            prop('doesFlicker', 'bool', true),
-            prop('start', 'int', Math.floor(rng() * 1500)),
-            prop('onTime', 'int', 2600),
-            prop('offTime', 'int', Math.round(1500 - 500 * danger.depth)),
-          ], false, 90);
-        } else if (kind === 'C' && row > 0) {
-          add('spawnCheckpoint', ox + sx, oy + 13,
-            [prop('index', 'int', ckpt++)]);
-        }
-      }
-      // Depth scaling: extra pressure rolls per chunk. Spots
-      // are floor cells away from doorways, the drop gap and
-      // existing floor slots, so extras never seal a route.
-      const taken = new Set(chunk.slots
-        .filter(([, , sy]) => sy >= 14).map(([, sx]) => sx));
-      const freeSpots = [4, 7, 12, 17, 20].filter((x) =>
-        ![...taken].some((t) => Math.abs(t - x) < 3)
-        && !(type === 2 && x >= 8 && x <= 15));
-      const takeSpot = () => freeSpots.length
-        ? freeSpots.splice(Math.floor(rng() * freeSpots.length), 1)[0]
-        : null;
-      const isSpawnCell = row === 0 && col === startCol;
-      const isFinishCell = row === rows - 1 && col === finishCol;
-      if (!isSpawnCell && !isFinishCell
-          && rng() < danger.extraEnemyChance) {
-        const x = takeSpot(); if (x !== null) spawnEnemy(x, 14);
-      }
-      if (!isSpawnCell && !isFinishCell
-          && rng() < danger.secondEnemyChance) {
-        const x = takeSpot(); if (x !== null) spawnEnemy(x, 14);
-      }
-      if (!isSpawnCell && !isFinishCell
-          && rng() < danger.extraSpikeChance) {
-        const x = takeSpot(); if (x !== null) spawnSpikes(x);
-      }
-      // Biome sign where a new band starts (first column).
-      if (col === 0 && row > 0
-          && biomeForRow(row, rows) !== biomeForRow(row - 1, rows)) {
-        add('spawnText', ox + 3, oy + 4);
-        objects[objects.length - 1].text = {
-          text: biome.name, wrap: true,
-        };
+      return null;
+    };
+    if (!slots.some(([kind]) => kind === 'E')) {
+      const x = centreSpot();
+      if (x !== null) slots.push(['E', x, 14]);
+    }
+    const hasHazard = slots.some(([k]) => k === 'H' || k === 'L');
+    const hasFloorThreat = slots.some(([k, , sy]) =>
+      sy >= 14 && (k === 'E' || k === 'H'));
+    if (!hasHazard
+        && (!hasFloorThreat || rng() < 0.25 + 0.45 * danger.depth)) {
+      const x = centreSpot();
+      if (x !== null) {
+        const laser = biomeIdx >= 3 && rng() < 0.4;
+        slots.push(laser ? ['L', x, 10] : ['H', x, 14]);
       }
     }
+
+    // Depth scaling extras, on free floor spots away from the
+    // pocket, the drop shaft and existing floor slots.
+    const taken = new Set(floorSlotXs());
+    const freeSpots = [5, 8, 12, 16, 19].map((u) => ux(u, dir))
+      .filter((x) => ![...taken].some((t) => Math.abs(t - x) < 3)
+        && !(pocket && inSpan(x, pocket))
+        && !(dropSpan && inSpan(x, dropSpan)));
+    const takeSpot = () => freeSpots.length
+      ? freeSpots.splice(Math.floor(rng() * freeSpots.length), 1)[0]
+      : null;
+    if (!isSpawnCell && !isFinishCell
+        && rng() < danger.extraEnemyChance) {
+      const x = takeSpot(); if (x !== null) slots.push(['E', x, 14]);
+    }
+    if (!isSpawnCell && !isFinishCell
+        && rng() < danger.secondEnemyChance) {
+      const x = takeSpot(); if (x !== null) slots.push(['E', x, 14]);
+    }
+    if (!isSpawnCell && !isFinishCell
+        && rng() < danger.extraSpikeChance) {
+      const x = takeSpot(); if (x !== null) slots.push(['H', x, 14]);
+    }
+
+    // No platform bypass over hazards, no platform in the
+    // landing fall column.
+    const blocked = [];
+    for (const [kind, sx] of slots) {
+      if (kind === 'H') blocked.push([sx - 2, sx + 2]);
+      if (kind === 'L') blocked.push([sx - 1, sx + 1]);
+    }
+    if (isEntryCell) blocked.push(spanX(LAND_U, dir));
+    if (dropSpan) blocked.push(dropSpan);
+    platforms = trimPlatforms(platforms, blocked);
+    // An enemy whose perch was trimmed away drops to the floor
+    // route instead of floating (turrets included: a floor
+    // turret still covers the hall, LOS rules apply as usual).
+    const supported = (sx, sy) => platforms.some(([px, py, pw]) =>
+      py === sy + 1 && sx >= px && sx < px + pw);
+    slots = slots.map(([kind, sx, sy]) =>
+      kind === 'E' && sy < 14 && !supported(sx, sy)
+        ? [kind, sx, 14] : [kind, sx, sy]);
+
+    // Floor slab (drop-shaft gap in exit rooms), platforms.
+    for (let x = 0; x < CHUNK_W; x++) {
+      if (dropSpan && inSpan(x, dropSpan)) continue;
+      set(ox + x, oy + 15, biome.gid);
+    }
+    for (const [px, py, pw] of platforms) {
+      for (let x = px; x < px + pw; x++) set(ox + x, oy + py, biome.gid);
+    }
+
+    const spawnEnemy = (sx, sy) => {
+      const pool2 = biome.enemies;
+      add(pool2[Math.floor(rng() * pool2.length)], ox + sx, oy + sy - 1);
+    };
+    const spawnSpikes = (sx) => add('spawnSpikes', ox + sx, oy + 14,
+      [prop('width', 'int', danger.spikeWidth),
+       prop('damage', 'int', danger.spikeDamage)], true);
+    for (const [kind, sx, sy] of slots) {
+      if (kind === 'E') {
+        spawnEnemy(sx, sy);
+      } else if (kind === 'T') {
+        for (let i = 0; i < 3; i++) {
+          add('spawnCoin', ox + sx + dir * i * 2, oy + sy,
+            [prop('float', 'bool', true)]);
+        }
+      } else if (kind === 'H') {
+        spawnSpikes(sx);
+      } else if (kind === 'L') {
+        // Flicker laser firing down to the floor across the
+        // route; off-time shrinks with depth but the beam
+        // always opens — timing it is the test, not tanking it.
+        add('spawnLaser', ox + sx, oy + sy, [
+          prop('length', 'int', 128),
+          prop('index', 'int', ++laserIdx),
+          prop('doesFlicker', 'bool', true),
+          prop('start', 'int', Math.floor(rng() * 1500)),
+          prop('onTime', 'int', 2600),
+          prop('offTime', 'int', Math.round(1500 - 500 * danger.depth)),
+        ], false, 90);
+      } else if (kind === 'C' && row > 0) {
+        add('spawnCheckpoint', ox + sx, oy + 13,
+          [prop('index', 'int', 0)]); // renumbered by route below
+      }
+    }
+
+    // Checkpoint just past each landing, in the path of travel,
+    // so a death replays at most the current row (the daily
+    // clock keeps running either way). Skipped when the room
+    // already carries a checkpoint slot near the landing.
+    if (isEntryCell) {
+      const cx = ux(10, dir);
+      const near = objects.some((o) => o.name === 'spawnCheckpoint'
+        && Math.abs(o.x / 32 - (ox + cx)) <= 5
+        && Math.abs(o.y / 32 - (oy + 13)) <= 2);
+      if (!near) {
+        add('spawnCheckpoint', ox + cx, oy + 13,
+          [prop('index', 'int', 0)]);
+      }
+    }
+
+    // Biome sign where a new band starts, at the entry room so
+    // it is read on arrival, facing the direction of travel.
+    if ((isEntryCell || isSpawnCell) && row > 0
+        && biomeForRow(row, rows) !== biomeForRow(row - 1, rows)) {
+      const sign = add('spawnText', ox + ux(4, dir), oy + 4);
+      sign.text = { text: biome.name, wrap: true };
+    }
   }
+
+  const startDir = dirs[0];
+  const finishDir = dirs[rows - 1];
+  const spawnTx = startCol * CHUNK_W + ux(4, startDir);
+  const finishTx = finishCol * CHUNK_W + ux(19, finishDir);
 
   // Carve clear pockets at spawn/finish so a variant platform
   // can never overlap the player's body on entry.
@@ -398,19 +564,37 @@ export function generateProcMap(seed) {
       for (let x = cx - 1; x <= cx + 2; x++)
         if (x > 1 && x < W - 2) walls[y * W + x] = 0;
   };
-  carve(startCol * CHUNK_W + 4, 2);
-  carve(finishCol * CHUNK_W + 18, 2 + (rows - 1) * CHUNK_H);
+  carve(spawnTx, 2);
+  carve(finishTx, 2 + (rows - 1) * CHUNK_H);
 
-  // Spawn top path cell, finish bottom path cell.
-  add('spawnPlayer', startCol * CHUNK_W + 4, 2 + 11);
-  add('spawnCheckpoint', startCol * CHUNK_W + 6, 2 + 13,
-    [prop('index', 'int', ckpt++)]);
-  add('spawnFinishLine', finishCol * CHUNK_W + 18,
-    2 + (rows - 1) * CHUNK_H + 13);
-  add('spawnText', startCol * CHUNK_W + 3, 2 + 4);
-  objects[objects.length - 1].text = {
-    text: `PROC ${String(seed).slice(0, 24)}`, wrap: true,
+  add('spawnPlayer', spawnTx, 2 + 11);
+  add('spawnCheckpoint', startCol * CHUNK_W + ux(6, startDir), 2 + 13,
+    [prop('index', 'int', 0)]);
+  add('spawnFinishLine', finishTx, 2 + (rows - 1) * CHUNK_H + 13);
+  const sign = add('spawnText', startCol * CHUNK_W + ux(3, startDir), 2 + 4);
+  sign.text = { text: `PROC ${String(seed).slice(0, 24)}`, wrap: true };
+
+  // Checkpoint indices must increase along the route (the
+  // checkpoint class is monotonic: a later index can never be
+  // downgraded by backtracking). Generation already walks the
+  // route, but the spawn checkpoint is added last — renumber
+  // all of them by route progress to be exact.
+  const orderOf = new Map(route.map((c) => [`${c.row},${c.col}`, c]));
+  const progressOf = (o) => {
+    const tx = Math.floor(o.x / 32), ty = Math.floor(o.y / 32);
+    const col = Math.min(cols - 1, Math.floor(tx / CHUNK_W));
+    const row = Math.min(rows - 1,
+      Math.max(0, Math.floor((ty - 2) / CHUNK_H)));
+    const cell = orderOf.get(`${row},${col}`);
+    const localX = tx - col * CHUNK_W;
+    const u = cell.dir > 0 ? localX : CHUNK_W - 1 - localX;
+    return cell.order + u / CHUNK_W;
   };
+  objects.filter((o) => o.name === 'spawnCheckpoint')
+    .sort((a, b) => progressOf(a) - progressOf(b))
+    .forEach((o, i) => {
+      o.properties = [prop('index', 'int', i)];
+    });
 
   const layer = (id, name, data) => ({
     data, height: H, id, name, opacity: 1, type: 'tilelayer',
@@ -439,6 +623,183 @@ export function generateProcMap(seed) {
       tileheight: 32, tilewidth: 32,
     }],
     type: 'map', version: '1.10', width: W,
+  };
+}
+
+// Forward-flow / hazard-on-route audit of a generated map,
+// computed from the map + its seed's route (not from generator
+// internals), so tests pin the shipped geometry: route steps
+// are adjacent and never revisit a cell, direction reversals
+// happen only at row edges, drop shafts align with landings,
+// every room carries a threat, hazards sit on the floor route
+// with no platform bypass over them, the 3-high route corridor
+// is unblocked, and checkpoint indices increase along the
+// route. Combat feel / wall LOS in these rooms is the global
+// Part 2 system (BaseEnemy + weapons via combatFeel.js);
+// ProceduralLevel is a BaseGame scene, so daily rooms get it by
+// construction — the audit pins that enemies present are the
+// biome pools those systems drive.
+export function auditProcMap(map, seed) {
+  const { route, dirs } = procLayout(seed);
+  const cols = PROC_COLS, rows = PROC_ROWS;
+  const W = map.width;
+  const walls = map.layers.find((l) => l.name === 'walls').data;
+  const objects = map.layers.find((l) => l.objects).objects;
+  const solid = (x, y) => walls[y * W + x] !== 0;
+  const cellOf = (o) => {
+    const tx = Math.floor(o.x / 32), ty = Math.floor(o.y / 32);
+    return {
+      tx, ty,
+      col: Math.min(cols - 1, Math.floor(tx / CHUNK_W)),
+      row: Math.min(rows - 1, Math.max(0,
+        Math.floor((ty - 2) / CHUNK_H))),
+    };
+  };
+
+  let backtrackSegments = 0;
+  let edgeReversals = 0;
+  const seen = new Set();
+  let revisits = 0;
+  for (let i = 0; i < route.length; i++) {
+    const c = route[i];
+    const key = `${c.row},${c.col}`;
+    if (seen.has(key)) revisits++;
+    seen.add(key);
+    if (i === 0) continue;
+    const prev = route[i - 1];
+    if (c.row === prev.row) {
+      // Same row: must step one column in the row direction.
+      if (c.col - prev.col !== c.dir) backtrackSegments++;
+    } else {
+      // Bend: drop straight down at the edge column, reverse.
+      if (c.row !== prev.row + 1 || c.col !== prev.col
+          || (c.col !== 0 && c.col !== cols - 1)
+          || c.dir !== -prev.dir) backtrackSegments++;
+      else edgeReversals++;
+    }
+  }
+
+  // Drop shafts: the only gaps in each inter-row slab, aligned
+  // exit-edge above / entry-edge below (same global columns).
+  let dropAlignments = 0;
+  let straySlabGaps = 0;
+  for (let row = 0; row < rows - 1; row++) {
+    const slabY = 2 + row * CHUNK_H + 15;
+    const exit = route.find((c) => c.row === row && c.type === 2);
+    const [a, b] = spanX(DROP_U, dirs[row]);
+    const gapCols = [];
+    for (let x = 2; x < W - 2; x++) {
+      if (!solid(x, slabY)) gapCols.push(x);
+    }
+    const expected = [];
+    for (let x = exit.col * CHUNK_W + a;
+         x <= exit.col * CHUNK_W + b; x++) expected.push(x);
+    if (JSON.stringify(gapCols) === JSON.stringify(expected)) {
+      dropAlignments++;
+    } else {
+      straySlabGaps += gapCols.length;
+    }
+  }
+
+  const enemyNames = new Set(BIOMES.flatMap((b) => b.enemies));
+  const perCell = new Map(route.map((c) =>
+    [`${c.row},${c.col}`, { enemy: 0, hazard: 0, threat: 0 }]));
+  let hazardsTotal = 0;
+  let hazardsOnRoute = 0;
+  let platformOverHazard = 0;
+  let threatsOverShaft = 0;
+  for (const o of objects) {
+    const { tx, ty, col, row } = cellOf(o);
+    const cell = perCell.get(`${row},${col}`);
+    if (!cell) continue;
+    const oy = 2 + row * CHUNK_H;
+    const routeCell = route.find((c) => c.row === row && c.col === col);
+    if (routeCell?.type === 2
+        && (enemyNames.has(o.name) || o.name === 'spawnSpikes'
+          || o.name === 'spawnLaser' || o.name === 'spawnCheckpoint')
+        && inSpan(tx - col * CHUNK_W, spanX(DROP_U, routeCell.dir))) {
+      threatsOverShaft++;
+    }
+    if (enemyNames.has(o.name)) {
+      cell.enemy++;
+      // Floor-route threat: standing on the hall floor.
+      if (ty >= oy + 13) cell.threat++;
+    } else if (o.name === 'spawnSpikes' || o.name === 'spawnLaser') {
+      cell.hazard++;
+      cell.threat++;
+      hazardsTotal++;
+      // On route: spikes on the floor, laser beam reaching it.
+      const props = Object.fromEntries(
+        (o.properties || []).map((p) => [p.name, p.value]));
+      const onRoute = o.name === 'spawnSpikes'
+        ? ty === oy + 14
+        : ty + Math.round((props.length ?? 0) / 32) >= oy + 14;
+      if (onRoute) hazardsOnRoute++;
+      // Platform bypass: solid tiles in the chunk interior over
+      // the hazard span (spikes +-2, laser +-1).
+      const half = o.name === 'spawnSpikes' ? 2 : 1;
+      for (let x = tx - half; x <= tx + half; x++) {
+        for (let y = oy + 5; y <= oy + 12; y++) {
+          if (x >= col * CHUNK_W && x < (col + 1) * CHUNK_W
+              && solid(x, y)) platformOverHazard++;
+        }
+      }
+    }
+  }
+  const cells = [...perCell.values()];
+  // Route corridor: rows oy+12..oy+14 (body + headroom over the
+  // floor) must be open across every room except the shell.
+  let corridorBlocked = 0;
+  for (const c of route) {
+    const oy = 2 + c.row * CHUNK_H;
+    for (let x = c.col * CHUNK_W; x < (c.col + 1) * CHUNK_W; x++) {
+      if (x < 2 || x >= W - 2) continue;
+      for (let y = oy + 12; y <= oy + 14; y++) {
+        if (solid(x, y)) corridorBlocked++;
+      }
+    }
+  }
+  const checkpoints = objects
+    .filter((o) => o.name === 'spawnCheckpoint')
+    .map((o) => {
+      const { tx, col, row } = cellOf(o);
+      const cell = route.find((c) => c.row === row && c.col === col);
+      const localX = tx - col * CHUNK_W;
+      const u = cell.dir > 0 ? localX : CHUNK_W - 1 - localX;
+      const idx = (o.properties || [])
+        .find((p) => p.name === 'index')?.value;
+      return { progress: cell.order + u / CHUNK_W, idx };
+    })
+    .sort((a, b) => a.progress - b.progress);
+  const checkpointsOrdered = checkpoints.every((c, i) => c.idx === i);
+  const spawn = objects.find((o) => o.name === 'spawnPlayer');
+  const finish = objects.find((o) => o.name === 'spawnFinishLine');
+  const spawnCell = spawn ? cellOf(spawn) : null;
+  const finishCell = finish ? cellOf(finish) : null;
+  return {
+    routeCells: route.length,
+    revisits,
+    backtrackSegments,
+    edgeReversals,
+    dropAlignments,
+    straySlabGaps,
+    chunksTotal: cells.length,
+    chunksWithEnemy: cells.filter((c) => c.enemy > 0).length,
+    chunksWithHazard: cells.filter((c) => c.hazard > 0).length,
+    chunksWithThreat: cells.filter((c) => c.threat > 0).length,
+    hazardsTotal,
+    hazardsOnRoute,
+    platformOverHazard,
+    threatsOverShaft,
+    corridorBlocked,
+    checkpoints: checkpoints.length,
+    checkpointsOrdered,
+    spawnAtRouteStart: !!spawnCell
+      && spawnCell.row === route[0].row
+      && spawnCell.col === route[0].col,
+    finishAtRouteEnd: !!finishCell
+      && finishCell.row === route[route.length - 1].row
+      && finishCell.col === route[route.length - 1].col,
   };
 }
 

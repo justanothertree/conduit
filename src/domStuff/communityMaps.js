@@ -27,6 +27,9 @@ import {
     dailyProcSeed, dailyDateKey, msUntilNextDaily,
     formatDailyCountdown,
 } from '../things/procgen.js';
+import {
+    dailyBoardErrorMessage, createErrorDeduper,
+} from './dailyBoard.js';
 
 export const COMMUNITY_META_KEY = 'conduit-community-map';
 // Beat-it-to-publish: editor playtest stores {fingerprint, time}
@@ -143,9 +146,15 @@ async function api(path, options = {}) {
         if (timer) clearTimeout(timer);
     }
     if (!res.ok) {
-        throw new Error(
+        const err = new Error(
             (data && typeof data.error === 'string' && data.error)
             || `Map server error (HTTP ${res.status}).`);
+        // Callers that must tell one failure from another (the
+        // Daily board's unconfigured 503 vs a generic outage)
+        // read these; the message alone is not proof.
+        err.status = res.status;
+        if (data && typeof data.code === 'string') err.code = data.code;
+        throw err;
     }
     // Every endpoint answers with a JSON object. A 200 that isn't
     // one (captive-portal/proxy HTML, truncated body) would otherwise
@@ -236,10 +245,11 @@ export function fetchTimes(code) {
 }
 
 // Daily Map board. The map needs no fetch (date seed, procgen.js);
-// only the shared best-times board does, and it degrades to
-// local-best-only until Evan runs the daily_times migration
-// (server answers 503 daily_board_unavailable — api() surfaces the
-// message, callers show it as a board note, Play still works).
+// only the shared best-times board does. daily_times is live on
+// Supabase; if a fresh environment has not run the migration the
+// server answers 503 daily_board_unavailable and the board
+// degrades to local-best-only (dailyBoard.js decides when that
+// specific message may show, and dedupes it within a panel).
 export function fetchDaily(date) {
     return api(date ? `/api/daily?date=${encodeURIComponent(date)}`
         : '/api/daily');
@@ -488,7 +498,7 @@ export function openDailyMap(openerOverride) {
         } catch (err) {
             if (seq !== requestSeq || !root.isConnected) return;
             const node = el('div', 'cm-note cm-error',
-                `Board unavailable: ${err.message}`);
+                dailyBoardErrorMessage(err));
             node.setAttribute('role', 'status');
             boardBox.replaceChildren(node);
         } finally {
@@ -838,6 +848,10 @@ function showTimedFinishPanel({
     closePanel = activateModal(root, panel, previousOpener, onClose);
 
     let submitted = false;
+    // Submit + board load race each other; the same failure must
+    // not print twice in one panel (the duplicated Daily
+    // "not set up yet" note). First surface claims the message.
+    const errorDeduper = createErrorDeduper();
     async function refreshBoard() {
         boardBox.setAttribute('aria-busy', 'true');
         try {
@@ -845,7 +859,10 @@ function showTimedFinishPanel({
             if (root.isConnected) boardBox.replaceChildren(timesList(times));
         } catch (err) {
             if (root.isConnected) {
-                const node = el('div', 'cm-note cm-error', err.message);
+                const message = dailyBoardErrorMessage(err);
+                const node = el('div', 'cm-note cm-error',
+                    errorDeduper.claim(message)
+                        ? message : 'No board to show yet.');
                 node.setAttribute('role', 'status');
                 boardBox.replaceChildren(node);
             }
@@ -872,7 +889,9 @@ function showTimedFinishPanel({
         } catch (err) {
             submitted = false;
             submitBtn.disabled = false;
-            status.textContent = err.message;
+            const message = dailyBoardErrorMessage(err);
+            status.textContent = errorDeduper.claim(message)
+                ? message : 'Not submitted — board unavailable.';
             status.classList.add('cm-error');
         }
     }

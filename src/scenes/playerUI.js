@@ -88,7 +88,7 @@ export default class PlayerUI extends Phaser.Scene {
         };
         this._moneyHandler = (v) => {
             const money = GameManager.power.money
-            this.scoreText.text = 'Source: ' + (money) + '\n' + getRank(money);
+            if (this.scoreText) this.scoreText.text = 'Source: ' + (money) + '\n' + getRank(money);
         };
         this.player.on('updateHealth', this._healthHandler);
         this.player.on('moneyChanged', this._moneyHandler);
@@ -101,6 +101,35 @@ export default class PlayerUI extends Phaser.Scene {
     }
 
     create() {
+        // Editor play-test snap-back stops this scene (it otherwise
+        // lives forever, re-init'd per level): display objects from
+        // the previous run were destroyed on shutdown, so every
+        // cached reference must go or setWeaponIcon/healthBoxUpdate
+        // touch dead objects ('sys' of undefined). Nulling here —
+        // before init's handlers can fire — makes stop/start safe.
+        this.leftWeaponIcon = null;
+        this.rightWeaponIcon = null;
+        this.leftWeaponBox = null;
+        this.rightWeaponBox = null;
+        this.scoreText = null;
+        this.fpsText = null;
+        this.healthBg = null;
+        this.healthBox = null;
+        this.textBox = null;
+        this._cdLeft = undefined;
+        this._cdRight = undefined;
+        this.events.once('shutdown', () => {
+            this.leftWeaponIcon = null;
+            this.rightWeaponIcon = null;
+            this.leftWeaponBox = null;
+            this.rightWeaponBox = null;
+            this.scoreText = null;
+            this.fpsText = null;
+            this.healthBg = null;
+            this.healthBox = null;
+            this.textBox = null;
+            this.scale.off('resize', this.resizeUI, this);
+        });
         this.visible = true;
         this.chatting = false;
         this.playerList = [];

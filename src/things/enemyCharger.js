@@ -69,7 +69,7 @@ export default class Charger extends BaseEnemy {
         this.speed = this.walkSpeed;
         this.patrol(now); // inherited edge-aware ground patrol
         const dist = this.distanceToPlayer() ?? Infinity;
-        if (dist < this.chargeRange && now >= this.nextCharge) {
+        if (dist < this.chargeRange && now >= this.nextCharge && this.canSeePlayer()) { // LOS rule
             this.state = 'windup';
             this.stateEnd = now + this.windUp;
             this.facePlayer();

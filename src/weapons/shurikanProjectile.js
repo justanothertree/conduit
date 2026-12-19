@@ -1,6 +1,7 @@
 import { playHitSound } from "../things/soundUtils.js";
 import { changeCollision } from "../myFunctions.js";
 import WeaponProjectile from "./_baseWeaponProjectile.js";
+import { hasLineOfSight, spawnWallSpark } from "../things/combatFeel.js";
 
 export default class ShurikanProjectile extends WeaponProjectile {
     constructor(scene, x, y, player, weapon, chainCount = 0, initialDamage = 1, maxTargets = 1, visualOnly = false) {
@@ -96,6 +97,9 @@ export default class ShurikanProjectile extends WeaponProjectile {
     }
 
     touchWall() {
+        // Bounce is the shurikan's identity — keep it, but spark
+        // so the wall block reads (LOS rule, combatFeel.js).
+        if (!this.visualOnly) spawnWallSpark(this.scene, this.x, this.y);
         this.customBounce();
     }
 
@@ -118,7 +122,9 @@ export default class ShurikanProjectile extends WeaponProjectile {
                 const dy = target.y - this.y;
                 const distance = Math.sqrt(dx * dx + dy * dy);
 
-                if (distance <= range) {
+                // LOS rule: chain hops do not jump through walls.
+                if (distance <= range && hasLineOfSight(this.scene,
+                    this.x, this.y, target.x, target.y)) {
                     validTargets.push({
                         target,
                         distance,

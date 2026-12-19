@@ -83,6 +83,7 @@ add("spawnBellcrab",61,77)
 # C pit floor y74: checkpoint, crab, timed gate, lava hop, key
 rect(walls,68,74,146,83,STONE)         # pit + arena floor, one slab
 checkpoint(72,71); add("spawnBellcrab",79,71); coins(70,82,71)
+add("spawnHarrier",75,66)  # Part 2 mixed room: jump the wave, watch the dive
 platform(74,70,5); shard(76,67)        # rise-4 hop (optional)
 add("spawnSwitch",84,71,[prop("link","string","tollgate"),
     prop("duration","float",8)])

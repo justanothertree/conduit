@@ -19,6 +19,14 @@ import {
 // work like World 3's: touching one records GameManager.checkpoint and
 // the spawnPlayer override below prefers it on restart.
 export const PLAYMAP_KEY = 'conduit-editor-playmap';
+// Cursor play-test start + ghost breadcrumb path, stashed by the
+// editor (duplicated constants in editor.js, same convention as
+// PLAYMAP_KEY). PLAYSTART is consumed on create: {x, y, fromCursor,
+// fresh}. GHOST is written during the run: [[x,y]|null, ...] at
+// 10Hz, null = death/teleport break, capped.
+export const PLAYSTART_KEY = 'conduit-editor-playstart';
+export const GHOST_KEY = 'conduit-editor-ghost';
+const GHOST_CAP = 6000; // 10 minutes at 10Hz
 const TILEMAP_KEY = 'editorLevelMap';
 
 // A minimal valid map, used when the stash is missing/corrupt (e.g.
@@ -96,6 +104,28 @@ let communityRun = null;
 // at spawn (death before any checkpoint) starts a fresh attempt.
 let editorRun = null;
 
+// Ghost breadcrumb recording (editor mode only, never community):
+// module-level so a death-restart keeps appending to the same test
+// run, with a null break at the respawn teleport.
+let ghostPoints = [];
+let ghostLastSample = 0;
+let ghostLastPersist = 0;
+export function flushEditorGhost() { persistGhost(); }
+function persistGhost() {
+    try {
+        localStorage.setItem(GHOST_KEY, JSON.stringify(ghostPoints));
+    } catch { /* storage full/blocked: ghost is a nicety */ }
+}
+function consumePlayStart() {
+    try {
+        const raw = localStorage.getItem(PLAYSTART_KEY);
+        localStorage.removeItem(PLAYSTART_KEY);
+        const start = raw && JSON.parse(raw);
+        if (start && typeof start === 'object') return start;
+    } catch { /* corrupt stash: spawn start */ }
+    return null;
+}
+
 function communityMeta() {
     const match = window.location.hash.match(/^#map=([A-Za-z0-9]+)$/);
     if (!match) return null;
@@ -152,6 +182,18 @@ export default class EditorLevel extends BaseGame {
             GameManager.save();
         });
         const map = loadPlayMap();
+        const playStart = this.communityMap ? null : consumePlayStart();
+        if (playStart?.fresh) {
+            // Fresh in-page entry (snap-back and re-test without a
+            // reload): no stale checkpoint, no half-finished clear
+            // attempt, ghost starts over.
+            editorRun = null;
+            GameManager.checkpoint = null;
+            GameManager.useLastLocation = false;
+            ghostPoints = [];
+            persistGhost();
+        }
+        this._playStart = playStart;
         if (!this.communityMap) {
             const fingerprint = mapFingerprint(map);
             if (!editorRun || editorRun.fingerprint !== fingerprint
@@ -183,12 +225,54 @@ export default class EditorLevel extends BaseGame {
             GameManager.useLastLocation = false;
             this.spawnPlayer(96, 96);
         }
+        // Cursor play-test: drop the player where the editor cursor
+        // was. Never a clean publish attempt (clean spawn->finish
+        // only), and the race clock restarts from here.
+        if (playStart?.fromCursor
+            && Number.isFinite(playStart.x) && Number.isFinite(playStart.y)
+            && this.player) {
+            if (editorRun) { editorRun.clean = false; editorRun.cursorStart = true; }
+            this.player.setPosition(playStart.x, playStart.y);
+            this.player.setVelocity?.(0, 0);
+            GameManager.location.x = playStart.x;
+            GameManager.location.y = playStart.y;
+            this.cameras.main.centerOn(playStart.x, playStart.y);
+            this.setupRaceTimer();
+            ghostPoints.push(null);
+        }
+        // Persist the ghost on every shutdown (death restart, exit
+        // snap-back, scene change) so the editor overlay is current
+        // the moment it reappears.
+        if (!this.communityMap) {
+            this.events.once('shutdown', persistGhost);
+        }
         // Death/respawn restarts the scene and setupRaceTimer zeroed
         // the clock; put back the elapsed run time so dying costs
         // time instead of resetting it.
         if (continuingRun && this.raceTimer) {
             this.raceTime = (performance.now() - communityRun.startedAt) / 1000;
             this.raceTimeText?.setText(this.raceTime.toFixed(2));
+        }
+    }
+
+    update(time, delta) {
+        super.update(time, delta);
+        if (this.communityMap || !this.playerSpawned || !this.player?.active) return;
+        if (time - ghostLastSample < 100) return;
+        ghostLastSample = time;
+        const { x, y } = this.player;
+        const last = [...ghostPoints].reverse().find(Boolean);
+        // Teleport/death-respawn jump: lift the pen.
+        if (last && Math.hypot(x - last[0], y - last[1]) > 400) {
+            ghostPoints.push(null);
+        }
+        ghostPoints.push([Math.round(x), Math.round(y)]);
+        if (ghostPoints.length > GHOST_CAP) {
+            ghostPoints.splice(0, ghostPoints.length - GHOST_CAP);
+        }
+        if (time - ghostLastPersist > 1000) {
+            ghostLastPersist = time;
+            persistGhost();
         }
     }
 
@@ -222,8 +306,11 @@ export default class EditorLevel extends BaseGame {
             } catch { /* storage blocked: publish stays locked */ }
             message = `Clear recorded: ${t.toFixed(2)}s — Publish unlocked in the editor.`;
         } else {
-            message = 'Finished, but that attempt respawned at a '
-                + 'checkpoint — beat it from spawn to unlock Publish.';
+            message = editorRun.cursorStart
+                ? 'Finished from a cursor start — beat it from spawn '
+                    + 'to unlock Publish.'
+                : 'Finished, but that attempt respawned at a '
+                    + 'checkpoint — beat it from spawn to unlock Publish.';
         }
         document.getElementById('editor-clear-banner')?.remove();
         const banner = document.createElement('div');
@@ -266,6 +353,7 @@ export default class EditorLevel extends BaseGame {
                 // before any checkpoint): clean again, clock reset
                 // by setupRaceTimer on this spawn.
                 editorRun.clean = true;
+                editorRun.cursorStart = false;
                 editorRun.started = true;
             }
             super.spawnPlayer(x, y);
@@ -301,12 +389,32 @@ function cornerButton(id, label, top, onClick) {
     document.body.appendChild(btn);
 }
 
-// Returning reloads into #editor, where the autosaved map is
-// exactly as it was left.
-export function installBackToEditorButton() {
-    cornerButton('editor-back-btn', '\u2190 Editor', 10, () => {
-        window.location.href = window.location.pathname + '#editor';
+// Returning: in-page play-tests snap back via onBack (main.js stops
+// the scene, the editor DOM reappears with all state intact — no
+// reload). The standalone #editor-play route reloads into #editor,
+// where the autosaved map is exactly as it was left. P toggles
+// back too (the editor's P started the test), except while typing.
+let backToEditor = null;
+export function installBackToEditorButton(onBack = null) {
+    backToEditor = onBack;
+    cornerButton('editor-back-btn', '\u2190 Editor (P)', 10, () => {
+        if (backToEditor) backToEditor();
+        else window.location.href = window.location.pathname + '#editor';
     });
+    if (!installBackToEditorButton._keyWired) {
+        installBackToEditorButton._keyWired = true;
+        window.addEventListener('keydown', (e) => {
+            if (e.code !== 'KeyP' || e.repeat) return;
+            if (e.target.matches?.('input, select, textarea')) return;
+            if (!document.getElementById('editor-back-btn')) return;
+            if (backToEditor) backToEditor();
+        });
+    }
+}
+export function removeBackToEditorButton() {
+    document.getElementById('editor-back-btn')?.remove();
+    document.getElementById('editor-clear-banner')?.remove();
+    backToEditor = null;
 }
 
 // Community run exits: Home (full reload, so the saved-area boot

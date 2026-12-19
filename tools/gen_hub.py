@@ -1,35 +1,56 @@
 #!/usr/bin/env python3
-"""Hub restoration generator — rebuilds tilemapHome.json from the
-snapshot of Krazay17's original (tools/hub_original.json; commit
-97537dc is absent locally, and per brief the pre-edit file at HEAD
-08372a4 was byte-identical to it).
+"""Hub rethink generator — rebuilds tilemapHome.json from the
+snapshot of Krazay17's original (tools/hub_original.json).
+
+Design (Evan: the previous patchwork — bolted-on basement slab,
+detached wings, crouch undercroft, 25-tile drop shaft — is gone).
+One cohesive home radiating from Josh's core, all on the 32px grid,
+his brick 282 + layer2 decor (685 window / 533 trim / 794 floor
+trim / 625 fill, all tiles he already used):
+
+  * WEST HALL (Worlds 1-6): a single tall hall west of the core at
+    his lower-floor level (floor top y=3360, continuous with his
+    floor), roofed at row 85 like the east wing, six numbered bays
+    (W1 nearest the core, W6 at the west end) divided by hanging
+    arch pilasters you walk under, solid plinth foundation below,
+    bell-tower landmark over the west end. Entry through doorway
+    cuts in his west wall (x50-51) and column (x58-59).
+  * EAST HALL (Worlds 7-10 + Flowline): a full-height lower hall
+    east of the core on his row-128 slab (floor top y=4096) —
+    704px of headroom under its ceiling, no crouching, no drop
+    shaft (the old x116-120 shaft cut is filled back; his tiles
+    there are restored). Reached by a GRAND STAIR descending east
+    from his own floor gap x97-102 (tread 3 tiles, rise 2 tiles,
+    solid stair mass with a 128px-headroom service corridor under
+    it to his old undercroft / portal7), through an arch doorway
+    in his column x131-132. Five bays eastward, Flowline in a
+    wide arch-framed end bay as the finale landmark.
+  * EAST GALLERY above the east hall (floor top y=3040, his
+    row-95 platform extended east, roofed at row 85 to match the
+    west hall): bay rooms with arch doorways, his portal8 inside,
+    entered through a doorway cut in his column x138-139.
+  * Stairwell at the west end (opening x4-5 west of W6,
+    tread-3/rise-2 steps east in the plinth, slab corridor east
+    under the flight) to Josh's old undercroft / portal7;
+    return loop east to the east hall + grand stair.
+  * East steps x107-112 on the spawn platform up toward his
+    row-95 platform / gallery. Return to spawn from the lower
+    floor is the approved flap hop onto his 160px spawn ledge
+    (a stair there would block the lower corridor).
+  * Every required route is walk / fall / ground-jump only
+    (rise <= 2 tiles, tread >= 3, headroom >= body + 1 tile on
+    new geometry; the only sub-128px headroom left is Josh's own
+    under-platform stretch and undercroft underside, flagged in
+    the report). No one-way drops on required routes.
 
 Rules enforced here:
-  * His tiles are never removed or changed, except the explicit
-    DOORWAY_CUTS below (3-tile-high door holes, player body is
-    40.25x87.5px so 96px clears it).
+  * His tiles are never removed or changed except the explicit
+    DOORWAY_CUTS below (2 wide x 4 high = 128px headroom, player
+    body 40.25x87.5px; the east-hall cut removes only row 124,
+    rows 125-127 under his column were already open).
   * New tiles only land on empty cells; merging into an existing
     solid cell keeps his gid untouched.
-  * Locator/spawnPlayer/all objects are copied through unchanged.
-
-Design (all 32px grid, his tile 282 brick + layer2 decor 685
-window / 533 trim, tapered undersides like his islands):
-  * West wing corridor (floor top y=3360, joining his lower
-    floor) with floor alcoves for Worlds 3/8/5/7/2/1: each
-    portal centre is 160px above the floor, so the thoroughfare
-    passes under its 140px box and a jump enters it. Doorway
-    cuts in his west wall x50-51 and column x58-59 connect the
-    wing; a ledge tower in his style caps the west end.
-  * East wing floor (top y=3360) east of the tutorial platform,
-    doorway cut in his column x131-132 to a step up to that
-    platform, drop gap x174-176 down to the south wing.
-  * South undercroft wing on his row-128 slab (floor top
-    y=4096), reached by the drop-shaft cut x116-120 rows105-109
-    in his east lower floor: World 10 / World 6 / World 4 floor
-    alcoves (portals 160px above the floor), the Flowline
-    platform (top y=3872, step east, corridor passing under
-    it), and the World 9 room at the east end, 1780px east of
-    the tutorial portal.
+  * Locator/spawnPlayer/all objects copied through unchanged.
 
 Usage: python3 tools/gen_hub.py [--check]
 """
@@ -42,17 +63,24 @@ SNAPSHOT = f"{REPO}/tools/hub_original.json"
 
 BRICK = 282                      # his only wall tile
 BRICK_V = 0xA0000000 | 282       # rotated variant he uses on walls
-BRICK_U = 0xC0000000 | 282       # flipped variant (undersides)
 WINDOW = 685                     # layer2 decor he uses in the hill
 TRIM = 533                       # layer2 decor trim row
+FLOOR_TRIM = 794                 # layer2 floor trim (his row 104)
+FILL = 625                       # layer2 interior fill (his hill)
 
-# The ONLY removals of his tiles: doorway holes, 2 wide x 3 high.
+# The ONLY removals of his tiles: doorway holes, 2 wide x 4 high.
 DOORWAY_CUTS = (
-    [(x, y) for x in (50, 51) for y in (102, 103, 104)]      # west wall -> west wing
-    + [(x, y) for x in (58, 59) for y in (102, 103, 104)]    # column -> World 2 pocket
-    + [(x, y) for x in (131, 132) for y in (102, 103, 104)]  # column -> tutorial step
-    + [(x, y) for x in (116, 117, 118, 119, 120) for y in (105, 106, 107, 108, 109)]  # drop hole -> east undercroft
+    [(x, y) for x in (50, 51) for y in (101, 102, 103, 104)]    # west wall -> west hall
+    + [(x, y) for x in (58, 59) for y in (101, 102, 103, 104)]  # column -> shops corridor
+    + [(x, 124) for x in (131, 132)]                            # column -> east hall (125-127 already open)
+    + [(x, y) for x in (138, 139) for y in (91, 92, 93, 94)]    # column -> east gallery
 )
+
+# Portal bay centres (tile x), mirrored in Home.js portalData.
+WEST_BAYS = [43, 36, 29, 22, 15, 8]        # W1..W6, east -> west
+EAST_BAYS = [144, 154, 164, 174, 184]      # W7..W10, Flowline
+# (Flowline bay stops short of Josh's spawnPortal pair object at
+# x6255 on the slab, which teleports to the top of the east wall.)
 
 
 def build():
@@ -80,81 +108,99 @@ def build():
             for x in range(x0, x1 + 1):
                 put(layer, x, y, gid)
 
-    def wall(x0, x1, y_top, y_bot=104, door=True):
-        """Partition wall with a 3-tile doorway gap at rows 102-104."""
-        rect("walls", x0, x1, y_top, 101 if door else y_bot, BRICK_V)
-        if not door:
-            rect("walls", x0, x1, 102, y_bot, BRICK_V)
+    def bay_decor(cx, floor_row):
+        """Window behind the portal + floor trim, per bay."""
+        for x in (cx - 1, cx):
+            for y in (floor_row - 7, floor_row - 6):
+                put("layer2", x, y, WINDOW)
 
-    # ---- west wing corridor + tapered underside (his island style)
-    rect("walls", 4, 57, 105, 106)
-    rect("walls", 6, 55, 107, 107, BRICK_U)
-    rect("walls", 8, 53, 108, 108, BRICK_U)
-    rect("walls", 10, 51, 109, 109, BRICK_U)
-    rect("walls", 12, 49, 110, 110, BRICK_U)
+    # ================= WEST HALL (W1-W6, floor top 3360) =========
+    rect("walls", 4, 49, 105, 106)              # hall floor (his level)
+    rect("walls", 52, 57, 105, 106)             # pocket floor to shops corridor
+    rect("walls", 4, 49, 107, 127, BRICK_V)     # solid plinth to his slab
+    rect("walls", 2, 3, 86, 104, BRICK_V)       # west end wall
+    rect("walls", 3, 51, 85, 85)                # roof (merges into his hill)
+    rect("walls", 11, 49, 84, 84)               # parapet
+    # Bell-tower landmark over the west end (decor, no entry).
+    rect("walls", 4, 5, 76, 84, BRICK_V)
+    rect("walls", 9, 10, 76, 84, BRICK_V)
+    rect("walls", 3, 11, 75, 75)                # tower cap
+    for x in (6, 7):
+        for y in (79, 80):
+            put("layer2", x, y, WINDOW)
+    rect("layer2", 6, 8, 76, 84, FILL)          # tower face fill
+    # Hanging arch pilasters between bays (walk under: bottom
+    # 3168, headroom 192px above the hall floor).
+    for bx in (11, 18, 25, 32, 39):
+        rect("walls", bx, bx + 1, 86, 98, BRICK_V)
+    for cx in WEST_BAYS:
+        bay_decor(cx, 105)
+        put("layer2", cx, 112, WINDOW)          # plinth window
+    # Stairwell at the west end down to Josh's old undercroft
+    # (portal7): floor opening x4-5 west of the W6 bay (no portal
+    # box above it, thoroughfare to W6 does not cross it),
+    # tread-3/rise-2 steps descending east in the plinth to his
+    # slab, then a 128px corridor east through the plinth under
+    # the flight. Return loop is east through the undercroft to
+    # the east hall + grand stair. Carving only removes our
+    # floor/plinth tiles.
+    def carve(x0, x1, y0, y1):
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                layers["walls"][y * W + x] = 0
+    carve(4, 5, 105, 108)                       # opening + channel
+    for k in range(10):
+        x0 = 4 + 3 * k
+        top_row = 109 + 2 * k                   # top 3488 + 64k
+        carve(x0, x0 + 2, 107, top_row - 1)     # channel above step
+        rect("walls", x0, x0 + 2, top_row, top_row + 1)
+        rect("walls", x0, x0 + 2, top_row + 2, 123, BRICK_V)
+    carve(34, 49, 124, 127)                     # plinth corridor east
+    rect("layer2", 6, 49, 104, 104, FLOOR_TRIM)
+    rect("layer2", 6, 49, 87, 87, TRIM)         # trim under roof beam
+    rect("layer2", 6, 49, 108, 108, TRIM)       # plinth trim
 
-    # ---- ledge tower, west end (wide alternating ledges, rise 64px)
-    wall(4, 5, 86, door=False)          # tower west wall
-    rect("walls", 3, 5, 85, 85)         # cap slab
-    rect("walls", 12, 13, 86, 92, BRICK_V)  # tower east arch (open below)
-    rect("walls", 11, 14, 85, 85)
-    # Wide alternating ledges up the tower, rise 64px
-    for i, (lx0, lx1) in enumerate(((6,10),(9,13),(6,10),(9,13),(6,10),(9,13))):
-        rect("walls", lx0, lx1, 103 - 2 * i, 104 - 2 * i)
-    rect("walls", 4, 8, 90, 91)         # tower platform (top 2880)
-    put("layer2", 4, 92, WINDOW)
+    # (No plaza steps west of the spawn platform: a stair there
+    # blocks the lower corridor east-west and its top step is a
+    # 192px wall from the east side. Josh's spawn platform is a
+    # 160px ledge over the lower floor — the approved mid-air
+    # flap hop back up to it is the return, corridor stays open.)
+    # East steps on the spawn platform -> jump east to his row-95
+    # platform (top 3040); the gap x113-118 east of them stays
+    # open as the drop to the lower floor / tutorial corridor.
+    rect("walls", 105, 108, 98, 99)             # step top 3136
+    rect("walls", 109, 112, 96, 97)             # step top 3072
 
-    # ---- west floor alcoves W3/W8/W5/W7 (portals in Home.js,
-    #      160px above the corridor floor; labels/braziers there)
-    # ---- World 2 floor alcove in the pocket west of his column
-    # x58-59: portal 160px above the corridor floor, thoroughfare
-    # passes under its box, a jump enters it (like W6/W4).
-    put("layer2", 53, 100, WINDOW)
+    # ================= GRAND STAIR (plaza gap -> east hall) ======
+    # Descends east from his floor gap x97-102: tread 3, rise 2,
+    # 11 steps from floor 3360 to his slab 4096. Solid mass under
+    # the flight east of x102, with a service corridor (rows
+    # 124-127, 128px headroom) under it to his old undercroft.
+    for k in range(11):
+        x0 = 97 + 3 * k
+        top_row = 107 + 2 * k                   # top 3424 + 64k
+        rect("walls", x0, x0 + 2, top_row, top_row + 1)
+        if k >= 2:
+            rect("walls", x0, x0 + 2, top_row + 2, 123, BRICK_V)
 
-    # ---- World 1 floor alcove off the west lower corridor:
-    # portal 160px above the floor, thoroughfare passes under
-    # its box, a jump enters it. Arches frame the alcove.
-    for ax in (68, 77):
-        rect("walls", ax, ax + 1, 92, 98, BRICK_V)
-        rect("walls", ax - 1, ax + 2, 91, 91)
-        put("layer2", ax, 95, WINDOW)
-    # ---- stair to his row-95 platform (bridges over tutorial portal)
-    rect("walls", 110, 112, 103, 104)   # stair step (top 3296)
-    rect("walls", 113, 115, 101, 102)   # stair step (top 3232)
-    # (no step at x116-118: it would pin against his platform face;
-    # jump east from the x113-115 step to the ledge over tutorial)
-
-    # ---- east wing floor + tutorial step; south undercroft wing
-    rect("walls", 133, 173, 105, 106)
-    rect("walls", 177, 186, 105, 106)   # drop gap x174-176 to south undercroft
-    # South undercroft: corridor on his row-128 slab passes
-    # under his tapered underside (bottom 4000 at x131-132).
-    # W6/W4 floor alcoves: portals 160px above the floor, the
-    # corridor passes under their boxes toward World 9.
-    # Flowline platform (top 3872) + step east;
-    # corridor passes under the platform toward World 9.
-    rect("walls", 155, 159, 121, 122)
-    rect("walls", 160, 161, 124, 125)   # step east of platform (top 3968)
-    for x in range(155, 160):
-        put("layer2", x, 122, TRIM)
-    rect("walls", 165, 166, 112, 123, BRICK_V)  # W9 room partition, door 124-127
-    put("layer2", 165, 116, WINDOW)
-    rect("walls", 186, 187, 105, 127, BRICK_V)
-    rect("walls", 133, 135, 104, 104)   # step up to tutorial platform (top 3328)
-    # ---- World 10 floor alcove in the south undercroft corridor,
-    # west of World 6 (portal in Home.js, 160px above the row-128
-    # floor; the thoroughfare to W6/W4/W9 passes under its box).
-    # Additive only: an arch cap + trim under his tapered
-    # underside and a window behind the portal — no doorway cut
-    # needed, the corridor itself is the entry, and none of his
-    # tiles are touched (put() merges into his cells unchanged).
-    rect("walls", 123, 128, 119, 119)   # alcove arch cap
-    for x in range(123, 129):
-        put("layer2", x, 120, TRIM)
-    put("layer2", 126, 121, WINDOW)
-    wall(186, 187, 88, door=False)      # east end wall
-    rect("walls", 185, 188, 87, 87)
-    put("layer2", 186, 92, WINDOW)
+    # ================= EAST HALL (W7-W10 + Flowline) =============
+    # Ceiling = gallery floor (top 3040); hall floor is his slab
+    # (top 4096): 1056px tall, pilasters hang to 3552.
+    rect("walls", 140, 197, 95, 96)             # ceiling / gallery floor
+    rect("walls", 140, 197, 85, 85)             # gallery roof (west height)
+    rect("walls", 196, 197, 86, 94, BRICK_V)    # gallery east end wall
+    for bx in (149, 159, 169, 179, 188):
+        rect("walls", bx, bx + 1, 86, 90, BRICK_V)    # gallery columns
+        rect("walls", bx, bx + 1, 97, 110, BRICK_V)   # hall pilasters
+        # gallery arch doorway gap rows 91-94 (128px) between them
+    rect("walls", 195, 196, 97, 110, BRICK_V)   # east end arch pilaster
+    for cx in EAST_BAYS:
+        bay_decor(cx, 128)
+    rect("layer2", 133, 197, 127, 127, FLOOR_TRIM)
+    rect("layer2", 140, 197, 87, 87, TRIM)      # gallery trim under roof
+    rect("layer2", 140, 197, 98, 98, TRIM)      # hall trim under ceiling
+    for cx in EAST_BAYS:                        # gallery windows
+        put("layer2", cx, 92, WINDOW)
 
     # ---- doorway cuts in his tiles (the only removals)
     for x, y in DOORWAY_CUTS:

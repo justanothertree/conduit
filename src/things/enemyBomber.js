@@ -135,7 +135,8 @@ export default class Bomber extends BaseEnemy {
         }
         if (!this.player || this.windingUp) return;
         const now = this.scene.time.now;
-        if (now >= this.nextDrop && this.distanceToPlayer() < this.dropRange) {
+        if (now >= this.nextDrop && this.distanceToPlayer() < this.dropRange
+            && this.canSeePlayer()) { // LOS rule: no bombing through walls
             // Telegraph: flash bright so the drop is fair to dodge —
             // the bomb falls where the player WAS, so moving sideways
             // during the flash is the whole counterplay.

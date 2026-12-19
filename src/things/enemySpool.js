@@ -1,5 +1,6 @@
 import BaseEnemy from "./_baseEnemy.js";
 import { playSound } from "./soundUtils.js";
+import { firstWallHit, hasLineOfSight } from "./combatFeel.js";
 
 // WORLD 10 — the Spool: a wound ball of pink thread on stubby
 // feet that shuffles the braid galleries. When a player is on
@@ -134,7 +135,9 @@ export default class Spool extends BaseEnemy {
             if (p && now >= this.cooldownUntil && this.body.blocked.down) {
                 const dx = p.x - this.x, dy = p.y - this.coreY();
                 if (Math.abs(dx) > 80 && Math.abs(dx) < 400
-                    && Math.abs(dy) < 170) {
+                    && Math.abs(dy) < 170
+                    // LOS rule: no threading through a wall.
+                    && hasLineOfSight(this.scene, this.x, this.coreY(), p.x, p.y)) {
                     // Locked NOW: stepping off the line during
                     // the windup is the counter. The thread runs
                     // from the core through the player's centre,
@@ -145,6 +148,13 @@ export default class Spool extends BaseEnemy {
                         x2: this.x + dx / len * Spool.REACH,
                         y2: this.coreY() + dy / len * Spool.REACH,
                     };
+                    // Clip the thread at the first wall past the
+                    // player: the snap never reaches through solid
+                    // tiles (guest rows carry the clipped endpoint).
+                    const clip = firstWallHit(this.scene,
+                        this.thread.x1, this.thread.y1,
+                        this.thread.x2, this.thread.y2);
+                    if (clip) { this.thread.x2 = clip.x; this.thread.y2 = clip.y; }
                     this.mode = 'windup';
                     this.windupUntil = now + Spool.WINDUP_MS;
                     this.setTexture('spoolWound');

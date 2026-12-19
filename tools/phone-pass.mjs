@@ -630,6 +630,18 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     await page.waitForFunction(
       () => !document.getElementById('community-finish'), null, { timeout: 5000 })
       .catch(() => fail(D, 'daily-finish', 'close button did not close the panel'));
+    // --- Boss Arena menu (Part 2) ----------------------------------
+    await page.goto(`${base}/?scene=BossArena`,
+      { waitUntil: 'load', timeout: 30000 });
+    await page.waitForFunction(() => {
+      const g = window.__conduitGame;
+      return g?.scene.isActive('BossArena')
+        && g.scene.getScene('BossArena').player
+        && document.getElementById('boss-arena-menu');
+    }, null, { timeout: 30000 });
+    await page.waitForTimeout(400);
+    await audit(page, D, 'boss-arena-menu', '#boss-arena-menu');
+    await shot(page, D, '09-boss-arena-menu');
   } catch (e) {
     fail(D, 'flow', e.message.split('\n')[0]);
     await shot(page, D, '99-failure-state').catch(() => {});

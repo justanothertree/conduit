@@ -3,6 +3,7 @@ import { playHitSound, playSound } from "../things/soundUtils.js";
 import { world3PickCooldownMult, world3PickDamageMult } from "../things/world3Picks.js";
 import { world6ModCooldownMult, world6ModDamageMult } from "../things/world6Mods.js";
 import { relicCooldownMult, relicDamageMult } from "../things/relics.js";
+import { firstWallHit, hasLineOfSight, spawnWallSpark } from "../things/combatFeel.js";
 
 export default class WeaponBase {
     constructor(scene, player, baseDamage = 1) {
@@ -203,7 +204,21 @@ export default class WeaponBase {
 
     fireRayAttack(data) {
         const groups = this.scene.attackableGroups;
-        const RectRay = this.polygonRay(data, data.rayThickness);
+        // LOS rule (combatFeel.js): the melee ray truncates at the
+        // first solid wall — no hitting through walls — and sparks
+        // there so the block reads. rayTrackEnd weapons (whip)
+        // track data.end directly; the wall point replaces it for
+        // this tick only, the stored ray is untouched.
+        const wallHit = firstWallHit(this.scene,
+            data.start.x, data.start.y, data.end.x, data.end.y);
+        let rayData = data;
+        if (wallHit) {
+            spawnWallSpark(this.scene, wallHit.x, wallHit.y);
+            rayData = { ...data, end: wallHit,
+                vector: { x: wallHit.x - data.start.x, y: wallHit.y - data.start.y },
+                distance: Math.hypot(wallHit.x - data.start.x, wallHit.y - data.start.y) };
+        }
+        const RectRay = this.polygonRay(rayData, data.rayThickness);
 
         // Reuse a single graphics object (was leaking one per frame).
         if (!this.scene.graphics) {
@@ -235,7 +250,11 @@ export default class WeaponBase {
                 const distanceToTarget = Math.sqrt(dx * dx + dy * dy);
 
                 // skip far targets
-                if (distanceToTarget > data.distance + 200) return;
+                if (distanceToTarget > rayData.distance + 200) return;
+                // Corner case the truncated AABB can still touch:
+                // a target whose centre is behind a wall is safe.
+                if (wallHit && !hasLineOfSight(this.scene,
+                    data.start.x, data.start.y, target.x, target.y)) return;
 
                 // line trace
                 if (Phaser.Geom.Intersects.RectangleToRectangle(bounds, RectRay)) {

@@ -208,6 +208,29 @@ try {
     const boss = [...scene.spawnManager.netEnemies.values()]
       .find((e) => e.netType === 'boss9');
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // Combat feel + LOS rule (Part 2): duck in camp sees the
+    // player on its level, not through the camp floor slab; a
+    // landed hit flashes + records; an enemy fireball dies on
+    // the floor instead of passing through it.
+    const duck = [...scene.spawnManager.netEnemies.values()]
+      .find((e) => e.netType === 'duck');
+    let losClear = false, losBlocked = false, hitFlash = false;
+    let bulletWall = false;
+    if (duck) {
+      scene.player.setPosition(duck.x - 200, duck.y);
+      losClear = duck.canSeePlayer(scene.player) === true;
+      scene.player.setPosition(duck.x, duck.y + 320);
+      losBlocked = duck.canSeePlayer(scene.player) === false;
+      scene.player.setPosition(duck.x - 200, duck.y);
+      const hits0 = scene._combatFeelStats?.hits ?? 0;
+      duck.TakeDamage(0, 0, 1, 0, false, false);
+      hitFlash = duck.tintFill === true
+        && (scene._combatFeelStats?.hits ?? 0) > hits0;
+      const fb = duck.spawnFireball(duck.x, duck.y, 90, 500);
+      await sleep(700);
+      bulletWall = !!fb && !fb.active
+        && (scene._combatFeelStats?.wallSparks ?? 0) >= 1;
+    }
     // Stand on first crumble bridge (tile 61,70 centre x, top
     // 70*32). Park every enemy first: the Spitter ~160px west
     // knocks the player off before the 0.9s timer ends, which
@@ -229,9 +252,13 @@ try {
       dropped = scene.player.y > 70 * 32 + 40
         || scene.puzzleBus?.pieces.some((p) => p.state === 'gone');
     }
-    return { boss: !!boss, dropped };
+    return { boss: !!boss, dropped, losClear, losBlocked, hitFlash, bulletWall };
   });
   for (const [name, ok] of [['boss9 present', w4.boss],
+      ['LOS clear on same level', w4.losClear],
+      ['LOS blocked through floor slab', w4.losBlocked],
+      ['hit flash + confirmation recorded', w4.hitFlash],
+      ['enemy fireball dies on wall', w4.bulletWall],
       ['crumble floor drops player', w4.dropped]]) {
     console.log(`  ${ok ? 'ok' : 'FAIL'} World4: ${name}`);
     if (!ok) failures.push(`World4: ${name}`);
@@ -534,6 +561,29 @@ try {
       sawWaves = !!crab._sawWaves;
       waveRows = !!crab._waveRows;
     }
+    // Detached-wave regression: a rung wave keeps tolling while
+    // the caster is hit-stunned (preUpdate used to return on
+    // aiBlocked() before tickWaves, freezing the crest).
+    let waveTicksStunned = false;
+    if (crab) {
+      scene.time.timeScale = 1;
+      crab.mode = 'recoil';
+      crab.recoilUntil = scene.time.now + 60000;
+      crab.waves = [{ x: crab.x + 100, dir: 1,
+        floorY: crab.floorY(), born: scene.time.now }];
+      crab.stunned = true;
+      scene.player.setPosition(crab.x - 300, crab.y);
+      scene.player.setVelocity(0, 0);
+      const wx0 = crab.waves[0].x;
+      await sleep(500);
+      waveTicksStunned = crab.waves.length === 1
+        && crab.waves[0].x > wx0 + 60;
+      crab.waves = [];
+      crab.stunned = false;
+      crab.mode = 'scuttle';
+      crab.cooldownUntil = scene.time.now + 60000;
+      scene.time.timeScale = 4;
+    }
     // Arena entry (hall floor tile 124,71 — between the P1
     // column slots): intro + lock, column telegraph rows, then
     // the open-core window; damage only lands while open.
@@ -578,8 +628,8 @@ try {
     }
     return {
       boss: !!boss, crab: !!crab, sawWindup, windupRow, sawWaves,
-      waveRows, arenaLock, sawTele, teleRows, sawOpen, guardedHit,
-      openHit,
+      waveRows, waveTicksStunned, arenaLock, sawTele, teleRows,
+      sawOpen, guardedHit, openHit,
     };
   });
   for (const [name, ok] of [['boss16 present', w8.boss],
@@ -588,6 +638,7 @@ try {
       ['bellcrab windup constructs row', w8.windupRow],
       ['bellcrab tolls waves both ways', w8.sawWaves],
       ['bellcrab wave constructs rows', w8.waveRows],
+      ['bellcrab waves tick while caster stunned', w8.waveTicksStunned],
       ['arena intro + lock', w8.arenaLock],
       ['column telegraph', w8.sawTele],
       ['column telegraph constructs rows', w8.teleRows],
@@ -653,7 +704,52 @@ try {
       sawStar = !!strider._sawStar;
       starRow = !!strider._starRow;
     }
+    // Detached-shard regression: a dropped shard keeps falling
+    // while the caster is hit-stunned (preUpdate used to return
+    // on aiBlocked() before tickStar, freezing it mid-column).
+    let starTicksStunned = false;
+    if (strider) {
+      const fy = strider.floorY();
+      strider.mode = 'recoil';
+      strider.recoilUntil = scene.time.now + 60000;
+      strider.star = { x: strider.x + 200, y: fy - 400, floorY: fy };
+      strider.stunned = true;
+      scene.player.setPosition(strider.x - 300, strider.y);
+      scene.player.setVelocity(0, 0);
+      const sy0 = strider.star.y;
+      await sleep(400);
+      starTicksStunned = !!strider.star
+        && strider.star.y > sy0 + 100;
+      strider.star = null;
+      strider.stunned = false;
+      strider.mode = 'stride';
+      strider.cooldownUntil = scene.time.now + 60000;
+    }
     scene.time.timeScale = 4;
+    // Record from inside preUpdate, installed BEFORE arena
+    // entry: at timeScale 4 the 1100ms telegraph is 275ms real
+    // and a headless stall can jump past it between entry and
+    // wrapper install (live/open still seen, telegraph missed).
+    let sawTele = false;
+    let teleRows = false;
+    let sawLive = false;
+    if (boss) {
+      const origPre = boss.preUpdate.bind(boss);
+      boss.preUpdate = (t, d) => {
+        origPre(t, d);
+        if (boss.mode === 'tele') {
+          boss._sawTele = true;
+          const rows = boss.netConstructs();
+          if (rows.length >= 2 && rows.every((r) => r[3] === 0)) {
+            boss._teleRows = true;
+          }
+        }
+        if (boss.mode === 'live'
+          && boss.netConstructs().some((r) => r[3] === 1)) {
+          boss._sawLive = true;
+        }
+      };
+    }
     // Arena entry (floor tile 126,61, west corner): intro +
     // lock, moon telegraph/live rows, then the eclipse window;
     // damage only lands while open.
@@ -663,9 +759,6 @@ try {
     const arenaLock = !!boss && boss.introShown === true
       && Array.isArray(boss._arenaLockZones)
       && boss._arenaLockZones.length > 0;
-    let sawTele = false;
-    let teleRows = false;
-    let sawLive = false;
     let sawOpen = false;
     let guardedHit = null;
     let openHit = null;
@@ -677,17 +770,9 @@ try {
           && boss.health === hp0;
       for (let i = 0; i < 110 && !sawOpen; i++) {
         await sleep(400);
-        if (boss.mode === 'tele') {
-          sawTele = true;
-          const rows = boss.netConstructs();
-          if (rows.length >= 2 && rows.every((r) => r[3] === 0)) {
-            teleRows = true;
-          }
-        }
-        if (boss.mode === 'live'
-          && boss.netConstructs().some((r) => r[3] === 1)) {
-          sawLive = true;
-        }
+        sawTele = sawTele || !!boss._sawTele;
+        teleRows = teleRows || !!boss._teleRows;
+        sawLive = sawLive || !!boss._sawLive;
         if (boss.mode === 'open') {
           sawOpen = true;
           const before = boss.health;
@@ -703,8 +788,8 @@ try {
     }
     return {
       boss: !!boss, strider: !!strider, sawWindup, windupRow,
-      sawStar, starRow, arenaLock, sawTele, teleRows, sawLive,
-      sawOpen, guardedHit, openHit,
+      sawStar, starRow, starTicksStunned, arenaLock, sawTele,
+      teleRows, sawLive, sawOpen, guardedHit, openHit,
     };
   });
   for (const [name, ok] of [['boss17 present', w9.boss],
@@ -713,6 +798,7 @@ try {
       ['strider windup constructs row', w9.windupRow],
       ['strider drops star shard', w9.sawStar],
       ['strider star constructs row', w9.starRow],
+      ['strider shard ticks while caster stunned', w9.starTicksStunned],
       ['arena intro + lock', w9.arenaLock],
       ['moon telegraph', w9.sawTele],
       ['moon telegraph constructs rows', w9.teleRows],
@@ -845,6 +931,218 @@ try {
       ['damage lands while open', w10.openHit]]) {
     console.log(`  ${ok ? 'ok' : 'FAIL'} World10: ${name}`);
     if (!ok) failures.push(`World10: ${name}`);
+  }
+  // --- Boss Arena: menu, practice kill, gauntlet sequence ---
+  const baErrors = await bootScene(page, 'BossArena');
+  if (baErrors.length) failures.push(`BossArena boot: ${baErrors.join(' | ')}`);
+  const ba = await page.evaluate(async () => {
+    const scene = window.__conduitGame.scene.getScene('BossArena');
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    scene.time.timeScale = 4;
+    scene.player.health = 999;
+    scene.player.iFrame = true;
+    const menu = document.getElementById('boss-arena-menu');
+    const btns = [...(menu?.querySelectorAll('button') ?? [])];
+    const menuOk = !!menu && menu.style.display !== 'none'
+      && btns.length === 9
+      && btns.every((b) => b.getBoundingClientRect().height >= 44);
+    // Practice: Sniper spawns, intro locks on entry, kill returns
+    // the menu and pays nothing.
+    const money0 = scene.player.money ?? null;
+    scene.startPractice(0);
+    await sleep(300);
+    const boss = scene.currentBoss;
+    const spawned = !!boss && boss.netType === 'boss9' && !boss.dead;
+    scene.player.setPosition(700, 1080);
+    scene.player.setVelocity(0, 0);
+    await sleep(600);
+    const locked = boss?.introShown === true
+      && (boss._arenaLockZones?.length ?? 0) > 0;
+    boss?.die(scene.player);
+    let menuBack = false;
+    for (let i = 0; i < 20 && !menuBack; i++) {
+      await sleep(250);
+      const m = document.getElementById('boss-arena-menu');
+      menuBack = !!m && m.style.display !== 'none';
+    }
+    const noPay = money0 === null || scene.player.money === money0;
+    // Practice: Glasswright (boss19, seventh roster boss) —
+    // ring telegraph/live rows, kiln window, guarded outside it.
+    scene.startPractice(6);
+    await sleep(300);
+    const gw = scene.currentBoss;
+    const gwSpawned = !!gw && gw.netType === 'boss19' && !gw.dead;
+    let gwTele = false, gwTeleRows = false, gwLive = false;
+    let gwOpen = false, gwGuarded = null, gwOpenHit = null;
+    if (gw) {
+      const origPre = gw.preUpdate.bind(gw);
+      gw.preUpdate = (t, d) => {
+        origPre(t, d);
+        if (gw.mode === 'tele') {
+          gw._sawTele = true;
+          const rows = gw.netConstructs();
+          if (rows.length >= 1 && rows.every((r) => r[3] === 0)) {
+            gw._teleRows = true;
+          }
+        }
+        if (gw.mode === 'live'
+          && gw.netConstructs().some((r) => r[3] === 1)) {
+          gw._sawLive = true;
+        }
+      };
+      scene.player.setPosition(700, 1080);
+      scene.player.setVelocity(0, 0);
+      await sleep(600);
+      const hp0 = gw.health;
+      gwGuarded = gw.mode === 'open' ? null
+        : gw.TakeDamage(0, 0, 10, 0, false, false) === false
+          && gw.health === hp0;
+      for (let i = 0; i < 120 && !gwOpen; i++) {
+        await sleep(300);
+        gwTele = gwTele || !!gw._sawTele;
+        gwTeleRows = gwTeleRows || !!gw._teleRows;
+        gwLive = gwLive || !!gw._sawLive;
+        if (gw.mode === 'open') {
+          gwOpen = true;
+          const before = gw.health;
+          gwOpenHit = gw.TakeDamage(0, 0, 10, 0, false, false) === true
+            && gw.health === before - 10;
+        }
+        scene.player.health = 999;
+        if (gw.mode !== 'open') {
+          scene.player.setPosition(700, 1080);
+          scene.player.setVelocity(0, 0);
+        }
+      }
+      gw.die(scene.player);
+      for (let i = 0; i < 20; i++) {
+        await sleep(250);
+        const m = document.getElementById('boss-arena-menu');
+        if (m && m.style.display !== 'none') break;
+      }
+    }
+    // Cinder (Glasswright signature enemy): LOS-gated windup,
+    // ignited ring rows, hit-flash, detached ring through stun.
+    scene.time.timeScale = 1;
+    const cinder = scene.spawnManager.spawnCinder(520, 1080);
+    let cinderWindup = false, cinderWindupRow = false;
+    let cinderRing = false, cinderRingRow = false;
+    let cinderLos = false, cinderFlash = false, cinderStunTick = false;
+    if (cinder) {
+      const origPre = cinder.preUpdate.bind(cinder);
+      cinder.preUpdate = (t, d) => {
+        origPre(t, d);
+        if (cinder.mode === 'windup') {
+          cinder._sawWindup = true;
+          if (cinder.netConstructs().some((r) => r[3] === 1)) {
+            cinder._windupRow = true;
+          }
+        }
+        if (cinder.ring) {
+          cinder._sawRing = true;
+          if (cinder.netConstructs().some((r) => r[3] === 2)) {
+            cinder._ringRow = true;
+          }
+        }
+      };
+      for (let i = 0; i < 60
+        && !(cinder._sawWindup && cinder._sawRing); i++) {
+        // Pin both: a patrolling cinder dragged the pinned
+        // player into the divider wall and out of the world,
+        // restarting the scene under the evaluate (gauntlet
+        // then ran on a stale scene and spawned nothing).
+        cinder.setPosition(520, cinder.y);
+        cinder.setVelocity(0, 0);
+        scene.player.setPosition(300, 1080);
+        scene.player.setVelocity(0, 0);
+        scene.player.health = 999;
+        scene.player.iFrame = true;
+        await sleep(150);
+      }
+      cinderWindup = !!cinder._sawWindup;
+      cinderWindupRow = !!cinder._windupRow;
+      cinderRing = !!cinder._sawRing;
+      cinderRingRow = !!cinder._ringRow;
+      scene.player.setPosition(300, 1080);
+      cinderLos = cinder.canSeePlayer(scene.player) === true;
+      const hp0 = cinder.health;
+      cinderFlash = cinder.TakeDamage(0, 0, 1, 0, false, false) === true
+        && cinder.health === hp0 - 1 && cinder.isTinted;
+      // Detached ring keeps ticking while the caster is stunned.
+      cinder.ring = { x: cinder.x, y: cinder.coreY(),
+        until: scene.time.now + 60000 };
+      cinder.stunned = true;
+      await sleep(300);
+      cinderStunTick = !!cinder.ring
+        && (cinder.ringG?.commandBuffer?.length ?? 0) > 0;
+      cinder.ring = null;
+      cinder.stunned = false;
+      cinder.deactivate();
+      scene.spawnManager.netEnemies.delete(cinder.netId);
+    }
+    scene.time.timeScale = 4;
+    scene.player.health = 999;
+    scene.player.iFrame = true;
+    scene.player.setPosition(300, 1080);
+    scene.player.setVelocity(0, 0);
+    // Gauntlet: seven bosses in order, best time saved at the end.
+    scene.startGauntlet();
+    const order = [];
+    for (let i = 0; i < 7; i++) {
+      // Poll for the live boss (fixed sleeps flaked under load:
+      // the 2200ms scene-time spawn gap is 550ms real at
+      // timeScale 4 only while frames actually run).
+      let b = null;
+      for (let j = 0; j < 120; j++) {
+        await sleep(250);
+        b = scene.currentBoss;
+        if (b && !b.dead && b.active
+          && order[order.length - 1] !== b.netType) break;
+        b = null;
+      }
+      if (!b) break;
+      order.push(b.netType);
+      scene.player.health = 999;
+      b.die(scene.player);
+    }
+    let save = {};
+    for (let i = 0; i < 40; i++) {
+      await sleep(250);
+      save = JSON.parse(localStorage.getItem('webConduitSave') || '{}');
+      if ((save.flags?.bossRushBestMs ?? 0) > 0) break;
+    }
+    return {
+      menuOk, spawned, locked, menuBack, noPay, order,
+      gwSpawned, gwTele, gwTeleRows, gwLive, gwOpen, gwGuarded,
+      gwOpenHit, cinderWindup, cinderWindupRow, cinderRing,
+      cinderRingRow, cinderLos, cinderFlash, cinderStunTick,
+      best: save.flags?.bossRushBestMs ?? 0,
+    };
+  });
+  for (const [name, ok] of [['menu with 9 44px+ buttons', ba.menuOk],
+      ['practice Sniper spawns', ba.spawned],
+      ['arena intro + lock on entry', ba.locked],
+      ['menu returns after practice kill', ba.menuBack],
+      ['no bounty paid in arena', ba.noPay],
+      ['practice Glasswright spawns', ba.gwSpawned],
+      ['ring telegraph', ba.gwTele],
+      ['ring telegraph constructs rows', ba.gwTeleRows],
+      ['rings ignite live', ba.gwLive],
+      ['kiln core opens after volleys', ba.gwOpen],
+      ['Glasswright shielded outside open window', ba.gwGuarded === true],
+      ['Glasswright damage lands while open', ba.gwOpenHit],
+      ['cinder winds up (LOS-gated)', ba.cinderWindup && ba.cinderLos],
+      ['cinder windup constructs row', ba.cinderWindupRow],
+      ['cinder ring ignites', ba.cinderRing],
+      ['cinder ring constructs row', ba.cinderRingRow],
+      ['cinder hit-flash on damage', ba.cinderFlash],
+      ['cinder ring ticks while caster stunned', ba.cinderStunTick],
+      [`gauntlet order boss9,14,15,16,17,18,19 (got ${ba.order.join(',')})`,
+        JSON.stringify(ba.order) === JSON.stringify(
+          ['boss9', 'boss14', 'boss15', 'boss16', 'boss17', 'boss18', 'boss19'])],
+      ['gauntlet best saved', ba.best > 0]]) {
+    console.log(`  ${ok ? 'ok' : 'FAIL'} BossArena: ${name}`);
+    if (!ok) failures.push(`BossArena: ${name}`);
   }
 } finally {
   await browser.close();

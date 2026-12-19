@@ -87,6 +87,7 @@ shard(104,26); shard(122,26)
 # timed gate, then the arena key door
 rect(walls,122,52,146,55,STONE)
 shard(124,48); add("spawnBellcrab",134,49); shard(138,48)
+add("spawnSpool",129,49)  # Part 2 mixed room: spool diagonal + bellcrab wave
 coins(126,141,49)
 add("spawnSwitch",140,49,[prop("link","string","loomgate"),
     prop("duration","float",8)])
@@ -181,7 +182,7 @@ names=[o["name"] for o in objects]
 for req in ["spawnPlayer","spawnFinishLine","spawnBoss18","spawnKey"]:
     if names.count(req)!=1: errors.append(req)
 if names.count("spawnDoor")!=2: errors.append("doors")
-if names.count("spawnSpool")!=3: errors.append("spools")
+if names.count("spawnSpool")!=4: errors.append("spools")
 if "spawnPortal" in names: errors.append("portal present")
 sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__))))
 import map_clearance

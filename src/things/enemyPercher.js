@@ -147,7 +147,7 @@ export default class Percher extends BaseEnemy {
                 const dx = p.x - this.x, dy = p.y - this.y;
                 // Wake when the player is below-ish and in range —
                 // it guards the route under its ledge, not the sky.
-                if (Math.hypot(dx, dy) < 460 && dy > -80) {
+                if (Math.hypot(dx, dy) < 460 && dy > -80 && this.canSeePlayer(p)) { // LOS rule
                     this.mode = 'windup';
                     this.windupUntil = now + 700;
                     this.setTexture('percherAwake');

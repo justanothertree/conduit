@@ -376,8 +376,19 @@ export default class Boss17 extends BaseEnemy {
         this.drawEdgeIndicators(orbs);
         const g = this.orbG;
         g.clear();
-        const cx = this.isRemote ? this.x : this.centreX();
-        const cy = this.isRemote ? this.y : this.centreY();
+        // The orbit ellipse is centred on the ARENA centre on
+        // every client — never on the sprite. A guest puppet
+        // lerps to the host's body, which sinks to the floor for
+        // the eclipse window and roars there on a phase change;
+        // centring the dashed telegraph on this.y drew the whole
+        // orbit ~150-200px too low for guests after a floor
+        // phase roar, while the moon rows (judged damage) stayed
+        // on the true orbit. The arena bounds are computed from
+        // the same tilemap on activate, so centreX/centreY agree
+        // host and guest. Recorded for the mp-test regression.
+        const cx = this.centreX();
+        const cy = this.centreY();
+        this.lastOrbitCentre = { x: cx, y: cy };
         // Dashed orbit ellipse: the exact path the moons sweep.
         g.lineStyle(3, Boss17.COLOR, telegraph ? 0.75 : 0.4);
         const SEG = 72;
@@ -391,9 +402,9 @@ export default class Boss17 extends BaseEnemy {
                 cy + Math.sin(a1) * this.orbitRY());
         }
         for (const o of orbs) {
-            // Spoke from the sphere to each moon.
+            // Spoke from the sphere itself to each moon.
             g.lineStyle(3, 0x94a3b8, telegraph ? 0.5 : 0.35);
-            g.lineBetween(cx, cy, o.x, o.y);
+            g.lineBetween(this.x, this.y, o.x, o.y);
             if (telegraph) {
                 g.fillStyle(Boss17.COLOR, 0.16)
                     .fillCircle(o.x, o.y, Boss17.ORB_R);

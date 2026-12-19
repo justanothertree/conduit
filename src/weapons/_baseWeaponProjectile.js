@@ -1,4 +1,5 @@
 import { playHitSound } from "../things/soundUtils.js";
+import { spawnWallSpark } from "../things/combatFeel.js";
 
 export default class WeaponProjectile extends Phaser.Physics.Arcade.Sprite {
     constructor(scene, x, y, id = 'shurikan', player, weapon) {
@@ -37,7 +38,12 @@ export default class WeaponProjectile extends Phaser.Physics.Arcade.Sprite {
         if (this.destroyOnHit) this.destroy();
     }
 
-    touchWall() { }
+    touchWall() {
+        // LOS rule: shots stop at solid walls with a spark, the
+        // same read as the melee ray (shurikan overrides: bounce).
+        spawnWallSpark(this.scene, this.x, this.y);
+        if (this.destroyOnHit) this.destroy();
+    }
 
     enemyHit(enemy, stunDuration = 300) {
         if (!this.canHit(enemy)) return;

@@ -5,8 +5,11 @@
 // walls2 (lava), and an objects layer of spawn* markers. Paint/erase
 // tiles, place objects from a palette, autosave to localStorage,
 // export/import .json, load a shipped level as a starting point, and
-// play-test via ?scene=EditorLevel#editor-play (see
-// src/scenes/EditorLevel.js). Share/upload is deliberately not in v1.
+// play-test in place: main.js boots Phaser lazily on first Play
+// and hides this DOM; snap-back stops the scene and re-shows it, so
+// map/camera/palette/undo state never leaves memory (no reload).
+// The old ?scene=EditorLevel#editor-play route still works as a
+// fallback. See src/scenes/EditorLevel.js.
 //
 // A DOM/canvas editor (not a Phaser scene) because the game doesn't
 // boot at all on #editor — main.js checks the hash first — and canvas
@@ -38,6 +41,13 @@ const AUTOSAVE_KEY = 'conduit-editor-map';
 // Must match PLAYMAP_KEY in src/scenes/EditorLevel.js (duplicated so
 // the editor doesn't import the Phaser scene graph).
 const PLAYMAP_KEY = 'conduit-editor-playmap';
+// Must match PLAYSTART_KEY / GHOST_KEY in EditorLevel.js: where a
+// cursor play-test starts, and the last test run's breadcrumb path
+// (world-px points, null = teleport/death break) for the ghost
+// overlay. localStorage so the ghost also survives the old
+// reload route.
+const PLAYSTART_KEY = 'conduit-editor-playstart';
+const GHOST_KEY = 'conduit-editor-ghost';
 const TILE_LAYERS = ['layer1', 'walls', 'layer2', 'walls2']; // draw order
 const SHIPPED_MAPS = [
     'tilemapHome', 'tilemap1', 'tilemap2', 'tilemap3', 'tilemap4',
@@ -75,8 +85,10 @@ const OBJECT_TYPES = [
     ['spawnPercher', 'Percher', '#94a3b8', 'PE', '🗿', 'Percher enemy (statue gargoyle — telegraphed dive)'],
     ['spawnSerpent', 'Serpent', '#a3e635', 'SE', '🐍', 'Coil Serpent enemy (hooded — telegraphed arc lunge)'],
     ['spawnBellcrab', 'Bellcrab', '#facc15', 'BC', '🦀', 'Bellcrab enemy (bell shell — tolls floor shockwaves both ways; jump them)'],
-    ['spawnStrider', 'Strider', '#e2e8f0', 'ST', '🔭', 'Astrolabe Strider enemy (tripod star-globe — marks a column, drops a star shard; sidestep)'],
-    ['spawnSpool', 'Spool', '#f472b6', 'SP', '🧶', 'Spool enemy (thread ball — dashed thread line snaps; step off the line)'],
+    ['spawnStrider', 'Strider', '#e2e8f0', 'SR', '🔭', 'Astrolabe Strider enemy (tripod star-globe — marks a column, drops a star shard; sidestep)'],
+    ['spawnSpool', 'Spool', '#f472b6', 'SO', '🧶', 'Spool enemy (thread ball — dashed thread line snaps; step off the line)'],
+    ['spawnCinder', 'Cinder', '#fb923c', 'CI', '🔥', 'Cinder enemy (kiln imp — dashed ring ignites; step inside or outside it)'],
+    ['spawnSunman', 'Sunman', '#fde047', 'SU', '☀', 'Sunman enemy (homing sun sprite)'],
     ['spawnBoss', 'Boss', '#ef4444', 'B1', '👑', 'Flowline boss'],
     ['spawnBoss2', 'Warden', '#ef4444', 'B2', '🤖', 'Iron Warden boss'],
     ['spawnMiniboss', 'Bombardier', '#f97316', 'MB', '✈', 'Bombardier miniboss'],
@@ -96,6 +108,7 @@ const OBJECT_TYPES = [
     ['spawnBoss16', 'Bellwright', '#facc15', 'BW', '🔔', 'Bellwright boss — resonance columns: stand between them, hit the open core'],
     ['spawnBoss17', 'Orrery', '#e2e8f0', 'OR', '🪐', 'Orrery boss — moons sweep a telegraphed orbit; hit the eclipse core'],
     ['spawnBoss18', 'Loomweaver', '#f472b6', 'LW', '🧵', 'Loomweaver boss — warp threads snap wall to wall; hit the shuttle core'],
+    ['spawnBoss19', 'Glasswright', '#34d399', 'GW', '🫙', 'Glasswright boss — ring bands ignite around the arena; stand inside or outside, hit the kiln core'],
     ['spawnSourceBlock', 'Source block', '#cbd5e1', 'SB', '▦', 'Source block'],
     ['spawnSwitch', 'Switch', '#facc15', 'LV', '🕹', 'Lever switch — link id matches its door; duration>0 = timed'],
     ['spawnPressurePlate', 'Pressure plate', '#fb923c', 'PP', '▬', 'Plate: on while stood on — link id matches its door'],
@@ -124,24 +137,25 @@ const OBJECT_CATEGORIES = [
         'spawnKey', 'spawnSpikes', 'spawnCrumbleFloor']],
     ['Enemies', ['spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
         'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
-        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool']],
+        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnSunman']],
     ['Bosses', ['spawnBoss', 'spawnBoss2', 'spawnMiniboss', 'spawnBoss3', 'spawnBoss4',
         'spawnBoss5', 'spawnBoss6', 'spawnBoss7', 'spawnBoss8',
-        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18']],
+        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19']],
 ];
 
 // Race mode (map property mode='race'): no enemies/bosses — the
 // palette tabs hide and publish lints. Mirror of ENEMY_SPAWN_NAMES
-// in server/mapValidation.js (keep in sync; includes spawnSunman,
-// which has no palette button but can arrive via import).
+// in server/mapValidation.js (keep in sync). Every name here is
+// placeable from the Enemies/Bosses palette tabs — audited against
+// the SPAWN_ALLOWLIST registry by tools/test_editor.mjs.
 const ENEMY_SPAWN_NAMES = new Set([
     'spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
     'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
-    'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool',
+    'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder',
     'spawnSunman', 'spawnMiniboss',
     'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
     'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
-    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18',
+    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19',
 ]);
 
 // Set the Tiled mode property, preserving other map properties.
@@ -352,6 +366,120 @@ export function computeClearance(map) {
     return flags;
 }
 
+// ---------- inline validation ----------
+
+// Fast, non-blocking lint surfaced in the palette while editing.
+// Errors would break play/publish; warnings are playable but
+// probably not intended. Mirrors the server rules that matter
+// here (race enemy ban incl. Floodwarden, size/object caps) plus
+// spawn/finish sanity and link pairing. Pure: map + clearance in,
+// [{level, msg}] out. User text never enters messages unescaped —
+// names come from the fixed palette/allowlist vocabulary, and the
+// one free-form value (an unknown imported object name) is
+// truncated and rendered via textContent by the caller.
+export function validateEditorMap(map, clearance = new Map()) {
+    const issues = [];
+    const err = (msg) => issues.push({ level: 'error', msg });
+    const warn = (msg) => issues.push({ level: 'warn', msg });
+    const objs = map.layers.find((l) => l.name === 'objects')?.objects ?? [];
+    const byName = (n) => objs.filter((o) => o.name === n);
+    const spawns = byName('spawnPlayer');
+    const finishes = byName('spawnFinishLine');
+    if (!spawns.length) err('No spawn placed');
+    if (spawns.length > 1) err(`${spawns.length} spawns placed (only one is used)`);
+    if (!finishes.length) warn('No finish line (needed to publish)');
+    if (finishes.length > 1) warn(`${finishes.length} finish lines placed`);
+
+    const data = (name) => map.layers.find((l) => l.name === name)?.data ?? [];
+    const walls = data('walls');
+    const walls2 = data('walls2');
+    const tileAt = (arr, o) => {
+        const tx = Math.floor(o.x / TILE);
+        const ty = Math.floor(o.y / TILE);
+        return tx >= 0 && ty >= 0 && tx < map.width && ty < map.height
+            ? arr[ty * map.width + tx] : 0;
+    };
+    for (const o of spawns) {
+        if (tileAt(walls, o)) err('Spawn is inside a wall');
+        if (tileAt(walls2, o)) err('Spawn is inside lava');
+    }
+    for (const o of finishes) {
+        if (tileAt(walls, o)) warn('Finish is inside a wall');
+        if (tileAt(walls2, o)) warn('Finish is inside lava');
+    }
+    const oob = objs.filter((o) => o.x < 0 || o.y < 0
+        || o.x > map.width * TILE || o.y > map.height * TILE);
+    if (oob.length) warn(`${oob.length} object${oob.length === 1 ? '' : 's'} outside the map`);
+
+    const known = new Set(OBJECT_TYPES.map(([n]) => n));
+    const unknown = [...new Set(objs.map((o) => o.name)
+        .filter((n) => !known.has(n)))];
+    for (const n of unknown.slice(0, 3)) {
+        warn(`Unknown object "${String(n).slice(0, 32)}" (ignored in game)`);
+    }
+
+    const mode = mapMode(map);
+    if (mode === 'race') {
+        const bad = objs.filter((o) => ENEMY_SPAWN_NAMES.has(o.name));
+        if (bad.length) {
+            const names = [...new Set(bad.map((o) =>
+                OBJECT_LABEL[o.name] || o.name))];
+            err(`Race map: ${bad.length} enemy/boss object`
+                + `${bad.length === 1 ? '' : 's'} (${names.slice(0, 4).join(', ')}`
+                + `${names.length > 4 ? ', …' : ''}) — remove to publish`);
+        }
+    }
+
+    // Portal pairing: consecutive placements link 1<->2, 3<->4, ...
+    const portals = byName('spawnPortal');
+    if (portals.length % 2 === 1) {
+        warn(`${portals.length} portals (odd — one has no pair)`);
+    }
+    // Link pairing for switch/plate/door/key.
+    const prop = (o, n) => (o.properties || []).find((p) => p.name === n)?.value;
+    const triggers = new Set(objs
+        .filter((o) => o.name === 'spawnSwitch' || o.name === 'spawnPressurePlate')
+        .map((o) => prop(o, 'link')).filter(Boolean));
+    const doorLinks = new Set(byName('spawnDoor')
+        .map((o) => prop(o, 'link')).filter(Boolean));
+    const keyLinks = new Set(byName('spawnKey')
+        .map((o) => prop(o, 'link')).filter(Boolean));
+    for (const link of doorLinks) {
+        if (!triggers.has(link)) warn(`Door "${link}" has no switch/plate`);
+    }
+    for (const link of triggers) {
+        if (!doorLinks.has(link)) warn(`Switch/plate "${link}" opens no door`);
+    }
+    for (const o of byName('spawnDoor')) {
+        const key = prop(o, 'key');
+        if (key && !keyLinks.has(key)) warn(`Locked door needs key "${key}" (none placed)`);
+    }
+    const cpIndex = byName('spawnCheckpoint').map((o) => prop(o, 'index'));
+    if (new Set(cpIndex).size !== cpIndex.length) {
+        warn('Duplicate checkpoint index');
+    }
+    const shardIds = byName('spawnShard').map((o) => prop(o, 'id')).filter(Boolean);
+    if (new Set(shardIds).size !== shardIds.length) {
+        warn('Duplicate shard id');
+    }
+
+    // Server publish caps (server/mapValidation.js): editing a
+    // bigger map is fine, publishing it is not — say so early.
+    if (map.width > 200 || map.height > 400 || map.width * map.height > 80000) {
+        warn(`Map ${map.width}×${map.height} exceeds publish size cap (200×400)`);
+    }
+    if (objs.length > 2000) warn(`${objs.length} objects exceeds publish cap (2000)`);
+
+    if (clearance.size) {
+        const kinds = {};
+        for (const kind of clearance.values()) kinds[kind] = (kinds[kind] || 0) + 1;
+        const parts = Object.entries(kinds)
+            .map(([k, n]) => `${n} ${k}`).join(', ');
+        warn(`Clearance: ${parts} (red/orange overlay)`);
+    }
+    return issues;
+}
+
 // ---------- editor ----------
 
 export function initEditor() {
@@ -363,7 +491,8 @@ export function initEditor() {
       <div class="ed-bar">
         <span class="ed-title">Level editor</span>
         <span data-mode-badge hidden style="flex:none;font-size:11px;font-weight:800;letter-spacing:1px;color:#66ffee;border:1px solid #66ffee;border-radius:999px;padding:2px 8px;"></span>
-        <button class="ed-play" data-act="play">▶ Play</button>
+        <button class="ed-play" data-act="play" title="Play-test from spawn (P)">▶ Play</button>
+        <button class="ed-play" data-act="play-cursor" title="Play-test from cursor / view centre (Shift+P)">▶ Cursor</button>
         <button data-act="undo" title="Undo (Ctrl+Z)" aria-label="Undo">↩</button>
         <button data-act="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↪</button>
         <span class="ed-spacer"></span>
@@ -383,6 +512,7 @@ export function initEditor() {
         <div class="ed-row ed-cat-row" data-row="categories"></div>
         <div class="ed-row ed-objects-row" data-row="objects"></div>
         <div class="ed-row ed-dir-row" data-row="direction" hidden></div>
+        <div class="ed-row ed-validation" data-row="validation" aria-live="polite"></div>
         <div class="ed-row">
           <span class="ed-status"></span>
         </div>
@@ -429,6 +559,7 @@ export function initEditor() {
     const canvas = root.querySelector('canvas.ed-map');
     const ctx = canvas.getContext('2d');
     const statusEl = root.querySelector('.ed-status');
+    const validationEl = root.querySelector('[data-row="validation"]');
     const fileInput = root.querySelector('input[type=file]');
     const picker = root.querySelector('.ed-picker');
     const pickerCanvas = picker.querySelector('canvas');
@@ -457,6 +588,22 @@ export function initEditor() {
     let hoverTile = null;
     const cam = { x: 0, y: 0, zoom: 1 }; // x,y = world px at canvas centre
     let clearance = computeClearance(map);
+    // Last play-test breadcrumb path (see GHOST_KEY). Shown in edit
+    // mode so a jump that barely made it / a death spot is visible
+    // while fixing the map. Cleared when a different map replaces
+    // this one; replaced by the next test run.
+    function loadGhost() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(GHOST_KEY));
+            if (!Array.isArray(raw)) return [];
+            return raw.slice(0, 6000).map((pt) => (
+                Array.isArray(pt) && Number.isFinite(pt[0]) && Number.isFinite(pt[1])
+                    ? [pt[0], pt[1]] : null));
+        } catch { return []; }
+    }
+    let ghostPoints = loadGhost();
+    let showGhost = true;
+    let playing = false;
     const undoStack = [];
     const redoStack = [];
 
@@ -508,12 +655,33 @@ export function initEditor() {
         refreshButtons();
     }
 
+    function refreshValidation() {
+        const issues = validateEditorMap(map, clearance);
+        validationEl.replaceChildren();
+        if (!issues.length) {
+            const ok = document.createElement('span');
+            ok.className = 'ed-issue ed-issue-ok';
+            ok.textContent = '✓ No issues';
+            validationEl.appendChild(ok);
+            return;
+        }
+        for (const issue of issues) {
+            const chip = document.createElement('span');
+            chip.className = `ed-issue ed-issue-${issue.level}`;
+            // textContent only: messages can carry an imported
+            // object's name (untrusted map input).
+            chip.textContent = `${issue.level === 'error' ? '✕' : '⚠'} ${issue.msg}`;
+            validationEl.appendChild(chip);
+        }
+    }
+
     let clearanceTimer = null;
     function afterEdit() {
         autosave();
         clearTimeout(clearanceTimer);
         clearanceTimer = setTimeout(() => {
             clearance = computeClearance(map);
+            refreshValidation();
             setStatus();
             requestRender();
         }, 150);
@@ -534,6 +702,9 @@ export function initEditor() {
             + (showClearance
                 ? `${issues} clearance issue${issues === 1 ? '' : 's'}`
                 : 'clearance overlay off')
+            + (ghostPoints.some(Boolean)
+                ? ` · ghost ${ghostPoints.filter(Boolean).length} pts${showGhost ? '' : ' (hidden)'}`
+                : '')
             + (hoverTile ? ` · tile ${hoverTile.x},${hoverTile.y}` : '')
             + (extra ? ` · ${extra}` : '');
     }
@@ -663,6 +834,47 @@ export function initEditor() {
                 ctx.strokeStyle = kind === 'headroom' ? '#ef4444' : '#f97316';
                 ctx.lineWidth = 2 / cam.zoom;
                 ctx.strokeRect(tx * TILE + 1, ty * TILE + 1, TILE - 2, TILE - 2);
+            }
+        }
+
+        // Ghost breadcrumb of the last play-test run: polyline +
+        // markers, green start dot, pink end X. Null points are
+        // death/teleport breaks — the line lifts there.
+        if (showGhost && ghostPoints.length > 1) {
+            ctx.strokeStyle = 'rgba(102,255,238,0.85)';
+            ctx.lineWidth = 3 / cam.zoom;
+            ctx.setLineDash([8 / cam.zoom, 6 / cam.zoom]);
+            ctx.beginPath();
+            let pen = false;
+            for (const pt of ghostPoints) {
+                if (!pt) { pen = false; continue; }
+                if (!pen) { ctx.moveTo(pt[0], pt[1]); pen = true; }
+                else ctx.lineTo(pt[0], pt[1]);
+            }
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = 'rgba(102,255,238,0.9)';
+            ghostPoints.forEach((pt, i) => {
+                if (pt && i % 10 === 0) {
+                    ctx.beginPath();
+                    ctx.arc(pt[0], pt[1], 4 / cam.zoom, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            });
+            const pts = ghostPoints.filter(Boolean);
+            if (pts.length) {
+                ctx.fillStyle = '#4ade80';
+                ctx.beginPath();
+                ctx.arc(pts[0][0], pts[0][1], 7 / cam.zoom, 0, Math.PI * 2);
+                ctx.fill();
+                const [ex, ey] = pts[pts.length - 1];
+                const r = 8 / cam.zoom;
+                ctx.strokeStyle = '#f472b6';
+                ctx.lineWidth = 3 / cam.zoom;
+                ctx.beginPath();
+                ctx.moveTo(ex - r, ey - r); ctx.lineTo(ex + r, ey + r);
+                ctx.moveTo(ex + r, ey - r); ctx.lineTo(ex - r, ey + r);
+                ctx.stroke();
             }
         }
 
@@ -1133,6 +1345,16 @@ export function initEditor() {
             showClearance = !showClearance;
             refreshButtons(); setStatus(); requestRender();
         });
+    const ghostBtn = addButton(toolsRow, 'Ghost',
+        'Toggle last play-test path overlay', () => {
+            showGhost = !showGhost; refreshButtons(); setStatus(); requestRender();
+        });
+    const clearGhostBtn = addButton(toolsRow, 'Clear ghost',
+        'Discard the last play-test path', () => {
+            ghostPoints = [];
+            try { localStorage.removeItem(GHOST_KEY); } catch { /* ignore */ }
+            refreshButtons(); setStatus(); requestRender();
+        });
     addButton(toolsRow, '−', 'Zoom out', () => zoomStep(1 / 1.3));
     addButton(toolsRow, '+', 'Zoom in', () => zoomStep(1.3));
     addButton(toolsRow, 'Fit', 'Fit map / jump to spawn', fitCamera);
@@ -1149,6 +1371,7 @@ export function initEditor() {
     const categoriesRow = root.querySelector('[data-row="categories"]');
     rowLabel(categoriesRow, 'Place');
     let activeCategory = 'Basics';
+    let paletteQuery = '';
     const categoryButtons = {};
     for (const [category] of OBJECT_CATEGORIES) {
         categoryButtons[category] = addButton(categoriesRow, category,
@@ -1170,6 +1393,18 @@ export function initEditor() {
         modeSelect.appendChild(opt);
     }
     categoriesRow.appendChild(modeSelect);
+    // Palette search: filters across all categories by label, spawn
+    // name, or hint (e.g. "bell" finds Bellcrab + Bellwright).
+    const searchInput = document.createElement('input');
+    searchInput.type = 'search';
+    searchInput.placeholder = 'Search objects…';
+    searchInput.setAttribute('aria-label', 'Search placeable objects');
+    searchInput.className = 'ed-search';
+    searchInput.addEventListener('input', () => {
+        paletteQuery = searchInput.value.trim().toLowerCase();
+        refreshCategory();
+    });
+    categoriesRow.appendChild(searchInput);
     const pubModeSelect = root.querySelector('[data-pub="mode"]');
     const modeBadge = root.querySelector('[data-mode-badge]');
     function refreshModeUI() {
@@ -1221,8 +1456,18 @@ export function initEditor() {
     function refreshCategory() {
         const inCategory = new Set(
             OBJECT_CATEGORIES.find(([c]) => c === activeCategory)?.[1] ?? []);
+        const race = mapMode(map) === 'race';
         for (const [name, btn] of Object.entries(objectButtons)) {
-            btn.hidden = !inCategory.has(name);
+            if (paletteQuery) {
+                const meta = OBJECT_TYPES.find(([n]) => n === name);
+                const hay = `${name} ${meta?.[1] ?? ''} ${meta?.[5] ?? ''}`.toLowerCase();
+                // Search crosses categories but never resurrects
+                // enemies/bosses in race mode.
+                btn.hidden = !hay.includes(paletteQuery)
+                    || (race && ENEMY_SPAWN_NAMES.has(name));
+            } else {
+                btn.hidden = !inCategory.has(name);
+            }
         }
         for (const [category, btn] of Object.entries(categoryButtons)) {
             setActive(btn, category === activeCategory);
@@ -1304,6 +1549,9 @@ export function initEditor() {
             paintLayer === 'walls2' && brushGid === LAVA_GID);
         tilesBtn.textContent = `Tiles… (${brushGid})`;
         setActive(gridBtn, showGrid);
+        setActive(ghostBtn, showGhost && ghostPoints.some(Boolean));
+        ghostBtn.disabled = !ghostPoints.some(Boolean);
+        clearGhostBtn.hidden = !ghostPoints.some(Boolean);
         setActive(clearanceBtn, showClearance);
         deleteBtn.disabled = !selected;
         root.querySelector('[data-act="undo"]').disabled = !undoStack.length;
@@ -1348,6 +1596,8 @@ export function initEditor() {
         pushUndo();
         map = normalized;
         selected = null;
+        ghostPoints = [];
+        try { localStorage.removeItem(GHOST_KEY); } catch { /* ignore */ }
         clearance = computeClearance(map);
         initialCamera();
         afterEdit();
@@ -1359,7 +1609,8 @@ export function initEditor() {
         const act = e.target.closest('[data-act]')?.dataset.act;
         if (act === 'undo') undo();
         else if (act === 'redo') redo();
-        else if (act === 'play') play();
+        else if (act === 'play') play(false);
+        else if (act === 'play-cursor') play(true);
         else if (act === 'publish') openPublish();
         else if (act === 'new') {
             const size = prompt('New map size (width×height in tiles):', '100x60');
@@ -1589,19 +1840,53 @@ export function initEditor() {
         }
     });
 
-    function play() {
-        if (!objects().some((o) => o.name === 'spawnPlayer')) {
+    // Instant play-test: stash the map + start point, hide the
+    // editor DOM, and let main.js boot (first time) or restart
+    // (after that) EditorLevel in this same page. Snap-back stops
+    // the scene and re-shows the editor — map, camera, palette,
+    // tool, selection and undo stack are exactly as left, because
+    // none of them ever left this closure. Falls back to the old
+    // reload route if the in-page starter is unavailable.
+    function play(fromCursor) {
+        if (playing) return;
+        if (!fromCursor && !objects().some((o) => o.name === 'spawnPlayer')) {
             if (!confirm('No spawn placed — play anyway from the top-left?')) return;
         }
+        const start = fromCursor
+            ? (hoverTile && inBounds(hoverTile.x, hoverTile.y)
+                ? { x: hoverTile.x * TILE + TILE / 2, y: hoverTile.y * TILE + TILE / 2 }
+                : { x: cam.x, y: cam.y })
+            : null;
         try {
             localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(map));
             localStorage.setItem(PLAYMAP_KEY, JSON.stringify(map));
+            localStorage.setItem(PLAYSTART_KEY, JSON.stringify({
+                ...(start ?? {}), fromCursor: !!start, fresh: true, at: Date.now(),
+            }));
         } catch {
             alert('Could not save the map to browser storage.');
             return;
         }
-        window.location.href =
-            `${window.location.pathname}?scene=EditorLevel#editor-play`;
+        const starter = window.__conduitEditorPlaytest;
+        if (!starter?.start) {
+            window.location.href =
+                `${window.location.pathname}?scene=EditorLevel#editor-play`;
+            return;
+        }
+        playing = true;
+        root.style.display = 'none';
+        starter.start(() => {
+            playing = false;
+            root.style.display = '';
+            ghostPoints = loadGhost();
+            resizeCanvas();
+            refreshButtons();
+            refreshValidation();
+            setStatus(ghostPoints.some(Boolean)
+                ? 'back from play-test — ghost path shown'
+                : 'back from play-test');
+            requestRender();
+        });
     }
 
     // ----- keyboard -----
@@ -1613,6 +1898,7 @@ export function initEditor() {
             closePublish();
             return;
         }
+        if (playing) return; // game owns the keyboard during a test
         if (e.target.matches?.('input, select, textarea')) return;
         if (e.code === 'Space') { spaceDown = true; e.preventDefault(); }
         else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {
@@ -1626,7 +1912,8 @@ export function initEditor() {
             if (selected && isDirectional(selected.name)) {
                 setSelectedDir(dirAngleRad(selected) * 180 / Math.PI + 45);
             }
-        } else if (e.code === 'KeyB') setTool('paint');
+        } else if (e.code === 'KeyP') play(e.shiftKey);
+        else if (e.code === 'KeyB') setTool('paint');
         else if (e.code === 'KeyE') setTool('erase');
         else if (e.code === 'KeyV') setTool('select');
         else if (e.code === 'KeyH') setTool('pan');
@@ -1643,6 +1930,21 @@ export function initEditor() {
     resizeCanvas();
     initialCamera();
     refreshButtons();
+    refreshValidation();
     setStatus();
     requestRender();
+    // Test hook (tools/test_editor.mjs), same spirit as
+    // window.__conduitGame in main.js: read-only state snapshot so
+    // the headless test can prove snap-back preserved everything.
+    window.__conduitEditor = {
+        state: () => ({
+            map: JSON.parse(JSON.stringify(map)),
+            cam: { ...cam }, tool, objectType, activeCategory,
+            paletteQuery, undo: undoStack.length, redo: redoStack.length,
+            ghost: ghostPoints.filter(Boolean).length, showGhost, playing,
+            validation: [...validationEl.children].map((c) => c.textContent),
+        }),
+        play,
+        validate: () => validateEditorMap(map, clearance),
+    };
 }

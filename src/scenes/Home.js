@@ -122,87 +122,81 @@ export default class Home extends BaseGame {
                 tint: 0x00FF00,
                 targetScene: 'LevelYaya1',
             },
-            // Hub-restoration portals (Flowline + Worlds 1-10) sit in
-            // built alcoves — see tools/gen_hub.py for the geometry.
-            // Each portal centre is 88-160px above its alcove floor
-            // (floorY; 160px for floor alcoves, so the thoroughfare
-            // passes under the 140px box and a jump enters it), with
-            // a label 80px above the centre and a brazier at
+            // Hub-rethink portals (tools/gen_hub.py geometry):
+            // WEST HALL Worlds 1-6 at floorY 3360 (W1 nearest the
+            // core, W6 at the west end), EAST HALL Worlds 7-10 +
+            // Flowline at floorY 4096 (Flowline in the wide arch
+            // end bay). Each centre is 160px above its hall floor,
+            // so the thoroughfare passes under the 140px box and a
+            // jump enters it; label 80px above centre, brazier at
             // brazierX on the same floor. Krazay17's nine portals
             // above keep their original positions.
-            // Flowline — raised platform in the south undercroft
-            // wing, step east, corridor passing under it.
-            portalFlow: {
-                x: 5024, y: 3784, floorY: 3872, brazierX: 5120,
-                label: 'FLOWLINE',
-                tex: 'portal3', tint: 0x7CFC00, targetScene: 'LevelFlow',
-            },
-            // World 1 — floor alcove off the west lower corridor.
             portalWorld1: {
-                x: 2320, y: 3200, floorY: 3360, brazierX: 2400,
+                x: 1392, y: 3200, floorY: 3360, brazierX: 1464,
                 label: 'WORLD 1',
                 tex: 'portal3', tint: 0xFF6600, targetScene: 'World1',
             },
-            // World 2 — floor alcove in the pocket west of his
-            // x58-59 column.
             portalWorld2: {
-                x: 1784, y: 3200, floorY: 3360, brazierX: 1712,
+                x: 1168, y: 3200, floorY: 3360, brazierX: 1240,
                 label: 'WORLD 2',
                 tex: 'portal3', tint: 0x00BFFF, targetScene: 'World2',
             },
-            // World 3 — west wing floor alcove, nearest the tower.
             portalWorld3: {
-                x: 624, y: 3200, floorY: 3360, brazierX: 656,
+                x: 944, y: 3200, floorY: 3360, brazierX: 1016,
                 label: 'WORLD 3',
                 tex: 'portal3', tint: 0xFF2D78, targetScene: 'World3',
             },
-            // World 4 — floor alcove in the south undercroft wing,
-            // corridor passing under its box toward World 9.
             portalWorld4: {
-                x: 4832, y: 3936, floorY: 4096, brazierX: 4928,
+                x: 720, y: 3200, floorY: 3360, brazierX: 792,
                 label: 'WORLD 4',
                 tex: 'portal3', tint: 0xF59E0B, targetScene: 'World4',
             },
-            // World 5 — west wing alcove.
             portalWorld5: {
-                x: 1200, y: 3200, floorY: 3360, brazierX: 1232,
+                x: 496, y: 3200, floorY: 3360, brazierX: 568,
                 label: 'WORLD 5',
                 tex: 'portal3', tint: 0x2dd4bf, targetScene: 'World5',
             },
-            // World 6 — floor alcove in the south undercroft wing,
-            // corridor passing under its box toward World 9.
             portalWorld6: {
-                x: 4340, y: 3936, floorY: 4096, brazierX: 4436,
+                x: 272, y: 3200, floorY: 3360, brazierX: 344,
                 label: 'WORLD 6',
                 tex: 'portal3', tint: 0xa78bfa, targetScene: 'World6',
             },
-            // World 7 — west wing alcove, nearest the west wall door.
+            // Boss Arena: west hall, east of World 1 between the
+            // two columns (box clear of solid, floor 3360 like the
+            // west bays, thoroughfare passes under). Additive —
+            // Josh's portals/spawn untouched.
+            portalBossArena: {
+                x: 1760, y: 3200, floorY: 3360, brazierX: 1688,
+                label: 'BOSS ARENA',
+                tex: 'portal3', tint: 0xffd76a, targetScene: 'BossArena',
+            },
             portalWorld7: {
-                x: 1520, y: 3200, floorY: 3360, brazierX: 1568,
+                x: 4624, y: 3936, floorY: 4096, brazierX: 4720,
                 label: 'WORLD 7',
                 tex: 'portal3', tint: 0x22d3ee, targetScene: 'World7',
             },
-            // World 8 — west wing alcove.
             portalWorld8: {
-                x: 1008, y: 3200, floorY: 3360, brazierX: 1040,
+                x: 4944, y: 3936, floorY: 4096, brazierX: 5040,
                 label: 'WORLD 8',
                 tex: 'portal3', tint: 0xfacc15, targetScene: 'World8',
             },
-            // World 9 — south undercroft room at the east end,
-            // 1780px east of the tutorial portal (3980,3260).
             portalWorld9: {
-                x: 5760, y: 4008, floorY: 4096, brazierX: 5872,
+                x: 5264, y: 3936, floorY: 4096, brazierX: 5360,
                 label: 'WORLD 9',
                 tex: 'portal3', tint: 0xe2e8f0, targetScene: 'World9',
             },
-            // World 10 — floor alcove in the south undercroft
-            // corridor west of World 6, under the tapered
-            // underside (arch cap in gen_hub.py); the thoroughfare
-            // to W6/W4/W9 passes under its box.
             portalWorld10: {
-                x: 4032, y: 3936, floorY: 4096, brazierX: 4128,
+                x: 5584, y: 3936, floorY: 4096, brazierX: 5680,
                 label: 'WORLD 10',
                 tex: 'portal3', tint: 0xf472b6, targetScene: 'World10',
+            },
+            // Flowline — wide arch-framed end bay of the east hall,
+            // reached by the grand stair + flat hall floor (walk /
+            // fall / ground-jump only, no step up to the portal).
+            portalFlow: {
+                x: 5904, y: 3936, floorY: 4096, brazierX: 5818,
+                label: 'FLOWLINE',
+                tex: 'portal3', tint: 0x7CFC00, targetScene: 'LevelFlow',
             },
         }
 
@@ -240,6 +234,33 @@ export default class Home extends BaseGame {
                 targets: flame, scaleY: .78, duration: 420,
                 yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
             });
+        });
+
+        // Hall signage / landmarks so the branching reads at a
+        // glance from spawn and at each hall mouth. Positions are
+        // checked against every label/scoreboard rect in
+        // tools/test_hub.mjs (SIGNS mirror below).
+        const SIGNS = [
+            [2600, 3000, '< WEST HALL'],
+            [3700, 3000, 'EAST HALL >'],
+            [1392, 2780, 'WEST HALL - WORLDS 1-6'],
+            [4624, 3480, 'EAST HALL - WORLDS 7-10 + FLOWLINE'],
+            [5600, 2780, 'EAST GALLERY'],
+            [160, 3520, 'OLD WING'],
+            [5904, 3480, 'FLOWLINE'],
+        ];
+        SIGNS.forEach(([sx, sy, text]) => {
+            this.add.text(sx, sy, text, {
+                fontSize: '18px', color: '#ffffff', fontStyle: 'bold',
+                stroke: '#000000', strokeThickness: 4,
+            }).setOrigin(.5).setDepth(6);
+        });
+        // Second brazier flanking the Flowline end bay.
+        const flowFlame = this.add.sprite(6000, 4096 - 52, 'greenFlame')
+            .setScale(.65).setTint(0x7CFC00).setDepth(6);
+        this.tweens.add({
+            targets: flowFlame, scaleY: .78, duration: 420,
+            yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
         });
 
         // One-shot transition guard — reset on every Home entry
@@ -323,6 +344,10 @@ export default class Home extends BaseGame {
                     x = this.portalData['portalWorld6'].x;
                     y = this.portalData['portalWorld6'].y;
                     break;
+                case 'BossArena':
+                    x = this.portalData['portalBossArena'].x;
+                    y = this.portalData['portalBossArena'].y;
+                    break;
                 case 'World7':
                     x = this.portalData['portalWorld7'].x;
                     y = this.portalData['portalWorld7'].y;
@@ -383,24 +408,23 @@ export default class Home extends BaseGame {
 
             // Board is 200x250 from its origin (scoreBoard.js), so
             // the default (+100,-125) spans portalX+100..+300 by
-            // portalY-125..+125. Hub-restoration portals hang their
-            // boards above their own alcove (-100,-385: spans
-            // portalX-100..+100 by portalY-385..-135, clear of the
-            // label at portalY-80) except World 4 (east offset,
-            // clear of the Level1 board), World 6 (west offset,
-            // clear of the stair) and World 2 (shifted 8px west so
-            // the board clears the x58-59 column). tools/test_hub.mjs
-            // checks every label/board pair for overlap.
+            // portalY-125..+125. Hub portals hang their boards
+            // above their own bay (-100,-385: spans portalX-100..
+            // +100 by portalY-385..-135, clear of the label at
+            // portalY-80; bay spacing >= 224px keeps boards apart).
+            // tools/test_hub.mjs checks every label/board/sign
+            // pair for overlap.
             const BOARD_OFFSETS = {
                 LevelFlow: [-100, -385],
                 World1: [-100, -385],
-                World2: [-140, -385],
+                World2: [-100, -385],
                 World3: [-100, -385],
-                World4: [100, -145],
+                World4: [-100, -385],
                 World5: [-100, -385],
                 World6: [-100, -385],
+                BossArena: [-100, -385],
                 World7: [-100, -385],
-                World8: [-100, -650],
+                World8: [-100, -385],
                 World9: [-100, -385],
                 World10: [-100, -385],
             };
