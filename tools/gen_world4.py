@@ -76,6 +76,7 @@ shard(61,66); shard(90,66)
 # lower branch: lava floor under causeway, stairs back up east
 rect(walls2,46,83,58,83,LAVA); rect(walls2,70,83,82,83,LAVA)
 add("spawnBomber",64,80); add("spawnDuck",76,80); shard(64,79)
+add("spawnCharger",70,80)  # Mixed room: charger dash under the bomber, duck east
 coins(48,90,81,3)
 platform(86,82,6); platform(90,80,6); platform(94,78,6)  # rejoin climb
 # upper branch over causeway (optional; rise-4 hops, ground jump

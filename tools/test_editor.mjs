@@ -72,6 +72,15 @@ assert.deepEqual(enemyPalette, [...enemySet].sort());
 passed++; console.log('  ok race ban set == Enemies+Bosses palette');
 ok(enemySet.has('spawnBoss15'), 'Floodwarden (spawnBoss15) banned in race maps');
 
+// Start clearance wiring: cursor and spawn starts in EditorLevel
+// must go through the clearance helper (the browser loop below
+// drives both embedded cases end to end).
+const editorLevelSrc = readFileSync(
+  join(REPO, 'src/scenes/EditorLevel.js'), 'utf8');
+ok(/export function findClearEditorStart/.test(editorLevelSrc)
+  && (editorLevelSrc.match(/_clearEditorStart\(/g) ?? []).length >= 3,
+  'cursor + spawn starts clearance-checked in EditorLevel');
+
 // ---------- browser loop ----------
 const SMOKE_HOME = process.env.CONDUIT_SMOKE_HOME
   || join(homedir(), 'workspace/tools/conduit-smoke');
@@ -311,6 +320,64 @@ try {
   await page.locator('.ed-search').fill('');
   await page.locator('[data-row="categories"] select[aria-label="Map mode"]')
     .selectOption('adventure');
+
+  // Cursor/spawn starts inside solid tiles: nudged to the nearest
+  // clear spot (here: up onto the block), never spawned embedded.
+  // Driven through the standalone #editor-play route with the same
+  // localStorage stash the editor writes, so the start point is
+  // exact instead of mouse/camera dependent. Block: cols 8-24,
+  // rows 22-27 (x 256-800, y 704-896) on the seed floor.
+  console.log('embedded cursor/spawn starts -> nudged clear:');
+  const paintBlock = (map) => {
+    const wallsLayer = map.layers.find((l) => l.name === 'walls');
+    for (let y = 22; y <= 27; y++) {
+      for (let x = 8; x <= 24; x++) wallsLayer.data[y * 60 + x] = 157;
+    }
+    return map;
+  };
+  const stashAndBoot = async (map, start, reload) => {
+    await page.evaluate(({ m, s }) => {
+      localStorage.setItem('conduit-editor-playmap', JSON.stringify(m));
+      localStorage.setItem('conduit-editor-playstart', JSON.stringify(s));
+      localStorage.removeItem('conduit-editor-ghost');
+    }, { m: map, s: start });
+    if (reload) await page.reload({ waitUntil: 'load' });
+    else {
+      await page.goto(`${base}/?scene=EditorLevel#editor-play`,
+        { waitUntil: 'load' });
+    }
+    await page.waitForFunction(() => {
+      const g = window.__conduitGame;
+      return g?.scene.isActive('EditorLevel')
+        && g.scene.getScene('EditorLevel').playerSpawned;
+    }, null, { timeout: 30000 });
+    await page.waitForTimeout(700); // fall + settle on the block
+    return page.evaluate(() => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      return {
+        x: s.player.x, y: s.player.y,
+        bodyBottom: s.player.body.bottom,
+        banner: document.getElementById('editor-clear-banner')
+          ?.textContent ?? '',
+      };
+    });
+  };
+  let pos = await stashAndBoot(paintBlock(seedMap([SPAWN, FINISH])),
+    { x: 528, y: 816, fromCursor: true, fresh: true, at: Date.now() },
+    false);
+  ok(Math.abs(pos.x - 528) < 4 && pos.y < 704 && pos.bodyBottom <= 706,
+    `cursor-in-solid nudged above block (x=${Math.round(pos.x)}, `
+    + `y=${Math.round(pos.y)})`);
+  ok(pos.banner.includes('Cursor spot was inside solid'),
+    'cursor nudge banner shown');
+  pos = await stashAndBoot(
+    paintBlock(seedMap([obj(1, 'spawnPlayer', 528, 816), FINISH])),
+    { fromCursor: false, fresh: true, at: Date.now() }, true);
+  ok(Math.abs(pos.x - 528) < 4 && pos.y < 704 && pos.bodyBottom <= 706,
+    `spawn-in-solid nudged above block (x=${Math.round(pos.x)}, `
+    + `y=${Math.round(pos.y)})`);
+  ok(pos.banner.includes('Spawn was inside solid'),
+    'spawn nudge banner shown');
 
   ok(errors.length === 0, `no page errors (${errors.join('; ') || 'clean'})`);
 } catch (e) {

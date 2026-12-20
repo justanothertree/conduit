@@ -432,7 +432,12 @@ export default class BaseGame extends Phaser.Scene {
     // TileMap wall collisions
     if (this.tilemapColliders?.length) {
       this.tilemapColliders.forEach(({ walls, handler }) => {
-        this.tileCollider1 = this.physics.add.collider(walls, this.weaponGroup, null, (wall, weapon) => {
+        // Phaser tilemap process callbacks receive (sprite, tile)
+        // regardless of collider argument order — naming these
+        // (wall, weapon) meant touchWall/ignoreWall were read off
+        // the tile, so projectiles only stopped by separation and
+        // the sword wave's wall pass-through never engaged.
+        this.tileCollider1 = this.physics.add.collider(walls, this.weaponGroup, null, (weapon, wall) => {
           weapon[handler]?.(wall);
 
           if (weapon.ignoreWall) {

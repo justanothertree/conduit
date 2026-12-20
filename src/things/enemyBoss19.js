@@ -141,6 +141,10 @@ export default class Boss19 extends BaseEnemy {
         this.cycle = 0;
         this.volley = 0;
         this.rings = [];
+        this.barVisible = false;
+        this._hurtAt = {};
+        this._wasShieldDown = false;
+        this.lastEdge = null;
         this.unlockBossArena();
         this.clearConstructs();
         K.computeArena(this, x, y);
@@ -164,8 +168,13 @@ export default class Boss19 extends BaseEnemy {
     // well clear of the first, so inside / between / outside
     // are all real places to stand.
     pattern(n) {
+        // P1 mid ring is 0.86, not 0.82 (provisional): at 0.82
+        // the band bottom clipped a floor-standing player's
+        // head by only ~5px in the Boss Arena geometry — a hit
+        // the ghost band barely showed. 0.86 clips ~25px, so
+        // "step aside" reads off the telegraph.
         const sets = this.phase === 1
-            ? [[0.58], [0.98], [0.82]]
+            ? [[0.58], [0.98], [0.86]]
             : [[0.58, 0.98], [0.7, 1.06], [0.5, 0.86]];
         return [...sets[n % sets.length]];
     }
@@ -182,6 +191,16 @@ export default class Boss19 extends BaseEnemy {
         if (this.isRemote) {
             this.syncRemotePhase(0.66, 0.33);
             this.updateBossBarVisibility();
+            // Guest hit-window cue: the host's float text is
+            // local to the host, so mirror it on the shieldDown
+            // rising edge (the gold open sprite alone is easy to
+            // miss at phone size while dodging rings).
+            if (this.shieldDown && !this._wasShieldDown) {
+                K.floatText(this, 'KILN OPEN — STRIKE', '#fde68a', -120);
+                playSound(this.scene, 'energysound',
+                    { detune: 900, volume: 0.3 });
+            }
+            this._wasShieldDown = this.shieldDown;
             this.tickRemoteConstructs();
             this.setTexture(this.shieldDown ? 'glasswrightOpen' : 'glasswright');
             this.restoreTint();
@@ -251,7 +270,16 @@ export default class Boss19 extends BaseEnemy {
             if (now >= this.modeUntil) {
                 this.clearRings();
                 this.volley++;
-                if (this.volley >= 3) { this.volley = 0; this.mode = 'descend'; }
+                if (this.volley >= 3) {
+                    this.volley = 0;
+                    this.mode = 'descend';
+                    // Window cue starts at the sink, not the
+                    // open: the descent is the travel time a
+                    // corner-camper needs to reach the core
+                    // before the short open clock starts.
+                    K.floatText(this, 'KILN SINKING — GET CLOSE',
+                        '#fde68a', -130);
+                }
                 else this.beginTele(now);
             }
             return;
@@ -298,7 +326,11 @@ export default class Boss19 extends BaseEnemy {
     // R): the band is the union of BAND_R circles on these
     // points, drawn and judged identically.
     ringPoints(cx, cy, R) {
-        const rx = this.ringRX() * R, ry = this.ringRY() * R;
+        return this.ellipsePoints(cx, cy,
+            this.ringRX() * R, this.ringRY() * R);
+    }
+
+    ellipsePoints(cx, cy, rx, ry) {
         const SEG = 72;
         const out = [];
         for (let i = 0; i < SEG; i++) {
@@ -325,7 +357,7 @@ export default class Boss19 extends BaseEnemy {
     // portrait viewport, so a band can sit off-camera. Screen-
     // space edge strips with outward chevrons, inside the safe
     // area and below the boss bar (boss15-18 treatment).
-    drawEdgeIndicators(rings, cx, cy) {
+    drawEdgeIndicators(rings, cx, cy, telegraph = true) {
         if (!this.edgeG?.active) {
             this.edgeG = this.scene.add.graphics()
                 .setDepth(880).setScrollFactor(0);
@@ -337,8 +369,17 @@ export default class Boss19 extends BaseEnemy {
         const left = pts.some((pt) => pt.x + Boss19.BAND_R < view.x + 8);
         const right = pts.some((pt) => pt.x - Boss19.BAND_R > view.x + view.width - 8);
         const top = pts.some((pt) => pt.y + Boss19.BAND_R < view.y + 8);
-        g.setVisible(left || right || top);
-        if (!left && !right && !top) return;
+        // Bottom too: on a short landscape screen (or up a
+        // ledge) the ring's floor arc — the part that sweeps
+        // floor centre — sits below the viewport, and it was
+        // the one direction with no strip (boss14/15 bottom
+        // treatment).
+        const bottom = pts.some(
+            (pt) => pt.y - Boss19.BAND_R > view.y + view.height - 8);
+        // Recorded for the mp/smoke edge-strip assertions.
+        this.lastEdge = { left, right, top, bottom, telegraph };
+        g.setVisible(left || right || top || bottom);
+        if (!left && !right && !top && !bottom) return;
         const W = this.scene.scale.width, H = this.scene.scale.height;
         const ui = this.scene.player?.playerUI;
         const insets = ui?.safeAreaInsets?.()
@@ -351,24 +392,42 @@ export default class Boss19 extends BaseEnemy {
             ?? Math.max(72, insets.top + 27);
         const y0 = topY - 5;
         const y1 = H - insets.bottom;
+        // Telegraph strips are dim with dark chevrons; live
+        // strips go full-bright with white chevrons, matching
+        // the band's own tele->live change — an off-camera
+        // segment must not read the same before and after it
+        // starts judging damage.
+        const stripAlpha = telegraph ? 0.55 : 0.95;
+        const chev = telegraph ? 0x052e22 : 0xffffff;
         for (const [on, x, dir] of [[left, lx, -1], [right, rx, 1]]) {
             if (!on) continue;
-            g.fillStyle(Boss19.COLOR, 0.85)
+            g.fillStyle(Boss19.COLOR, stripAlpha)
                 .fillRect(x - 5, y0, 10, Math.max(0, y1 - y0));
-            g.fillStyle(0x052e22, 0.95);
+            g.fillStyle(chev, 0.95);
             for (let y = y0 + 45; y < y1 - 40; y += 110) {
                 g.fillTriangle(x + dir * 22, y, x + dir * 4, y - 15,
                     x + dir * 4, y + 15);
             }
         }
+        const x0 = insets.left, x1 = W - insets.right;
         if (top) {
-            const x0 = insets.left, x1 = W - insets.right;
-            g.fillStyle(Boss19.COLOR, 0.85)
+            g.fillStyle(Boss19.COLOR, stripAlpha)
                 .fillRect(x0, topY - 5, x1 - x0, 10);
-            g.fillStyle(0x052e22, 0.95);
+            g.fillStyle(chev, 0.95);
             for (let x = x0 + 70; x < x1 - 40; x += 110) {
                 g.fillTriangle(x, topY - 22, x - 15, topY - 4,
                     x + 15, topY - 4);
+            }
+        }
+        if (bottom) {
+            const botY = ui?.edgeStripBottom?.()
+                ?? H - Math.max(72, insets.bottom + 27);
+            g.fillStyle(Boss19.COLOR, stripAlpha)
+                .fillRect(x0, botY - 5, x1 - x0, 10);
+            g.fillStyle(chev, 0.95);
+            for (let x = x0 + 70; x < x1 - 40; x += 110) {
+                g.fillTriangle(x, botY + 22, x - 15, botY + 4,
+                    x + 15, botY + 4);
             }
         }
     }
@@ -388,13 +447,19 @@ export default class Boss19 extends BaseEnemy {
         }
     }
 
-    drawRings(rings, telegraph, cx = this.centreX(), cy = this.centreY()) {
+    drawRings(rings, telegraph, cx = this.centreX(), cy = this.centreY(),
+        append = false) {
         if (!this.ringG?.active) {
             this.ringG = this.scene.add.graphics().setDepth(846);
         }
-        this.drawEdgeIndicators(rings, cx, cy);
+        // Append (guest tele+live in one tick): the first call
+        // already drew the edge strips for the same centre, and
+        // clearing here would erase its bands — the old guest
+        // path drew telegraph then live, so the live draw wiped
+        // the telegraph bands off the screen.
+        if (!append) this.drawEdgeIndicators(rings, cx, cy, telegraph);
         const g = this.ringG;
-        g.clear();
+        if (!append) g.clear();
         // Recorded for the mp-test guest-centre regression.
         this.lastRingCentre = { x: cx, y: cy };
         for (const R of rings) {
@@ -405,17 +470,23 @@ export default class Boss19 extends BaseEnemy {
                 g.fillStyle(Boss19.COLOR, 0.13);
                 for (const pt of pts) g.fillCircle(pt.x, pt.y, Boss19.BAND_R);
                 g.lineStyle(4, Boss19.COLOR, 0.95);
-                const edge = (scale) => {
-                    const epts = this.ringPoints(cx, cy, R * scale);
+                // Inner/outer edges offset by the band half-width
+                // PER AXIS (rx*R ± BAND_R, ry*R ± BAND_R): the old
+                // single normalised scale used max(rx, ry) for
+                // both axes, so in a non-square editor arena the
+                // dashed edge sat inside/outside the true band on
+                // the short axis — a telegraph that lies.
+                const edge = (off) => {
+                    const epts = this.ellipsePoints(cx, cy,
+                        Math.max(8, this.ringRX() * R + off),
+                        Math.max(8, this.ringRY() * R + off));
                     for (let i = 0; i < epts.length; i += 2) {
                         const a = epts[i], b = epts[(i + 1) % epts.length];
                         g.lineBetween(a.x, a.y, b.x, b.y);
                     }
                 };
-                // Inner/outer edges offset by the band half-width
-                // along each axis (normalised approx).
-                edge(1 - Boss19.BAND_R / Math.max(this.ringRX(), this.ringRY()) / R);
-                edge(1 + Boss19.BAND_R / Math.max(this.ringRX(), this.ringRY()) / R);
+                edge(-Boss19.BAND_R);
+                edge(Boss19.BAND_R);
                 g.fillStyle(0xffffff, 0.9).fillCircle(cx, cy - this.ringRY() * R, 6);
             } else {
                 g.fillStyle(0x6ee7b7, 0.5);
@@ -426,6 +497,13 @@ export default class Boss19 extends BaseEnemy {
                 g.lineStyle(3, Boss19.COLOR, 0.9)
                     .strokeEllipse(cx, cy, (this.ringRX() * R + Boss19.BAND_R) * 2,
                         (this.ringRY() * R + Boss19.BAND_R) * 2);
+                // Inner edge too: where "inside the ring" starts
+                // being safe must be as crisp live as it was in
+                // the telegraph.
+                g.lineStyle(3, Boss19.COLOR, 0.9)
+                    .strokeEllipse(cx, cy,
+                        Math.max(16, (this.ringRX() * R - Boss19.BAND_R) * 2),
+                        Math.max(16, (this.ringRY() * R - Boss19.BAND_R) * 2));
             }
         }
     }
@@ -451,8 +529,15 @@ export default class Boss19 extends BaseEnemy {
                 this.note('phase', { phase: ph });
                 this.mode = 'roar';
                 this.roarUntil = this.scene.time.now + 1000;
+                // The roar cuts the open window short: say so,
+                // and drop shieldDown/rings NOW rather than at
+                // the next preUpdate, so a broadcast in between
+                // cannot tell guests the kiln is still open.
+                this.shieldDown = false;
+                this.clearRings();
                 this.setTexture('glasswright');
                 this.scene.cameras.main.shake(200, 0.004);
+                K.floatText(this, 'THE KILN CRACKS', '#fde68a', -130);
                 this.restoreTint();
             }
         }
@@ -506,12 +591,16 @@ export default class Boss19 extends BaseEnemy {
             return;
         }
         // Centre from the row itself, never the puppet sprite.
+        // Live first (its edge strips carry the live styling),
+        // telegraph appended without clearing: a mixed tick
+        // must show both, not let the second draw erase the
+        // first.
         const src = rows.live[0] ?? rows.tele[0];
-        if (tele.length) this.drawRings(tele, true, src[0], src[1]);
-        if (live.length) {
-            this.drawRings(live, false, src[0], src[1]);
-            this.judgeRings(live, src[0], src[1]);
+        if (live.length) this.drawRings(live, false, src[0], src[1]);
+        if (tele.length) {
+            this.drawRings(tele, true, src[0], src[1], live.length > 0);
         }
+        if (live.length) this.judgeRings(live, src[0], src[1]);
     }
 
     setRemote(remote) {
@@ -519,8 +608,10 @@ export default class Boss19 extends BaseEnemy {
         super.setRemote(remote);
         if (was === remote) return;
         this.clearConstructs();
+        this._wasShieldDown = false;
         if (!remote && this.introShown) {
             this.awake = true;
+            this.shieldDown = false;
             this.beginTele(this.scene?.time?.now ?? 0);
         }
     }

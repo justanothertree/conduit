@@ -79,7 +79,7 @@ add("spawnHarrier",84,28)
 
 # C upper gallery floor y30
 rect(walls,96,30,124,33,STONE)
-checkpoint(99,27); add("spawnPercher",108,27); add("spawnSpool",118,27)
+checkpoint(99,27); add("spawnPercher",108,27); add("spawnSpool",113,27)  # Mixed room: spool thread overlaps the percher dive (was 118, a separate drill)
 coins(100,123,27)
 shard(104,26); shard(122,26)
 

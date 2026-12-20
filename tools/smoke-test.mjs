@@ -946,7 +946,7 @@ try {
     const menuOk = !!menu && menu.style.display !== 'none'
       && menu.getAttribute('role') === 'dialog'
       && menu.getAttribute('aria-modal') === 'true'
-      && btns.length === 10
+      && btns.length === 11
       && btns.every((b) => b.getBoundingClientRect().height >= 44);
     // Practice: Sniper spawns, intro locks on entry, kill returns
     // the menu and pays nothing.
@@ -979,6 +979,7 @@ try {
     const gwSpawned = !!gw && gw.netType === 'boss19' && !gw.dead;
     let gwTele = false, gwTeleRows = false, gwLive = false;
     let gwOpen = false, gwGuarded = null, gwOpenHit = null;
+    let gwMidRing = false, gwEdge = false;
     if (gw) {
       const origPre = gw.preUpdate.bind(gw);
       gw.preUpdate = (t, d) => {
@@ -994,7 +995,17 @@ try {
           && gw.netConstructs().some((r) => r[3] === 1)) {
           gw._sawLive = true;
         }
+        // Edge-strip record: all four directions tracked
+        // (bottom strip for short landscape) with the
+        // telegraph/live styling flag.
+        if (gw.lastEdge && typeof gw.lastEdge.bottom === 'boolean'
+          && typeof gw.lastEdge.telegraph === 'boolean') {
+          gw._sawEdge = true;
+        }
       };
+      // P1 mid ring 0.86: the 0.82 band clipped a standing
+      // player's head by ~5px, illegible on the telegraph.
+      gwMidRing = JSON.stringify(gw.pattern(2)) === '[0.86]';
       scene.player.setPosition(700, 1080);
       scene.player.setVelocity(0, 0);
       await sleep(600);
@@ -1004,6 +1015,7 @@ try {
           && gw.health === hp0;
       for (let i = 0; i < 120 && !gwOpen; i++) {
         await sleep(300);
+        gwEdge = gwEdge || !!gw._sawEdge;
         gwTele = gwTele || !!gw._sawTele;
         gwTeleRows = gwTeleRows || !!gw._teleRows;
         gwLive = gwLive || !!gw._sawLive;
@@ -1033,6 +1045,7 @@ try {
     let cinderWindup = false, cinderWindupRow = false;
     let cinderRing = false, cinderRingRow = false;
     let cinderLos = false, cinderFlash = false, cinderStunTick = false;
+    let cinderWindupStun = false, cinderWallCover = false;
     if (cinder) {
       const origPre = cinder.preUpdate.bind(cinder);
       cinder.preUpdate = (t, d) => {
@@ -1082,6 +1095,37 @@ try {
         && (cinder.ringG?.commandBuffer?.length ?? 0) > 0;
       cinder.ring = null;
       cinder.stunned = false;
+      // Windup clock is detached: stunning mid-windup must not
+      // freeze the telegraph and ignite on stun-end — the ring
+      // ignites on its constant schedule through the stun.
+      cinder.mode = 'windup';
+      cinder.ringCentre = { x: cinder.x, y: cinder.coreY() };
+      cinder.windupUntil = scene.time.now + 10;
+      cinder.stunned = true;
+      await sleep(300);
+      cinderWindupStun = !!cinder.ring && cinder.mode === 'recoil';
+      cinder.ring = null;
+      cinder.stunned = false;
+      cinder.mode = 'shuffle';
+      // Wall cover: band overlapping the player through the
+      // divider wall (x448..480, solid at y1000) must not
+      // judge; the same band with clear LOS (doorway y1080)
+      // must. _ringHurtAt is stamped before TakeDamage, so it
+      // records the judge decision even with iFrame up.
+      scene.player.setPosition(560, 1000);
+      scene.player.body.reset(560, 1000);
+      scene.player.setVelocity(0, 0);
+      cinder._ringHurtAt = 0;
+      cinder.judgeRing({ x: 390, y: 1000 });
+      const wallHeld = cinder._ringHurtAt === 0;
+      scene.player.setPosition(560, 1080);
+      scene.player.body.reset(560, 1080);
+      scene.player.setVelocity(0, 0);
+      cinder.judgeRing({ x: 390, y: 1080 });
+      cinderWallCover = wallHeld && cinder._ringHurtAt > 0;
+      scene.player.setPosition(300, 1080);
+      scene.player.body.reset(300, 1080);
+      scene.player.setVelocity(0, 0);
       cinder.deactivate();
       scene.spawnManager.netEnemies.delete(cinder.netId);
     }
@@ -1116,15 +1160,87 @@ try {
       save = JSON.parse(localStorage.getItem('webConduitSave') || '{}');
       if ((save.flags?.bossRushBestMs ?? 0) > 0) break;
     }
+    // Sword wave passes tile walls (600ms life at 400px/s):
+    // fired east from the lobby at the divider wall (x448..480,
+    // solid at y1000), it must come out the far side instead of
+    // dying on the wall like a normal projectile.
+    scene.time.timeScale = 1;
+    for (let i = 0; i < 40 && !document.getElementById('boss-arena-menu'); i++) {
+      await sleep(250);
+    }
+    scene.player.health = 999;
+    scene.player.iFrame = true;
+    scene.player.setPosition(300, 1080);
+    scene.player.setVelocity(0, 0);
+    const sword = scene.player.equipWeapon('sword', 0);
+    sword.fireWave({ end: { x: 420, y: 1000 },
+      direction: { x: 1, y: 0 } }, 0);
+    const wave = sword.wave;
+    let waveMaxX = wave?.x ?? 0;
+    for (let i = 0; i < 40 && wave?.active; i++) {
+      await sleep(50);
+      waveMaxX = Math.max(waveMaxX, wave.x);
+    }
+    const waveThroughWall = waveMaxX > 500;
+    // Stale-run paths: die -> leave (the T key / pause-menu
+    // Home scene.start, bypassing exitToHub) -> re-enter must
+    // show a fresh menu, not resume the gauntlet; die -> R
+    // (respawnPlayer) must resume the same boss with the clock
+    // running; alive -> leave -> re-enter is fresh too.
+    const poll = async (fn) => {
+      for (let i = 0; i < 100; i++) {
+        if (fn()) return true;
+        await sleep(100);
+      }
+      return fn();
+    };
+    const leaveToHome = async () => {
+      scene.scene.start('Home');
+      await poll(() => window.__conduitGame.scene.isActive('Home')
+        && window.__conduitGame.scene.getScene('Home').player);
+    };
+    const reenterArena = async () => {
+      window.__conduitGame.scene.getScene('Home').scene.start('BossArena');
+      await poll(() => document.getElementById('boss-arena-menubtn')
+        && scene.player?.alive);
+      scene.time.timeScale = 1;
+      scene.player.health = 999;
+      scene.player.iFrame = true;
+    };
+    scene.startGauntlet();
+    await sleep(300);
+    scene.player.Died();
+    await leaveToHome();
+    await reenterArena();
+    const freshAfterDeathHome = await poll(
+      () => !!document.getElementById('boss-arena-menu'));
+    scene.startGauntlet();
+    await sleep(300);
+    scene.player.Died();
+    scene.player.respawnPlayer();
+    const resumedAfterDeath = await poll(() => scene.player?.alive
+      && scene.currentBoss?.netType === 'boss9'
+      && scene.currentBoss?.active
+      && !document.getElementById('boss-arena-menu')
+      && /1\/7/.test(scene.timerText?.text ?? ''));
+    scene.player.health = 999;
+    scene.player.iFrame = true;
+    await leaveToHome();
+    await reenterArena();
+    const freshAfterAliveHome = await poll(
+      () => !!document.getElementById('boss-arena-menu'));
     return {
       menuOk, menuGone, spawned, locked, menuBack, noPay, order,
       gwSpawned, gwTele, gwTeleRows, gwLive, gwOpen, gwGuarded,
-      gwOpenHit, cinderWindup, cinderWindupRow, cinderRing,
-      cinderRingRow, cinderLos, cinderFlash, cinderStunTick,
+      gwOpenHit, gwMidRing, gwEdge, cinderWindup, cinderWindupRow,
+      cinderRing, cinderRingRow, cinderLos, cinderFlash,
+      cinderStunTick, cinderWindupStun, cinderWallCover,
+      waveThroughWall, waveMaxX, freshAfterDeathHome, resumedAfterDeath,
+      freshAfterAliveHome,
       best: save.flags?.bossRushBestMs ?? 0,
     };
   });
-  for (const [name, ok] of [['menu modal with 10 44px+ buttons', ba.menuOk],
+  for (const [name, ok] of [['menu modal with 11 44px+ buttons', ba.menuOk],
       ['menu leaves DOM for the fight', ba.menuGone],
       ['practice Sniper spawns', ba.spawned],
       ['arena intro + lock on entry', ba.locked],
@@ -1137,18 +1253,60 @@ try {
       ['kiln core opens after volleys', ba.gwOpen],
       ['Glasswright shielded outside open window', ba.gwGuarded === true],
       ['Glasswright damage lands while open', ba.gwOpenHit],
+      ['Glasswright P1 mid ring is legible 0.86', ba.gwMidRing],
+      ['Glasswright edge strips track bottom + tele/live', ba.gwEdge],
       ['cinder winds up (LOS-gated)', ba.cinderWindup && ba.cinderLos],
       ['cinder windup constructs row', ba.cinderWindupRow],
       ['cinder ring ignites', ba.cinderRing],
       ['cinder ring constructs row', ba.cinderRingRow],
       ['cinder hit-flash on damage', ba.cinderFlash],
       ['cinder ring ticks while caster stunned', ba.cinderStunTick],
+      ['cinder windup ignites on schedule through stun',
+        ba.cinderWindupStun],
+      ['cinder ring does not judge through a wall', ba.cinderWallCover],
       [`gauntlet order boss9,14,15,16,17,18,19 (got ${ba.order.join(',')})`,
         JSON.stringify(ba.order) === JSON.stringify(
           ['boss9', 'boss14', 'boss15', 'boss16', 'boss17', 'boss18', 'boss19'])],
-      ['gauntlet best saved', ba.best > 0]]) {
+      ['gauntlet best saved', ba.best > 0],
+      [`sword wave passes through tile wall (maxX ${Math.round(ba.waveMaxX ?? 0)})`, ba.waveThroughWall],
+      ['die -> Home -> re-enter is a fresh menu', ba.freshAfterDeathHome],
+      ['die -> R resumes same boss + clock', ba.resumedAfterDeath],
+      ['alive -> Home -> re-enter is a fresh menu', ba.freshAfterAliveHome]]) {
     console.log(`  ${ok ? 'ok' : 'FAIL'} BossArena: ${name}`);
     if (!ok) failures.push(`BossArena: ${name}`);
+  }
+  // --- Lane F: medals / Daily Rush menu + start (separate) ---
+  const laneF = await page.evaluate(async () => {
+    const scene = window.__conduitGame.scene.getScene('BossArena');
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    scene.showMenu();
+    await sleep(200);
+    const menu = document.getElementById('boss-arena-menu');
+    const labels = [...(menu?.querySelectorAll('button') ?? [])]
+      .map((b) => b.textContent);
+    const note = menu?.textContent ?? '';
+    scene.player.health = 999;
+    scene.player.iFrame = true;
+    scene.startGauntlet('daily');
+    await sleep(400);
+    return {
+      dailyBtn: labels.some((t) => t.startsWith('DAILY RUSH — ')),
+      medalLine: /GOLD 4:00\.0/.test(note)
+        && /SILVER 6:00\.0/.test(note)
+        && /BRONZE 9:00\.0/.test(note),
+      dailyOrderLine: note.includes('Daily order:'),
+      dailyBoss: /^boss(9|14|15|16|17|18|19)$/
+        .test(scene.currentBoss?.netType ?? ''),
+      dailyTimer: /^DAILY 1\/7/.test(scene.timerText?.text ?? ''),
+    };
+  });
+  for (const [name, ok] of [['daily rush menu entry', laneF.dailyBtn],
+      ['medal thresholds in menu', laneF.medalLine],
+      ['daily order shown in menu', laneF.dailyOrderLine],
+      ['daily rush spawns a roster boss', laneF.dailyBoss],
+      ['daily rush timer labelled', laneF.dailyTimer]]) {
+    console.log(`  ${ok ? 'ok' : 'FAIL'} BossArena laneF: ${name}`);
+    if (!ok) failures.push(`BossArena laneF: ${name}`);
   }
 } finally {
   await browser.close();

@@ -126,6 +126,93 @@ function consumePlayStart() {
     return null;
 }
 
+// --- Play-test start clearance ---
+// A cursor start is the hovered tile's centre, which can be inside
+// a wall/lava tile (or close enough that the body overlaps one —
+// the body is ~2.7 tiles tall, so even the tile above a floor
+// embeds the feet). Spawning embedded leaves physics to pop the
+// player out unpredictably, so starts are checked against the
+// solid layers (walls + walls2, the two that collide) and nudged
+// to the nearest clear spot. Pure (map JSON in, point out) so the
+// rule is testable without Phaser; the scene passes the live body
+// dimensions, the constants below are the standing body as of
+// Player.js (115x250 at scale 0.35, offset 70,0 in a 256px frame
+// with origin 0.5: body left = x - 20.3, top = y - 44.8). This
+// only chooses where a test run starts — movement/physics are
+// untouched.
+const EDITOR_TILE = 32;
+export const EDITOR_PLAYER_BODY = {
+    width: 40.25, height: 87.5, dx: -20.3, dy: -44.8,
+};
+
+export function editorStartBlocked(map, x, y,
+    body = EDITOR_PLAYER_BODY) {
+    if (!map || !Number.isFinite(x) || !Number.isFinite(y)) return true;
+    const layers = (map.layers ?? [])
+        .filter((l) => l.name === 'walls' || l.name === 'walls2')
+        .map((l) => l.data)
+        .filter(Array.isArray);
+    if (!layers.length) return false;
+    const left = x + body.dx;
+    const top = y + body.dy;
+    // Epsilon: a body edge exactly on a tile boundary does not
+    // overlap the next tile (same convention as map_clearance.py).
+    const tx0 = Math.floor(left / EDITOR_TILE);
+    const tx1 = Math.floor((left + body.width - 0.01) / EDITOR_TILE);
+    const ty0 = Math.floor(top / EDITOR_TILE);
+    const ty1 = Math.floor((top + body.height - 0.01) / EDITOR_TILE);
+    for (let ty = ty0; ty <= ty1; ty++) {
+        for (let tx = tx0; tx <= tx1; tx++) {
+            // Editor clearance convention: open sky above the map,
+            // solid beyond the sides/bottom (world bounds).
+            if (ty < 0) continue;
+            if (tx < 0 || tx >= map.width || ty >= map.height) return true;
+            const i = ty * map.width + tx;
+            if (layers.some((data) => data[i])) return true;
+        }
+    }
+    return false;
+}
+
+// Nearest clear start to (x, y), searching outward in half-tile
+// steps (a full-tile step can skip a pocket the body fits in);
+// ties prefer up, then sideways, over down — popping out of a
+// floor onto its surface beats dropping through it into a cave.
+// Returns {x, y, nudged} (the exact point when already clear), or
+// null when nothing within maxTiles is clear: the caller refuses
+// the start rather than spawning embedded.
+export function findClearEditorStart(map, x, y,
+    body = EDITOR_PLAYER_BODY, maxTiles = 10) {
+    if (!editorStartBlocked(map, x, y, body)) {
+        return { x, y, nudged: false };
+    }
+    const step = EDITOR_TILE / 2;
+    const maxStep = Math.round((maxTiles * EDITOR_TILE) / step);
+    const offsets = [];
+    for (let sy = -maxStep; sy <= maxStep; sy++) {
+        for (let sx = -maxStep; sx <= maxStep; sx++) {
+            if (!sx && !sy) continue;
+            offsets.push([sx * step, sy * step]);
+        }
+    }
+    offsets.sort((a, b) => Math.hypot(...a) - Math.hypot(...b)
+        || a[1] - b[1] || Math.abs(a[0]) - Math.abs(b[0]) || a[0] - b[0]);
+    for (const [dx, dy] of offsets) {
+        const nx = x + dx;
+        const ny = y + dy;
+        // The nudged centre stays inside the map (the body may
+        // still overhang the open sky): without this, a start
+        // buried in a solid mass "escapes" above the map instead
+        // of refusing.
+        if (nx < 0 || ny < 0 || nx >= map.width * EDITOR_TILE
+            || ny >= map.height * EDITOR_TILE) continue;
+        if (!editorStartBlocked(map, nx, ny, body)) {
+            return { x: nx, y: ny, nudged: true };
+        }
+    }
+    return null;
+}
+
 function communityMeta() {
     const match = window.location.hash.match(/^#map=([A-Za-z0-9]+)$/);
     if (!match) return null;
@@ -194,6 +281,9 @@ export default class EditorLevel extends BaseGame {
             persistGhost();
         }
         this._playStart = playStart;
+        // Kept for start-clearance checks (spawn dispatch inside
+        // setupLevel, cursor start below).
+        this._editorMap = map;
         if (!this.communityMap) {
             const fingerprint = mapFingerprint(map);
             if (!editorRun || editorRun.fingerprint !== fingerprint
@@ -227,16 +317,35 @@ export default class EditorLevel extends BaseGame {
         }
         // Cursor play-test: drop the player where the editor cursor
         // was. Never a clean publish attempt (clean spawn->finish
-        // only), and the race clock restarts from here.
+        // only), and the race clock restarts from here. The cursor
+        // tile can be solid (or near enough that the body overlaps
+        // a solid tile): nudge to the nearest clear spot, and if
+        // there is none nearby refuse the cursor start and stay at
+        // spawn — never spawn embedded in a tile.
         if (playStart?.fromCursor
             && Number.isFinite(playStart.x) && Number.isFinite(playStart.y)
             && this.player) {
             if (editorRun) { editorRun.clean = false; editorRun.cursorStart = true; }
-            this.player.setPosition(playStart.x, playStart.y);
-            this.player.setVelocity?.(0, 0);
-            GameManager.location.x = playStart.x;
-            GameManager.location.y = playStart.y;
-            this.cameras.main.centerOn(playStart.x, playStart.y);
+            const start = this._clearEditorStart(playStart.x, playStart.y);
+            if (!start) {
+                this._showEditorBanner(
+                    'Cursor spot is inside solid tiles with no clear '
+                    + 'spot nearby — started at spawn instead. Pick a '
+                    + 'clear spot for a cursor test.',
+                    '#f87171', 5000);
+            } else {
+                this.player.setPosition(start.x, start.y);
+                this.player.setVelocity?.(0, 0);
+                GameManager.location.x = start.x;
+                GameManager.location.y = start.y;
+                this.cameras.main.centerOn(start.x, start.y);
+                if (start.nudged) {
+                    this._showEditorBanner(
+                        'Cursor spot was inside solid tiles — moved '
+                        + 'to the nearest clear spot.',
+                        '#fbbf24', 4000);
+                }
+            }
             this.setupRaceTimer();
             ghostPoints.push(null);
         }
@@ -276,6 +385,52 @@ export default class EditorLevel extends BaseGame {
         }
     }
 
+    // Clearance-checked editor start (see findClearEditorStart):
+    // live body dimensions when the player exists, so the check
+    // tracks Player.js instead of the fallback constants.
+    // Community maps are untouched — a published map's spawn is
+    // the author's, broken or not, and every runner must get the
+    // same start.
+    _clearEditorStart(x, y, maxTiles = 10) {
+        if (this.communityMap || !this._editorMap) {
+            return { x, y, nudged: false };
+        }
+        const p = this.player;
+        const body = p?.body ? {
+            width: p.body.width,
+            height: p.body.height,
+            dx: p.scaleX * (p.body.offset.x - p.displayOriginX),
+            dy: p.scaleY * (p.body.offset.y - p.displayOriginY),
+        } : EDITOR_PLAYER_BODY;
+        return findClearEditorStart(this._editorMap, x, y, body, maxTiles);
+    }
+
+    // One transient banner at a time (finish messages included);
+    // a timed banner only removes itself, never a newer message.
+    _showEditorBanner(message, border = '#4ade80', timeoutMs = 0) {
+        document.getElementById('editor-clear-banner')?.remove();
+        const banner = document.createElement('div');
+        banner.id = 'editor-clear-banner';
+        banner.textContent = message;
+        banner.style.cssText = [
+            'position:fixed',
+            'top:calc(env(safe-area-inset-top, 0px) + 62px)',
+            'left:50%', 'transform:translateX(-50%)',
+            'z-index:100000', 'max-width:92vw', 'box-sizing:border-box',
+            'padding:10px 16px', 'text-align:center',
+            'font:600 15px system-ui, sans-serif', 'color:#fff',
+            'background:rgba(20,20,32,.9)',
+            `border:2px solid ${border}`, 'border-radius:10px',
+        ].join(';');
+        document.body.appendChild(banner);
+        if (timeoutMs > 0) {
+            setTimeout(() => {
+                if (banner.isConnected
+                    && banner.textContent === message) banner.remove();
+            }, timeoutMs);
+        }
+    }
+
     // Finish line reached in community mode (finishLine.js routes
     // here instead of the JSONBin boards): submit + leaderboard.
     onCommunityFinish(time) {
@@ -312,21 +467,7 @@ export default class EditorLevel extends BaseGame {
                 : 'Finished, but that attempt respawned at a '
                     + 'checkpoint — beat it from spawn to unlock Publish.';
         }
-        document.getElementById('editor-clear-banner')?.remove();
-        const banner = document.createElement('div');
-        banner.id = 'editor-clear-banner';
-        banner.textContent = message;
-        banner.style.cssText = [
-            'position:fixed',
-            'top:calc(env(safe-area-inset-top, 0px) + 62px)',
-            'left:50%', 'transform:translateX(-50%)',
-            'z-index:100000', 'max-width:92vw', 'box-sizing:border-box',
-            'padding:10px 16px', 'text-align:center',
-            'font:600 15px system-ui, sans-serif', 'color:#fff',
-            'background:rgba(20,20,32,.9)',
-            'border:2px solid #4ade80', 'border-radius:10px',
-        ].join(';');
-        document.body.appendChild(banner);
+        this._showEditorBanner(message);
     }
 
     // Explicit restart (button / Play again): fresh clock, fresh
@@ -340,24 +481,51 @@ export default class EditorLevel extends BaseGame {
 
     // Checkpoint-aware spawn, same shape as World3's: a checkpoint
     // recorded earlier in this play-test wins over the map spawn.
+    // Editor spawns get the same clearance check as cursor starts
+    // (the editor's inline validation flags "Spawn is inside a
+    // wall", but Play still runs): nudge to the nearest clear
+    // spot — wider search than the cursor's, a buried spawn has
+    // no better start to fall back to — and say so. A nudged
+    // spawn still counts as the clean spawn start. Checkpoints
+    // record a live player position, so they are clear by
+    // construction and the check is a no-op for them.
     spawnPlayer(x, y) {
         const cp = GameManager.checkpoint;
-        if (cp && cp.scene === 'EditorLevel') {
+        const atCheckpoint = cp && cp.scene === 'EditorLevel';
+        if (atCheckpoint) {
             // Checkpoint respawn: this attempt no longer counts as
             // a clean spawn->finish clear for publishing.
             if (editorRun && !this.communityMap) editorRun.clean = false;
-            super.spawnPlayer(cp.x, cp.y);
-        } else {
-            if (editorRun && !this.communityMap) {
-                // Fresh attempt from spawn (first entry, or death
-                // before any checkpoint): clean again, clock reset
-                // by setupRaceTimer on this spawn.
-                editorRun.clean = true;
-                editorRun.cursorStart = false;
-                editorRun.started = true;
-            }
-            super.spawnPlayer(x, y);
+        } else if (editorRun && !this.communityMap) {
+            // Fresh attempt from spawn (first entry, or death
+            // before any checkpoint): clean again, clock reset
+            // by setupRaceTimer on this spawn.
+            editorRun.clean = true;
+            editorRun.cursorStart = false;
+            editorRun.started = true;
         }
+        const want = atCheckpoint ? cp : { x, y };
+        const start = this._clearEditorStart(want.x, want.y, 25);
+        if (!start) {
+            // No clear spot within 25 tiles: the map around the
+            // spawn is solid. Keep the authored point (there is
+            // nowhere better) but name the problem instead of
+            // silently embedding the player.
+            this._showEditorBanner(
+                'Spawn is buried in solid tiles with no clear spot '
+                + 'nearby — move the spawn marker in the editor.',
+                '#f87171', 5000);
+            super.spawnPlayer(want.x, want.y);
+            return;
+        }
+        if (start.nudged && !atCheckpoint) {
+            this._showEditorBanner(
+                'Spawn was inside solid tiles — moved to the '
+                + 'nearest clear spot. Move the spawn marker to '
+                + 'fix it for good.',
+                '#fbbf24', 4000);
+        }
+        super.spawnPlayer(start.x, start.y);
     }
 }
 

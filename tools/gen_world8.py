@@ -73,6 +73,7 @@ platform(70,66,6); shard(73,63)
 # upper branch over the descent (optional, rise-4 hops)
 platform(30,28,6); platform(40,24,6); platform(50,20,6)
 add("spawnHarrier",52,17); shard(53,17); coins(32,55,25,5)
+add("spawnNeedler",43,21)  # Mixed room: needle cover on the upper branch, harrier dive east
 # lower branch: lava catch floor under the descent, stone
 # islet with a shard, stairs (rise 2, tread 5) back up to the pit
 rect(walls2,26,83,67,83,LAVA)

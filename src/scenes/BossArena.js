@@ -1,6 +1,7 @@
 import BaseGame from "./_basegame.js";
 import GameManager from "../things/GameManager.js";
 import { activateModal, closeModalById } from "../domStuff/domPanels.js";
+import { seedRng, dailyDateKey } from "../things/procgen.js";
 
 // BOSS ARENA / BOSS RUSH (Part 2). One generic arena reusing the
 // existing boss classes through SpawnManager, entered from the
@@ -31,6 +32,12 @@ import { activateModal, closeModalById } from "../domStuff/domPanels.js";
 //   * Multiplayer: host-authoritative like everywhere else. The
 //     host picks; guests get the boss as a puppet with synced
 //     telegraph constructs and cannot start a competing fight.
+//   * Medals + Daily Rush (provisional, Evan may drop): medal
+//     thresholds on any gauntlet clear, best medal persisted;
+//     Daily Rush is the same seven in a seeded per-UTC-day order
+//     (deterministic like the Daily Map, no server), local best
+//     for today only. Same arena policy (relics on, mods inert,
+//     no loot) for both variants.
 const TILEMAP_KEY = 'bossArenaMap';
 const BOSS_X = 1024, BOSS_Y = 896; // tile (32,28), clear probe column
 export const ARENA_BOSSES = [
@@ -43,9 +50,42 @@ export const ARENA_BOSSES = [
     { key: 'boss19', method: 'spawnBoss19', label: 'THE GLASSWRIGHT' },
 ];
 
+// Medal thresholds (PROVISIONAL — flagged for Evan). Roster HP
+// sums to 3200 (380+420+440+460+480+500+520); at roughly
+// 15-25 effective DPS through dodge/window time that is ~2:10-
+// 3:35 of fighting, plus six 2.2s intermissions. Gold 4:00 asks
+// for a clean, aggressive clear; silver 6:00 a solid clear with
+// a death or two; bronze 9:00 any determined clear. Retune from
+// real clear times, not from this arithmetic.
+export const RUSH_MEDALS = [
+    { key: 'gold', label: 'GOLD', maxMs: 240000 },
+    { key: 'silver', label: 'SILVER', maxMs: 360000 },
+    { key: 'bronze', label: 'BRONZE', maxMs: 540000 },
+];
+export function medalForMs(ms) {
+    if (!Number.isFinite(ms) || ms <= 0) return null;
+    return RUSH_MEDALS.find((m) => ms <= m.maxMs) ?? null;
+}
+const MEDAL_RANK = { bronze: 1, silver: 2, gold: 3 };
+
+// Daily Rush order: Fisher-Yates over roster indices with the
+// Daily Map's seeded RNG, seed namespaced so it never collides
+// with a procgen map seed. Same UTC date => same order on every
+// client, no server round-trip.
+export function dailyRushOrder(dateKey = dailyDateKey()) {
+    const rng = seedRng(`boss-rush-daily-${dateKey}`);
+    const order = ARENA_BOSSES.map((_, i) => i);
+    for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+    }
+    return order;
+}
+
 // Run state survives the death-restart (module-level, like the
 // Daily Map run). Cleared on exit / gauntlet finish / practice kill.
-let run = null; // {mode, index, startedAt}
+let run = null; // {mode, variant, order, index, startedAt, bossStartedAt, splits, dateKey}
+let lastPractice = null; // {index, ms} for the menu rematch button
 let snapshot = null; // {money, health} restored on shutdown
 
 function fmtMs(ms) {
@@ -143,6 +183,15 @@ export default class BossArena extends BaseGame {
         };
         this.events.once('shutdown', () => {
             this.teardownMenu();
+            // Leaving the arena ends the run, however we leave
+            // (HOME portal, T key, pause-menu Home/Reset — those
+            // bypass exitToHub). The one shutdown that keeps it
+            // is the in-arena death restart, which flags
+            // run.resuming as it initiates (see below); Phaser's
+            // shutdown event carries no next-scene data (restart
+            // and start('Home') both queue a bare stop), so the
+            // flag is the discriminator.
+            if (!run?.resuming) run = null;
             if (snapshot) {
                 GameManager.power.money = snapshot.money;
                 GameManager.stats.health = snapshot.health;
@@ -177,7 +226,24 @@ export default class BossArena extends BaseGame {
         // stale run; only a death-restart resumes it.
         if (run && !run.resuming) run = null;
         if (run) run.resuming = false;
-        this.player.once('playerdied', () => { if (run) run.resuming = true; });
+        // Flag the resume when the death restart actually
+        // initiates, not at death: Died() only shows the
+        // R/T prompt, and T / pause-menu Home from that prompt
+        // must end the run (the shutdown handler above clears
+        // it). respawnPlayer is the single choke point every
+        // restart path funnels through (R key, touch Respawn,
+        // pause-menu RESPAWN) and the only caller of
+        // scene.restart in Player, so wrap this level's fresh
+        // Player instance. Alive respawn stays a manual reset
+        // to the menu, as before; downed respawn is a no-op in
+        // Player and must not arm the flag either.
+        const respawnPlayer = this.player.respawnPlayer.bind(this.player);
+        this.player.respawnPlayer = () => {
+            if (run && !this.player.alive && !this.player.downed) {
+                run.resuming = true;
+            }
+            respawnPlayer();
+        };
         this.buildMenu();
         if (run) {
             // Death restart mid-run: same boss, clock still running.
@@ -190,9 +256,11 @@ export default class BossArena extends BaseGame {
 
     update(time, delta) {
         super.update(time, delta);
-        if (run?.mode === 'gauntlet' && this.timerText) {
-            this.timerText.setText(
-                `${run.index + 1}/${ARENA_BOSSES.length}  ${fmtMs(performance.now() - run.startedAt)}`);
+        if (run && this.timerText) {
+            const elapsed = fmtMs(performance.now() - run.startedAt);
+            this.timerText.setText(run.mode === 'gauntlet'
+                ? `${run.variant === 'daily' ? 'DAILY ' : ''}${run.index + 1}/${ARENA_BOSSES.length}  ${elapsed}`
+                : elapsed);
         } else if (this.timerText?.text) {
             this.timerText.setText('');
         }
@@ -224,24 +292,43 @@ export default class BossArena extends BaseGame {
         if (!this.canPick()) return;
         if (this.currentBoss?.active && !this.currentBoss.dead) return;
         if (run?.mode === 'gauntlet') return;
-        run = { mode: 'practice', index, startedAt: performance.now() };
+        run = {
+            mode: 'practice', variant: 'standard', order: [index],
+            index: 0, startedAt: performance.now(), bossStartedAt: null,
+            splits: [],
+        };
         this.hideMenu();
         this.spawnCurrent();
     }
 
-    startGauntlet() {
+    startGauntlet(variant = 'standard') {
         if (!this.canPick()) return;
         if (this.currentBoss?.active && !this.currentBoss.dead) return;
         if (run?.mode === 'gauntlet') return;
-        run = { mode: 'gauntlet', index: 0, startedAt: performance.now() };
+        const dateKey = variant === 'daily' ? dailyDateKey() : null;
+        run = {
+            mode: 'gauntlet', variant,
+            order: variant === 'daily'
+                ? dailyRushOrder(dateKey)
+                : ARENA_BOSSES.map((_, i) => i),
+            index: 0, startedAt: performance.now(), bossStartedAt: null,
+            splits: [], dateKey,
+        };
         this.player.health = this.player.healthMax;
         this.hideMenu();
-        this.banner('BOSS RUSH — 7 BOSSES');
+        this.banner(variant === 'daily'
+            ? `DAILY RUSH — ${dateKey}` : 'BOSS RUSH — 7 BOSSES');
         this.spawnCurrent();
     }
 
     spawnCurrent() {
-        const def = ARENA_BOSSES[run.index];
+        const def = ARENA_BOSSES[run.order[run.index]];
+        // Split clock starts at first spawn of this boss; a
+        // death-restart respawn keeps the original start, so the
+        // split honestly includes the death.
+        if (run.bossStartedAt == null) {
+            run.bossStartedAt = performance.now();
+        }
         const boss = this.spawnManager[def.method](BOSS_X, BOSS_Y);
         this.currentBoss = boss;
         if (!boss) return;
@@ -252,27 +339,53 @@ export default class BossArena extends BaseGame {
 
     onBossKilled(def) {
         if (!run) return;
+        const now = performance.now();
+        const splitMs = run.bossStartedAt != null
+            ? Math.round(now - run.bossStartedAt) : null;
+        run.bossStartedAt = null;
         if (run.mode === 'practice') {
-            this.banner(`${def.label} DOWN`);
+            const ms = Math.round(now - run.startedAt);
+            lastPractice = { index: run.order[0], ms };
+            this.banner(`${def.label} DOWN ${fmtMs(ms)}`);
             run = null;
             this.time.delayedCall(1200, () => this.showMenu());
             return;
         }
+        if (splitMs != null) run.splits.push(splitMs);
         run.index++;
         if (run.index >= ARENA_BOSSES.length) {
-            const ms = Math.round(performance.now() - run.startedAt);
-            const best = GameManager.flags.bossRushBestMs || 0;
-            const isBest = !best || ms < best;
-            if (isBest) {
-                GameManager.flags.bossRushBestMs = ms;
-                GameManager.save();
+            const ms = Math.round(now - run.startedAt);
+            const medal = medalForMs(ms);
+            const flags = GameManager.flags;
+            let isBest = false;
+            if (run.variant === 'daily') {
+                const prev = flags.bossRushDailyBest;
+                isBest = !prev || prev.date !== run.dateKey || ms < prev.ms;
+                if (isBest) {
+                    flags.bossRushDailyBest = { date: run.dateKey, ms };
+                }
+            } else {
+                const best = flags.bossRushBestMs || 0;
+                isBest = !best || ms < best;
+                if (isBest) flags.bossRushBestMs = ms;
             }
-            this.banner(`RUSH CLEAR ${fmtMs(ms)}${isBest ? ' — NEW BEST' : ''}`);
+            if (medal && (MEDAL_RANK[medal.key] ?? 0)
+                > (MEDAL_RANK[flags.bossRushMedal] ?? 0)) {
+                flags.bossRushMedal = medal.key;
+            }
+            GameManager.save();
+            this.banner(
+                `${run.variant === 'daily' ? 'DAILY ' : ''}RUSH CLEAR ${fmtMs(ms)}`
+                + `${medal ? ` — ${medal.label}` : ''}`
+                + `${isBest ? ' — NEW BEST' : ''}`, 24);
             run = null;
             this.time.delayedCall(1600, () => this.showMenu());
             return;
         }
-        this.banner(`${def.label} DOWN — ${run.index + 1}/${ARENA_BOSSES.length}`);
+        this.banner(
+            `${def.label} DOWN${splitMs != null ? ` ${fmtMs(splitMs)}` : ''}`
+            + ` — ${run.index + 1}/${ARENA_BOSSES.length}`
+            + ` · ${fmtMs(now - run.startedAt)}`, 22);
         this.player.health = this.player.healthMax;
         // Host/solo spawns the next; a guest waits for the puppet.
         if (this.canPick()) {
@@ -280,10 +393,10 @@ export default class BossArena extends BaseGame {
         }
     }
 
-    banner(text) {
+    banner(text, fontSize = 30) {
         const t = this.add.text(this.scale.width / 2, this.scale.height * 0.24,
             text, {
-                fontSize: '30px', color: '#ffd76a', fontStyle: 'bold',
+                fontSize: `${fontSize}px`, color: '#ffd76a', fontStyle: 'bold',
                 stroke: '#000000', strokeThickness: 7,
             }).setOrigin(0.5).setScrollFactor(0).setDepth(2000);
         this.tweens.add({
@@ -325,8 +438,17 @@ export default class BossArena extends BaseGame {
         title.style.cssText = 'font-size:22px;font-weight:800;text-align:center;margin-bottom:4px';
         const note = document.createElement('div');
         const best = GameManager.flags.bossRushBestMs || 0;
+        const bestMedal = medalForMs(best)
+            ?? RUSH_MEDALS.find(
+                (m) => m.key === GameManager.flags.bossRushMedal);
+        const todayKey = dailyDateKey();
+        const dailyBest = GameManager.flags.bossRushDailyBest;
+        const dailyBestMs = dailyBest?.date === todayKey
+            ? dailyBest.ms : 0;
+        const medalLine = RUSH_MEDALS
+            .map((m) => `${m.label} ${fmtMs(m.maxMs)}`).join(' · ');
         note.textContent = this.canPick()
-            ? `Practice one boss, or rush all seven. Relics on, mods off, no rewards, no death penalty.${best ? ` Rush best ${fmtMs(best)}.` : ''}`
+            ? `Practice one boss, or rush all seven. Relics on, mods off, no rewards, no death penalty.${best ? ` Rush best ${fmtMs(best)}${bestMedal ? ` (${bestMedal.label})` : ''}.` : ''} Medals: ${medalLine}. Daily order: ${dailyRushOrder(todayKey).map((i) => ARENA_BOSSES[i].label.replace('THE ', '')).join(' → ')}.`
             : 'The host picks the boss — yours arrives synced.';
         note.style.cssText = 'text-align:center;opacity:.85;margin-bottom:12px;font-size:13px';
         panel.append(title, note);
@@ -347,11 +469,21 @@ export default class BossArena extends BaseGame {
             panel.appendChild(b);
             return b;
         };
+        // Rush modes first: with 11-12 buttons the menu scrolls
+        // on a 360px phone, so the headline modes stay above
+        // the fold and practice picks follow.
+        if (lastPractice && this.canPick()) {
+            const def = ARENA_BOSSES[lastPractice.index];
+            btn(`↻ REMATCH ${def.label} (last ${fmtMs(lastPractice.ms)})`,
+                () => this.startPractice(lastPractice.index), true);
+        }
+        btn(`BOSS RUSH — ALL SEVEN${best ? ` (best ${fmtMs(best)})` : ''}`,
+            () => this.startGauntlet(), true);
+        btn(`DAILY RUSH — ${todayKey}${dailyBestMs ? ` (best ${fmtMs(dailyBestMs)})` : ''}`,
+            () => this.startGauntlet('daily'), true);
         ARENA_BOSSES.forEach((def, i) => {
             btn(def.label, () => this.startPractice(i));
         });
-        btn(`BOSS RUSH — ALL SEVEN${best ? ` (best ${fmtMs(best)})` : ''}`,
-            () => this.startGauntlet(), true);
         btn('EXIT TO HUB', () => this.exitToHub());
         // Phones have no Escape key: without this the menu could
         // only be left by picking a fight or exiting to the hub.
@@ -362,10 +494,12 @@ export default class BossArena extends BaseGame {
         menuBtn.id = 'boss-arena-menubtn';
         menuBtn.type = 'button';
         menuBtn.textContent = 'Arena';
+        // top/right come from placeMenuBtn (below): the plain
+        // top-right corner is the touch pause button's slot
+        // (#tc-pause, 60px at top:10/right:12), and this button
+        // used to cover it on phones.
         menuBtn.style.cssText = [
             'position:fixed',
-            'top:calc(env(safe-area-inset-top, 0px) + 10px)',
-            'right:calc(env(safe-area-inset-right, 0px) + 10px)',
             'z-index:16', 'min-height:44px', 'min-width:44px',
             'padding:10px 14px', 'font:600 15px system-ui,sans-serif',
             'color:#fff', 'background:rgba(20,20,32,.85)',
@@ -381,6 +515,30 @@ export default class BossArena extends BaseGame {
         });
         document.body.appendChild(menuBtn);
         this.menuBtn = menuBtn;
+        this.placeMenuBtn();
+        // Rotation moves the minimap between its narrow/wide
+        // slots; re-place with it. Replace-not-stack: buildMenu
+        // tears the old button (and listener) down first, and
+        // teardownMenu removes it on scene shutdown.
+        this._placeMenuBtnOnResize = () => this.placeMenuBtn();
+        window.addEventListener('resize', this._placeMenuBtnOnResize);
+    }
+
+    // Arena button slot, clear of the fixed HUD (default touch
+    // scale / minimap size): below the 60px touch pause button
+    // (top 10..70) everywhere, so top 78. Narrow portrait
+    // (<=520, minimap.css's breakpoint): minimap drops to
+    // top 184 and the health bar sits at y150, so the right
+    // edge at top 78..122 is free. Wide: the minimap claims
+    // top 84 / right 10 / 132 wide, so sit left of it
+    // (right 152 = 10 + 132 + 10 gap) instead of over it.
+    placeMenuBtn() {
+        if (!this.menuBtn) return;
+        const narrow = window.innerWidth <= 520;
+        this.menuBtn.style.top =
+            'calc(env(safe-area-inset-top, 0px) + 78px)';
+        this.menuBtn.style.right =
+            `calc(env(safe-area-inset-right, 0px) + ${narrow ? 10 : 152}px)`;
     }
 
     showMenu() {
@@ -414,6 +572,11 @@ export default class BossArena extends BaseGame {
     teardownMenu() {
         closeModalById('boss-arena-menu', false);
         this.menuPanel = null;
+        if (this._placeMenuBtnOnResize) {
+            window.removeEventListener('resize',
+                this._placeMenuBtnOnResize);
+            this._placeMenuBtnOnResize = null;
+        }
         this.menuBtn?.remove();
         this.menuBtn = null;
     }

@@ -123,8 +123,17 @@ export default class Spool extends BaseEnemy {
             if (v && Math.abs(v.x) > 10) this.flipX = v.x < 0;
             return;
         }
-        if (this.aiBlocked()) return;
         const now = this.scene.time.now;
+        // A snapped thread keeps ticking while the caster is
+        // hit-stunned: it was already snapped solid, so freezing
+        // it (the old aiBlocked-first return) left a drawn,
+        // damaging line parked in the air — unjudged on the host
+        // and expired on guests — until the stun ended. Only the
+        // spool's own AI (shuffle / windup / recoil) waits out
+        // the stun. Remote puppets returned above; dead above
+        // that. (Bellcrab waves / Strider shard rule.)
+        if (this.tickThread(now)) return;
+        if (this.aiBlocked()) return;
         const p = this.nearestPlayer();
 
         if (this.mode === 'shuffle') {
@@ -178,19 +187,8 @@ export default class Spool extends BaseEnemy {
             return;
         }
 
-        if (this.mode === 'snap') {
-            this.setVelocityX(0);
-            this.drawThread(this.thread, false);
-            this.judgeThread(this.thread);
-            if (now >= this.snapUntil) {
-                this.thread = null;
-                this.clearThread();
-                this.mode = 'recoil';
-                this.recoilUntil = now + 1400;
-                this.setTexture('spool');
-            }
-            return;
-        }
+        // snap is ticked detached above (tickThread), before the
+        // aiBlocked gate, so it runs through hit-stun.
 
         // recoil: thread slack, slow — the punish window.
         this.setVelocityX(0);
@@ -199,6 +197,29 @@ export default class Spool extends BaseEnemy {
             this.mode = 'shuffle';
             this.cooldownUntil = now + 1300;
         }
+    }
+
+    // Detached snapped thread: draw, judge, and expire on its
+    // own timer even while the caster is hit-stunned. Returns
+    // true when the snap consumed this frame (the caller then
+    // skips the AI, exactly as the old in-line snap block did).
+    // While stunned the body keeps its knockback velocity — the
+    // plant (setVelocityX 0) is AI, not thread — but expiry
+    // still drops the wound texture so a slack spool never
+    // wears it with no thread out.
+    tickThread(now) {
+        if (this.mode !== 'snap') return false;
+        if (!this.aiBlocked()) this.setVelocityX(0);
+        this.drawThread(this.thread, false);
+        this.judgeThread(this.thread);
+        if (now >= this.snapUntil) {
+            this.thread = null;
+            this.clearThread();
+            this.mode = 'recoil';
+            this.recoilUntil = now + 1400;
+            this.setTexture('spool');
+        }
+        return true;
     }
 
     // The drawn thread (half-width THREAD_R) is the hit line.

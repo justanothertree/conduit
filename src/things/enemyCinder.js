@@ -1,5 +1,6 @@
 import BaseEnemy from "./_baseEnemy.js";
 import { playSound } from "./soundUtils.js";
+import { hasLineOfSight } from "./combatFeel.js";
 
 // THE CINDER — signature enemy of the Glasswright (boss19),
 // editor-placeable, no world of its own yet (provisional).
@@ -10,7 +11,11 @@ import { playSound } from "./soundUtils.js";
 // around its core for 0.85s (the telegraph, centre locked at
 // windup start) — then the ring IGNITES solid for 0.45s and
 // touching the band hurts. The counter is radial: step INSIDE
-// the ring (hug the cinder) or step OUTSIDE it. Unlike the
+// the ring (inside the band, off the body — contact still
+// hurts) or step OUTSIDE it. A solid wall between the ring
+// centre and the player also covers: the band never judges
+// through tile walls (LOS rule), even if the player ducks
+// behind one during the windup. Unlike the
 // Spool's thread line (step off the line), the Strider's marked
 // column (sidestep) and the Bellcrab's floor wave (jump it),
 // the ring owns one circle of air and both sides of it are
@@ -106,6 +111,10 @@ export default class Cinder extends BaseEnemy {
         this.ring = null;
         this.ringCentre = null;
         this.remoteRing = null;
+        this.remoteTeleUntil = 0;
+        this.remoteLiveUntil = 0;
+        this._remoteLiveKey = null;
+        this._ringHurtAt = 0;
         this.clearRing();
         this.setVelocity(0, 0);
         this.restoreTint();
@@ -138,8 +147,16 @@ export default class Cinder extends BaseEnemy {
         const now = this.scene.time.now;
         // Detached ignited ring ticks (and expires) even while
         // the caster is hit-stunned — only the cinder's own AI
-        // waits out the stun (bellcrab/strider rule).
+        // waits out the stun (bellcrab/strider rule). The
+        // WINDUP clock is detached too: its centre locked at
+        // windup start and the guest telegraph expiry assumes
+        // the constant 850ms window, so a stun must not freeze
+        // the dashed ring and then ignite with no fresh beat
+        // the frame the stun ends. Stunning the cinder during
+        // the windup moves the body, never the ring or its
+        // timing (header rule).
         this.tickRing(now);
+        if (this.tickWindup(now)) return;
         if (this.aiBlocked()) return;
         const p = this.nearestPlayer();
 
@@ -151,12 +168,15 @@ export default class Cinder extends BaseEnemy {
             if (p && now >= this.cooldownUntil && this.body.blocked.down) {
                 const dx = p.x - this.x, dy = p.y - this.coreY();
                 const dist = Math.hypot(dx, dy);
-                // LOS rule: no igniting through a wall. Range
-                // keeps the ring relevant: the player starts
-                // near the band, so inside/outside is a real
-                // choice, not a walk-away.
+                // LOS rule: no igniting through a wall, judged
+                // from the ring centre (coreY, the spool shape)
+                // rather than the sprite centre. Range keeps
+                // the ring relevant: the player starts near the
+                // band, so inside/outside is a real choice, not
+                // a walk-away.
                 if (dist > 80 && dist < 380 && Math.abs(dy) < 180
-                    && this.canSeePlayer(p)) {
+                    && hasLineOfSight(this.scene, this.x,
+                        this.coreY(), p.x, p.y)) {
                     this.mode = 'windup';
                     this.windupUntil = now + Cinder.WINDUP_MS;
                     // Locked NOW: the ring ignites around this
@@ -172,23 +192,7 @@ export default class Cinder extends BaseEnemy {
             return;
         }
 
-        if (this.mode === 'windup') {
-            this.setVelocityX(0);
-            this.drawRing(this.ringCentre, true);
-            if (now >= this.windupUntil) {
-                this.ring = {
-                    x: this.ringCentre.x, y: this.ringCentre.y,
-                    until: now + Cinder.IGNITE_MS,
-                };
-                this.mode = 'recoil';
-                this.recoilUntil = now + 1400;
-                this.setTexture('cinder');
-                this.scene.cameras.main.shake(70, 0.002);
-                playSound(this.scene, 'energysound',
-                    { detune: -300, volume: 0.4 });
-            }
-            return;
-        }
+        // windup is ticked detached above (tickWindup).
 
         // recoil: core dim, slow — the punish window. The ring
         // itself is ticked detached above.
@@ -198,6 +202,39 @@ export default class Cinder extends BaseEnemy {
             this.mode = 'shuffle';
             this.cooldownUntil = now + 1300;
         }
+    }
+
+    // Detached windup clock (see preUpdate): draw the dashed
+    // ring and ignite on schedule even while hit-stunned.
+    // While stunned the body keeps its knockback velocity —
+    // the plant is AI, not telegraph. Returns true when the
+    // windup consumed this frame.
+    tickWindup(now) {
+        if (this.mode !== 'windup') return false;
+        if (!this.ringCentre) {
+            // Host regain / pooled reuse mid-windup cleared the
+            // centre: re-arm as a fresh shuffle instead of
+            // igniting around a null centre.
+            this.mode = 'shuffle';
+            this.cooldownUntil = now + 900;
+            this.clearRing();
+            return true;
+        }
+        if (!this.aiBlocked()) this.setVelocityX(0);
+        this.drawRing(this.ringCentre, true);
+        if (now >= this.windupUntil) {
+            this.ring = {
+                x: this.ringCentre.x, y: this.ringCentre.y,
+                until: now + Cinder.IGNITE_MS,
+            };
+            this.mode = 'recoil';
+            this.recoilUntil = now + 1400;
+            this.setTexture('cinder');
+            this.scene.cameras.main.shake(70, 0.002);
+            playSound(this.scene, 'energysound',
+                { detune: -300, volume: 0.4 });
+        }
+        return true;
     }
 
     tickRing(now) {
@@ -220,6 +257,15 @@ export default class Cinder extends BaseEnemy {
         const now = this.scene.time.now;
         if (now - this._ringHurtAt < 900) return;
         const b = p.body;
+        // Wall cover: a solid `walls` tile between the ring
+        // centre and the player body centre blocks the ignite
+        // (combatFeel LOS rule). Initiation already gates on
+        // LOS, but the band reaches 212px and the player can
+        // duck behind a wall/platform during the 850ms windup
+        // — the drawn band overlapping them through solid tile
+        // must not judge. Same code path host and guest.
+        if (!hasLineOfSight(this.scene, ring.x, ring.y,
+            (b.left + b.right) / 2, (b.top + b.bottom) / 2)) return;
         const cx = (b.left + b.right) / 2;
         // Sample the band circle; a sample inside the player box
         // (inset 4, the boss-kit convention) is a hit — this
@@ -277,6 +323,13 @@ export default class Cinder extends BaseEnemy {
             for (const pt of pts) g.fillCircle(pt.x, pt.y, Cinder.BAND_R);
             g.lineStyle(6, 0xffedd5, 0.95)
                 .strokeCircle(ring.x, ring.y, Cinder.RING_R);
+            // Exact inner/outer band edges, as crisp live as in
+            // the telegraph: where inside/outside safety starts
+            // must not blur at the moment it starts judging.
+            g.lineStyle(3, 0xfb923c, 0.95)
+                .strokeCircle(ring.x, ring.y, Cinder.RING_R - Cinder.BAND_R);
+            g.lineStyle(3, 0xfb923c, 0.95)
+                .strokeCircle(ring.x, ring.y, Cinder.RING_R + Cinder.BAND_R);
         }
     }
 
@@ -306,6 +359,9 @@ export default class Cinder extends BaseEnemy {
             && (c[3] === 1 || c[3] === 2));
         if (!rows.length) {
             this.remoteRing = null;
+            this.remoteTeleUntil = 0;
+            this.remoteLiveUntil = 0;
+            this._remoteLiveKey = null;
             this.clearRing();
             return;
         }
@@ -332,6 +388,17 @@ export default class Cinder extends BaseEnemy {
         this.remoteRing = null;
         this.ring = null;
         this.ringCentre = null;
+        this.remoteTeleUntil = 0;
+        this.remoteLiveUntil = 0;
+        this._remoteLiveKey = null;
+        // Mode must reset with the centre: a cinder that went
+        // remote mid-windup and regains host status used to
+        // re-enter the windup branch with ringCentre null and
+        // ignite around it. Re-arm as a fresh shuffle with the
+        // usual beat before it can wind up again.
+        this.mode = 'shuffle';
+        this.cooldownUntil = (this.scene?.time?.now ?? 0) + 900;
+        this.setTexture('cinder');
         this.clearRing();
     }
 
@@ -339,6 +406,10 @@ export default class Cinder extends BaseEnemy {
         this.remoteRing = null;
         this.ring = null;
         this.ringCentre = null;
+        this.remoteTeleUntil = 0;
+        this.remoteLiveUntil = 0;
+        this._remoteLiveKey = null;
+        this.mode = 'shuffle';
         this.clearRing();
         this.ringG?.destroy();
         this.ringG = null;

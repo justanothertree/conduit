@@ -276,12 +276,13 @@ const store = {
   async listDailyTimes(day) {
     if (!useSupabase) {
       return memDailyTimes.filter((t) => t.day === day)
-        .sort((a, b) => a.time_seconds - b.time_seconds);
+        .sort((a, b) => a.time_seconds - b.time_seconds
+          || String(a.created_at ?? '')
+            .localeCompare(String(b.created_at ?? ''))
+          || String(a.player_name).localeCompare(String(b.player_name)));
     }
     return collectDailyBoardRows(async (offset, limit) => sb(
-      'daily_times?select=player_name,time_seconds,created_at'
-      + `&day=eq.${encodeURIComponent(day)}`
-      + `&order=time_seconds.asc&limit=${limit}&offset=${offset}`));
+      dailyTimesPagePath(day, offset, limit)));
   },
 
   // Cheapest possible liveness probe for /healthz/deep.
@@ -445,7 +446,11 @@ export function dailyBestTimes(rows) {
       best.set(key, { name, time, created_at: t.created_at });
     }
   }
-  return [...best.values()].sort((a, b) => a.time - b.time).slice(0, 50);
+  // Ties go to whoever set the time first (then name, so the
+  // order is fully deterministic even on identical timestamps).
+  return [...best.values()].sort((a, b) => a.time - b.time
+    || String(a.created_at ?? '').localeCompare(String(b.created_at ?? ''))
+    || a.name.localeCompare(b.name)).slice(0, 50);
 }
 
 // Upsert one daily row into a rows array (in-memory backend; the
@@ -463,6 +468,22 @@ export function upsertDailyRow(rows, row) {
     return true;
   }
   return false;
+}
+
+// One page of fastest-first daily rows. The order MUST be total:
+// paging with offset over time_seconds alone lets tied rows swap
+// between pages (Postgres owes no order among equals), so a tied
+// row can repeat on the next page while another is skipped
+// entirely. created_at breaks time ties (earlier achiever first,
+// matching dailyBestTimes); id (identity PK, always present —
+// ordering by a non-selected column is fine in PostgREST) breaks
+// same-instant ties. Exported so test_daily can pin the exact
+// query without a live Supabase.
+export function dailyTimesPagePath(day, offset, limit) {
+  return 'daily_times?select=player_name,time_seconds,created_at'
+    + `&day=eq.${encodeURIComponent(day)}`
+    + '&order=time_seconds.asc,created_at.asc,id.asc'
+    + `&limit=${limit}&offset=${offset}`;
 }
 
 // Page fastest-first raw rows until the top-50 board is fillable

@@ -76,6 +76,7 @@ door("gate1",72,63)
 add("spawnSpitter",55,61); add("spawnSwarmer",76,60)
 add("spawnSpitter",70,61)  # Part 2 mixed room: spit cover over the swarm island
 add("spawnTurret",96,61); checkpoint(92,61); coins(46,56,61)
+add("spawnHarrier",99,57)  # Mixed room: turret crossfire + harrier dive on the east island
 shard(61,60); shard(68,60); shard(98,60)
 # lower branch: lava floor under causeway, key at east end,
 # stairs back up to the flats (west of the key door)

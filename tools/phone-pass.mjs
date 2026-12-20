@@ -384,7 +384,16 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     // --- Pause slide-out -------------------------------------------
     await tap(page, '#tc-pause');
     await page.waitForSelector('#tc-menu.open', { timeout: 5000 });
-    await page.waitForTimeout(300); // slide transition
+    // Slide transition (180ms nominal): wait for it to actually
+    // settle inside the viewport — under headless load a fixed
+    // 300ms sampled it mid-slide ([183..399] vs vw 360).
+    await page.waitForFunction(() => {
+      const m = document.getElementById('tc-menu');
+      if (!m) return false;
+      const r = m.getBoundingClientRect();
+      return r.right <= window.innerWidth + 1 && r.left >= -1;
+    }, null, { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(100);
     await audit(page, D, 'touch-menu', '#tc-menu');
     await shot(page, D, '02-touch-menu');
 
@@ -642,6 +651,46 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     await page.waitForTimeout(400);
     await audit(page, D, 'boss-arena-menu', '#boss-arena-menu');
     await shot(page, D, '09-boss-arena-menu');
+    // Arena button vs the other fixed HUD: it used to sit in
+    // the touch pause button's top-right slot and cover it.
+    // Close the menu first (the minimap hides behind panels)
+    // and check the button clears pause + minimap at >=44px.
+    await page.evaluate(() => {
+      window.__conduitGame.scene.getScene('BossArena').hideMenu();
+    });
+    await page.waitForTimeout(400);
+    const arenaBtn = await page.evaluate(() => {
+      const rect = (sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        if (!r.width || cs.display === 'none'
+          || cs.visibility === 'hidden') return null;
+        return { left: r.left, right: r.right, top: r.top,
+          bottom: r.bottom, width: r.width, height: r.height };
+      };
+      const overlaps = (a, b) => !!a && !!b
+        && a.left < b.right && a.right > b.left
+        && a.top < b.bottom && a.bottom > b.top;
+      const btn = rect('#boss-arena-menubtn');
+      return {
+        btn,
+        pauseOverlap: overlaps(btn, rect('#tc-pause')),
+        minimapOverlap: overlaps(btn, rect('#minimap')),
+      };
+    });
+    if (!arenaBtn.btn || arenaBtn.btn.width < 43.5
+      || arenaBtn.btn.height < 43.5) {
+      fail(D, 'boss-arena-menubtn',
+        `missing or <44px: ${JSON.stringify(arenaBtn.btn)}`);
+    }
+    if (arenaBtn.pauseOverlap) {
+      fail(D, 'boss-arena-menubtn', 'overlaps touch pause button');
+    }
+    if (arenaBtn.minimapOverlap) {
+      fail(D, 'boss-arena-menubtn', 'overlaps minimap');
+    }
   } catch (e) {
     fail(D, 'flow', e.message.split('\n')[0]);
     await shot(page, D, '99-failure-state').catch(() => {});

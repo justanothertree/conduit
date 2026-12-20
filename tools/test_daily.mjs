@@ -240,7 +240,7 @@ const { dailyBoardErrorMessage, isDailyBoardUnavailable,
 
 // --- Board spam wipe: upsert + paging dedupe (mapsApi) ---------
 const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
-  dailyUpsertMissing, dailyTableMissing } =
+  dailyTimesPagePath, dailyUpsertMissing, dailyTableMissing } =
   await import('../server/mapsApi.js');
 {
   // In-memory upsert: best per (day, lower(name)) only.
@@ -277,6 +277,26 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
   const short = await collectDailyBoardRows(
     async (offset, limit) => raw.slice(600).slice(offset, offset + limit));
   ok(short.length === 60, 'paging stops when rows run out');
+
+  // Paging order must be total or tied rows can repeat/vanish
+  // between offset pages: time, then created_at, then id.
+  ok(dailyTimesPagePath('2026-12-19', 500, 500)
+    === 'daily_times?select=player_name,time_seconds,created_at'
+      + '&day=eq.2026-12-19'
+      + '&order=time_seconds.asc,created_at.asc,id.asc'
+      + '&limit=500&offset=500',
+    'daily page query pins the paging tiebreaker order');
+  // Board ties: earlier achiever first, deterministic either way
+  // the rows arrive in.
+  const tied = [
+    { player_name: 'Later', time_seconds: 60,
+      created_at: '2026-12-19T12:00:00.000Z' },
+    { player_name: 'Earlier', time_seconds: 60,
+      created_at: '2026-12-19T08:00:00.000Z' },
+  ];
+  ok(dailyBestTimes(tied)[0].name === 'Earlier'
+    && dailyBestTimes([...tied].reverse())[0].name === 'Earlier',
+    'tied daily times board earlier-achiever first');
 
   // Fallback decisions: missing RPC appends; missing table is
   // the setup 503; lookalike errors are neither.
@@ -324,6 +344,45 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
       .time === 30
     && names.includes('evan') && names.includes('yaya'),
     'route spam upserts to one best row, board intact');
+}
+
+
+// --- Lane F: Daily Boss Rush order + medal thresholds --------
+// BossArena.js pulls in Phaser, so pin its pure helpers by
+// source + replicate the shuffle with the same seeded RNG and
+// seed namespace the scene uses.
+{
+  const { readFileSync } = await import('node:fs');
+  const { seedRng } = await import('../src/things/procgen.js');
+  const arenaSrc = readFileSync(
+    new URL('../src/scenes/BossArena.js', import.meta.url), 'utf8');
+  ok(arenaSrc.includes("seedRng(`boss-rush-daily-${dateKey}`)"),
+    'daily rush seed is namespaced per UTC date');
+  const orderFor = (dateKey) => {
+    const rng = seedRng(`boss-rush-daily-${dateKey}`);
+    const order = [0, 1, 2, 3, 4, 5, 6];
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    return order;
+  };
+  for (const d of ['2026-12-19', '2026-12-20', '2027-01-01']) {
+    const o = orderFor(d);
+    ok(JSON.stringify([...o].sort()) === '[0,1,2,3,4,5,6]',
+      `daily rush order ${d} is a permutation of the seven`);
+    ok(JSON.stringify(o) === JSON.stringify(orderFor(d)),
+      `daily rush order ${d} is deterministic`);
+  }
+  ok(JSON.stringify(orderFor('2026-12-19'))
+    !== JSON.stringify(orderFor('2026-12-20')),
+    'daily rush order changes with the UTC day');
+  // Provisional medal thresholds (Evan may retune/drop).
+  for (const [key, ms] of [['gold', 240000], ['silver', 360000],
+      ['bronze', 540000]]) {
+    ok(arenaSrc.includes(`key: '${key}', label: '${key.toUpperCase()}', maxMs: ${ms}`),
+      `rush medal ${key} threshold ${ms}ms`);
+  }
 }
 
 console.log(`test_daily: ${passed} checks passed `

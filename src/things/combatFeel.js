@@ -19,17 +19,18 @@
 //     targeting requires LOS, and projectiles spark on walls
 //     (the shurikan keeps its bounce — that is its identity).
 //
-// Hitstop is SOLO-ONLY: pausing the host's physics/clock in MP
-// would desync boss telegraphs from the guest's expiry windows.
-// In MP the same hit still gets flash + spark + tick + shake,
-// which are purely local. Nothing here touches player movement
-// values; the solo freeze pauses and resumes the same simulation.
+// Hitstop is visual/audio ONLY: a throttled extra shake/spark
+// pulse on heavy hits and kills. It never pauses the physics
+// world or the scene clock (the old solo freeze could strand a
+// pause across death/shutdown and desync telegraph expiry), so
+// it is safe in MP too — flash + spark + tick + shake are purely
+// local. Nothing here touches player movement values.
 import { playSound } from "./soundUtils.js";
 
 const FLASH_MS = 45;          // provisional
-const HITSTOP_MS = 28;        // provisional, solo only
-const HITSTOP_KILL_MS = 55;   // provisional, solo only
-const HITSTOP_GAP_MS = 140;   // min spacing so multishot/aura can't stutter-lock
+const HITSTOP_MS = 28;        // provisional shake-pulse length, heavy hit
+const HITSTOP_KILL_MS = 55;   // provisional shake-pulse length, kill
+const HITSTOP_GAP_MS = 140;   // min spacing so multishot/aura can't shake-lock
 const MAX_SPARKS = 24;
 const MAX_DMG_NUMBERS = 12;
 
@@ -46,21 +47,27 @@ function solidAt(scene, x, y) {
 }
 
 // First solid `walls` tile along the segment, as a point just
-// before it, or null. Samples every 8px; the 20px around each
-// endpoint is ignored so a shooter/target hugging a wall does not
-// block itself.
+// before it, or null. Samples every ~4px at ANY range — the old
+// <48px always-clear plus 20px end-skip let close-range shots
+// and melee rays pass straight through a thin (32px) wall. Only
+// the 6px at each endpoint is ignored: endpoints are entity
+// centres (body half-width ~20px), so a legit endpoint is never
+// inside a wall, and 6px is just enough that a centre grazing a
+// wall-tile edge while hugging the face does not self-block,
+// while a 32px tile anywhere between shooter and target still
+// gets sampled and blocks.
 export function firstWallHit(scene, x0, y0, x1, y1) {
     if (!scene?.walls) return null;
     const dx = x1 - x0, dy = y1 - y0;
     const len = Math.hypot(dx, dy);
-    if (len < 48) return null;
-    const steps = Math.ceil(len / 8);
+    if (len === 0) return null;
+    const steps = Math.ceil(len / 4);
     for (let i = 1; i < steps; i++) {
         const d = (i / steps) * len;
-        if (d < 20 || d > len - 20) continue;
+        if (d < 6 || d > len - 6) continue;
         const x = x0 + dx * (i / steps), y = y0 + dy * (i / steps);
         if (solidAt(scene, x, y)) {
-            const back = Math.max(0, d - 10) / len;
+            const back = Math.max(0, d - 6) / len;
             return { x: x0 + dx * back, y: y0 + dy * back };
         }
     }
@@ -117,43 +124,27 @@ function damageNumber(scene, x, y, damage) {
     });
 }
 
-function isSolo(scene) {
-    const net = scene.network;
-    if (!net?.socket?.connected) return true;
-    const key = scene.scene?.key;
-    return !Object.values(net.otherPlayers ?? {})
-        .some((p) => p?.myData?.scene === key);
-}
-
-// Brief solo freeze: physics + scene clock pause together so boss
-// telegraph timers freeze with the bodies (no unfair expiry), then
-// resume the identical simulation. Never resumes a pause it did
-// not create (death pause, menus).
-function hitstop(scene, ms) {
-    if (!isSolo(scene)) return;
-    const world = scene.physics?.world;
-    if (!world || world.isPaused || scene._hitstopActive) return;
+// Hitstop pulse (name/stats kept from the old freeze): a
+// throttled extra shake + spark burst layered on the flash/
+// spark/tick onEnemyHit already fired. Visual/audio only — no
+// physics or scene-clock pausing and no timer, so nothing can
+// strand a pause across death, shutdown, or a menu, and MP
+// telegraph expiry is untouched.
+function hitstop(scene, enemy, ms, killed) {
     if (scene.player?.alive === false) return;
-    const now = performance.now();
+    const now = scene.time?.now ?? 0;
     if (now - (scene._lastHitstop ?? -1e9) < HITSTOP_GAP_MS) return;
     scene._lastHitstop = now;
-    scene._hitstopActive = true;
     stats(scene).hitstops++;
-    world.pause();
-    if (scene.time) scene.time.paused = true;
-    setTimeout(() => {
-        scene._hitstopActive = false;
-        if (!scene.sys?.isActive()) return;
-        if (scene.player?.alive === false) return; // death owns the pause now
-        world.resume();
-        if (scene.time) scene.time.paused = false;
-    }, ms);
+    scene.cameras?.main?.shake(ms, killed ? 0.003 : 0.0012);
+    spawnHitSpark(scene, enemy.x, enemy.y,
+        killed ? 0xffd76a : 0xffffff, killed);
 }
 
 // Central hit confirmation, called from BaseEnemy damage paths
 // (local apply + guest routed hit). `routed` = guest puppet hit:
 // flash/spark/tick locally, but no damage number (the host owns
-// the real HP) and no hitstop (MP by definition).
+// the real HP) and no hitstop pulse.
 export function onEnemyHit(enemy, damage, { killed = false, routed = false } = {}) {
     const scene = enemy.scene;
     if (!scene?.sys?.isActive()) return;
@@ -198,10 +189,10 @@ export function onEnemyHit(enemy, damage, { killed = false, routed = false } = {
     if (killed) {
         playSound(scene, 'energysound', { volume: 0.35, detune: 600 });
         scene.cameras?.main?.shake(70, 0.0022);
-        if (!routed) hitstop(scene, HITSTOP_KILL_MS);
+        if (!routed) hitstop(scene, enemy, HITSTOP_KILL_MS, true);
     } else if (!routed && damage >= 8) {
-        // Heavy single hits get the freeze; chip damage (aura
+        // Heavy single hits get the pulse; chip damage (aura
         // ticks, chain hops) gets flash/spark/tick only.
-        hitstop(scene, HITSTOP_MS);
+        hitstop(scene, enemy, HITSTOP_MS, false);
     }
 }

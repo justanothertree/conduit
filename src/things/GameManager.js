@@ -142,6 +142,8 @@ const DEFAULT_FLAGS = {
     boss19LootDropped: false,
     bonusCard: 0,
     bossRushBestMs: 0, // Boss Arena gauntlet local best (ms)
+    bossRushMedal: '', // best Boss Rush medal: ''|bronze|silver|gold
+    bossRushDailyBest: null, // {date:'YYYY-MM-DD', ms} today's Daily Rush best
 };
 
 function sanitizeName(v) {
@@ -246,6 +248,7 @@ const LEGIT_SHARD_IDS = new Set([
     'w8boss-1', 'w8boss-2',
     'w9boss-1', 'w9boss-2',
     'w10boss-1', 'w10boss-2',
+    'glasswright-1', 'glasswright-2',
 ]);
 
 function sanitizeShardIds(v) {
@@ -469,6 +472,18 @@ function sanitizeFlags(v) {
         // and comes back tomorrow.
         bonusCard: Number.isFinite(v.bonusCard) ? Math.max(0, Math.min(v.bonusCard, Date.now())) : 0,
         bossRushBestMs: Number.isFinite(v.bossRushBestMs) ? Math.max(0, Math.min(v.bossRushBestMs, 86400000)) : 0,
+        bossRushMedal: ['bronze', 'silver', 'gold'].includes(v.bossRushMedal) ? v.bossRushMedal : '',
+        // Only a real-date-shaped stamp with a clamped time
+        // survives; anything else is a hand edit and the daily
+        // best simply starts fresh today.
+        bossRushDailyBest: (isObj(v.bossRushDailyBest)
+            && typeof v.bossRushDailyBest.date === 'string'
+            && /^\d{4}-\d{2}-\d{2}$/.test(v.bossRushDailyBest.date)
+            && Number.isFinite(v.bossRushDailyBest.ms)
+            && v.bossRushDailyBest.ms > 0)
+            ? { date: v.bossRushDailyBest.date,
+                ms: Math.min(Math.round(v.bossRushDailyBest.ms), 86400000) }
+            : null,
     };
 }
 

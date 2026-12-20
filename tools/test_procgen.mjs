@@ -267,6 +267,20 @@ ok(!archetypeSimilarity(
     'LOS blocked by a solid wall tile (cover works in daily halls)');
   ok(hasLineOfSight(wallScene, 32, 100, 128, 100),
     'LOS clear with no wall between');
+  // Close range: a 70px segment crossing the one 32px tile is
+  // blocked (the old <48px clear + 20px end-skip let it through),
+  // and the truncation point lands before the wall face.
+  const closeHit = firstWallHit(wallScene, 141, 100, 211, 100);
+  ok(!hasLineOfSight(wallScene, 141, 100, 211, 100)
+    && closeHit !== null && closeHit.x < 160,
+    'LOS blocked by a thin wall at close range (70px segment)');
+  ok(hasLineOfSight(wallScene, 32, 100, 72, 100),
+    'LOS clear on a short segment with no wall between');
+  // Hugging the wall face on the same side must not self-block,
+  // even if a centre grazes 2px inside the tile edge.
+  ok(hasLineOfSight(wallScene, 158, 100, 90, 100)
+    && hasLineOfSight(wallScene, 90, 100, 162, 100),
+    'LOS clear with an endpoint hugging the wall face');
 }
 
 console.log(`test_procgen: ${passed} checks passed `
