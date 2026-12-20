@@ -196,3 +196,61 @@ export function onEnemyHit(enemy, damage, { killed = false, routed = false } = {
         hitstop(scene, enemy, HITSTOP_MS, false);
     }
 }
+
+// Is this enemy in its attack telegraph right now? One
+// predicate for the host flash, the guest wire sync
+// (NetworkManager 'tele'), and the ground ring (BaseEnemy):
+// the turret family's windingUp flag, the charger/harrier
+// 'windup' state, and the signature enemies' 'windup' mode
+// (their dashed constructs already sync; the ring is a second
+// read at phone size, not a replacement). Bosses with
+// construct telegraphs mostly do not set these — the ring
+// gate in BaseEnemy excludes boss types anyway.
+export function isTelegraphing(enemy) {
+    return !!enemy && !enemy.dead
+        && (enemy.windingUp === true
+            || enemy.state === 'windup'
+            || enemy.mode === 'windup');
+}
+
+// Death burst (Pillar 5 readability): a ring of code-drawn
+// shards in the enemy's bestiary colour, fired from the die()
+// choke point (SpawnManager) so host, solo, AND guest puppets
+// all burst — previously only the host's applyDamage kill got
+// the gold spark, and a guest's puppet just vanished. Capped
+// like sparks; purely visual, no physics/body interaction.
+const MAX_DEATH_BURSTS = 10;
+export function spawnDeathBurst(scene, x, y, color = 0xffd76a, big = false) {
+    if (!scene?.add || !scene.sys?.isActive()) return;
+    scene._deathBurstCount = scene._deathBurstCount ?? 0;
+    if (scene._deathBurstCount >= MAX_DEATH_BURSTS) return;
+    scene._deathBurstCount++;
+    const n = big ? 14 : 8;
+    const ring = scene.add.graphics().setDepth(879);
+    ring.lineStyle(big ? 5 : 3, color, 0.9);
+    ring.strokeCircle(0, 0, big ? 46 : 26);
+    ring.setPosition(x, y);
+    const shards = [];
+    for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const s = scene.add.rectangle(x, y, big ? 10 : 7, big ? 4 : 3, color)
+            .setDepth(879).setRotation(a);
+        shards.push(s);
+        scene.tweens.add({
+            targets: s,
+            x: x + Math.cos(a) * (big ? 110 : 64),
+            y: y + Math.sin(a) * (big ? 110 : 64) + 18,
+            alpha: 0, angle: 180,
+            duration: big ? 460 : 340, ease: 'Cubic.easeOut',
+        });
+    }
+    scene.tweens.add({
+        targets: ring, scale: big ? 2.1 : 1.8, alpha: 0,
+        duration: big ? 420 : 320, ease: 'Cubic.easeOut',
+        onComplete: () => {
+            scene._deathBurstCount--;
+            ring.destroy();
+            for (const s of shards) s.destroy();
+        },
+    });
+}

@@ -1,5 +1,6 @@
 import { startKeyFor } from './timeTrialGhost.js';
 import { RELIC_KEYS } from './relicKeys.js';
+import { defaultBestiary, sanitizeBestiary } from './bestiary.js';
 
 const CURRENT_VERSION = 0.118;
 
@@ -140,10 +141,26 @@ const DEFAULT_FLAGS = {
     boss18LootDropped: false,
     boss19RewardPaid: false,
     boss19LootDropped: false,
+    boss20RewardPaid: false,
+    boss20LootDropped: false,
+    boss21RewardPaid: false,
+    boss21LootDropped: false,
     bonusCard: 0,
-    bossRushBestMs: 0, // Boss Arena gauntlet local best (ms)
+    bossRushBestMs: 0, // Boss Arena gauntlet local best (ms, 9-boss roster)
     bossRushMedal: '', // best Boss Rush medal: ''|bronze|silver|gold
     bossRushDailyBest: null, // {date:'YYYY-MM-DD', ms} today's Daily Rush best
+    // Arena 2.0 roster growth (7 -> 9 bosses): the old 7-boss
+    // best/medal are archived here on first arena entry, not
+    // silently compared against a longer rush.
+    bossRushRoster9: false,
+    bossRushBest7Ms: 0,
+    bossRushMedal7: '',
+    // Challenge-modifier / phase-practice PBs: key -> {ms, medal}.
+    // Keys are BossArena-built (mode:boss:phase:modcombo).
+    bossArenaModBests: {},
+    // Bestiary personal record (bestiary.js): versioned shape
+    // {v, kills, fastestMs, noHit, waveBest}, clamped on load.
+    bestiary: defaultBestiary(),
 };
 
 function sanitizeName(v) {
@@ -249,6 +266,8 @@ const LEGIT_SHARD_IDS = new Set([
     'w9boss-1', 'w9boss-2',
     'w10boss-1', 'w10boss-2',
     'glasswright-1', 'glasswright-2',
+    'clockwright-1', 'clockwright-2',
+    'lamplighter-1', 'lamplighter-2',
 ]);
 
 function sanitizeShardIds(v) {
@@ -405,6 +424,27 @@ function sanitizeUpgrades(v) {
     return out;
 }
 
+// Boss Arena modifier/phase PBs: plain object of
+// key -> {ms, medal}. Keys are BossArena-built
+// (mode:boss:phase:modcombo, daily carries its date); anything
+// malformed drops, entries capped so a hand edit cannot bloat
+// the save.
+function sanitizeArenaModBests(v) {
+    if (!isObj(v)) return {};
+    const out = {};
+    for (const [k, val] of Object.entries(v)) {
+        if (Object.keys(out).length >= 96) break;
+        if (!/^[a-z0-9+:\-]{1,96}$/.test(k) || !isObj(val)) continue;
+        if (!Number.isFinite(val.ms) || val.ms <= 0) continue;
+        out[k] = {
+            ms: Math.min(Math.round(val.ms), 86400000),
+            medal: ['bronze', 'silver', 'gold'].includes(val.medal)
+                ? val.medal : '',
+        };
+    }
+    return out;
+}
+
 function sanitizeFlags(v) {
     if (!isObj(v)) return { ...DEFAULT_FLAGS };
     return {
@@ -462,6 +502,10 @@ function sanitizeFlags(v) {
         boss18LootDropped: v.boss18LootDropped === true,
         boss19RewardPaid: v.boss19RewardPaid === true,
         boss19LootDropped: v.boss19LootDropped === true,
+        boss20RewardPaid: v.boss20RewardPaid === true,
+        boss20LootDropped: v.boss20LootDropped === true,
+        boss21RewardPaid: v.boss21RewardPaid === true,
+        boss21LootDropped: v.boss21LootDropped === true,
         // Daily bonus card claim stamp (a midnight timestamp, Home.js
         // spawnBonusCard): without it the daily CardDaily respawned on
         // every reload and could be claimed once per boot. A finite
@@ -484,6 +528,11 @@ function sanitizeFlags(v) {
             ? { date: v.bossRushDailyBest.date,
                 ms: Math.min(Math.round(v.bossRushDailyBest.ms), 86400000) }
             : null,
+        bossRushRoster9: v.bossRushRoster9 === true,
+        bossRushBest7Ms: Number.isFinite(v.bossRushBest7Ms) ? Math.max(0, Math.min(v.bossRushBest7Ms, 86400000)) : 0,
+        bossRushMedal7: ['bronze', 'silver', 'gold'].includes(v.bossRushMedal7) ? v.bossRushMedal7 : '',
+        bossArenaModBests: sanitizeArenaModBests(v.bossArenaModBests),
+        bestiary: sanitizeBestiary(v.bestiary),
     };
 }
 

@@ -15,6 +15,9 @@ import { RELICS, RELIC_EQUIP_MAX, ownsRelic, isRelicEquipped,
 import { WORLD6_MODS, activeWorld6Mod, activeWorld7Mod }
     from "../things/world6Mods.js";
 import { activateModal, closeModalById } from "./domPanels.js";
+import { WEAPON_DEFS, weaponLabel } from "../weapons/weaponDefs.js";
+import { equippedRelics } from "../things/relics.js";
+import { synergyCallouts } from "../things/loadoutSynergy.js";
 
 // Per-world progress rows. shardPrefix feeds the ◆ x/12 count
 // (boss-loot ids use other prefixes, so they never inflate it);
@@ -124,14 +127,36 @@ function render(root) {
 
     // --- Weapons ---
     const w = GameManager.weapons ?? {};
-    body.append(sectionHead('WEAPONS'));
-    const wRow = document.createElement('div');
-    wRow.className = 'lo-row lo-static';
-    const wName = document.createElement('span');
-    wName.className = 'lo-name';
-    wName.textContent = `Left: ${w.left ?? '—'} · Right: ${w.right ?? '—'} · Aura: ${w.aura ?? '—'}`;
-    wRow.append(wName);
-    body.append(wRow);
+    body.append(sectionHead('WEAPONS — swap in Inventory (C) or the Boss Arena lobby'));
+    for (const [slotLabel, key] of [['Slot 1', w.left],
+        ['Slot 2', w.right], ['Aura', w.aura]]) {
+        const row = document.createElement('div');
+        row.className = 'lo-row lo-static';
+        const name = document.createElement('span');
+        name.className = 'lo-name';
+        name.textContent = `${slotLabel}: ${weaponLabel(key)}`;
+        const desc = document.createElement('span');
+        desc.className = 'lo-desc';
+        desc.textContent = WEAPON_DEFS.find((d) => d.key === key)?.desc
+            ?? (key === 'zap' ? 'Automatic zap at the nearest enemy' : '');
+        row.append(name, desc);
+        body.append(row);
+    }
+
+    // --- Synergy callouts (descriptive, no hidden bonuses) ---
+    body.append(sectionHead('✦ SYNERGY'));
+    for (const line of synergyCallouts({
+        left: w.left, right: w.right,
+        relicKeys: equippedRelics().map((r) => r.key),
+    })) {
+        const row = document.createElement('div');
+        row.className = 'lo-row lo-static lo-synergy';
+        const desc = document.createElement('span');
+        desc.className = 'lo-desc';
+        desc.textContent = line;
+        row.append(desc);
+        body.append(row);
+    }
 
     // --- Per-world completion ---
     body.append(sectionHead('WORLD PROGRESS'));

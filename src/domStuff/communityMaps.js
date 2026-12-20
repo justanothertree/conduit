@@ -25,7 +25,7 @@ import './communityMaps.css';
 import { activateModal, closeModalById } from './domPanels.js';
 import {
     dailyProcSeed, dailyDateKey, msUntilNextDaily,
-    formatDailyCountdown,
+    formatDailyCountdown, dailyThemeForDateKey,
 } from '../things/procgen.js';
 import {
     dailyBoardErrorMessage, createErrorDeduper,
@@ -452,6 +452,9 @@ export function openDailyMap(openerOverride) {
 
     const meta = el('div', 'cm-daily-meta');
     const countdown = el('div', 'cm-daily-countdown');
+    // Today's seeded theme/mutators (Pillar 4): roster, hazard
+    // surge, finish-gate mini-encounter, featured challenge.
+    const themeBox = el('div', 'cm-daily-theme');
     const bestLine = el('div', 'cm-daily-best');
     const playBtn = el('button', 'cm-daily-play', "Play today's map");
     playBtn.type = 'button';
@@ -467,8 +470,8 @@ export function openDailyMap(openerOverride) {
     const refreshBtn = el('button', 'cm-action', 'Refresh board');
     refreshBtn.type = 'button';
     actions.appendChild(refreshBtn);
-    panel.append(meta, countdown, bestLine, playBtn, boardHead,
-        boardBox, actions);
+    panel.append(meta, countdown, themeBox, bestLine, playBtn,
+        boardHead, boardBox, actions);
     root.append(backdrop, panel);
     document.body.appendChild(root);
     backdrop.addEventListener('click', () => closePanel());
@@ -483,6 +486,9 @@ export function openDailyMap(openerOverride) {
         const date = dailyDateKey();
         shownDate = date;
         meta.textContent = `${date} · same map for everyone today`;
+        const theme = dailyThemeForDateKey(date);
+        themeBox.replaceChildren(...(theme ? theme.lines : [])
+            .map((line) => el('div', 'cm-daily-theme-line', line)));
         const best = dailyLocalBest(date);
         bestLine.textContent = best !== null
             ? `Your best today: ${formatTime(best)}`
@@ -928,7 +934,8 @@ export function showFinishPanel({ code, title, time, onPlayAgain }) {
 // Daily Map finish: local best is recorded first (it survives a
 // missing/unreachable shared board), then the shared board submit
 // + today's best times, with the rollover countdown ticking.
-export function showDailyFinishPanel({ date, time, onPlayAgain }) {
+export function showDailyFinishPanel({ date, time, onPlayAgain,
+    featuredLine }) {
     const { best, isNew } = recordDailyLocalBest(date, time);
     const extraLine = el('div', 'cm-daily-best');
     const renderExtra = () => {
@@ -936,7 +943,8 @@ export function showDailyFinishPanel({ date, time, onPlayAgain }) {
             ? `New personal best today: ${formatTime(best)}`
             : `Your best today: ${formatTime(best)}`)
             + ' · new map in '
-            + `${formatDailyCountdown(msUntilNextDaily())} (UTC)`;
+            + `${formatDailyCountdown(msUntilNextDaily())} (UTC)`
+            + (featuredLine ? ` · ${featuredLine}` : '');
     };
     renderExtra();
     const timer = setInterval(renderExtra, 1000);

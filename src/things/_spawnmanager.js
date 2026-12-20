@@ -25,6 +25,10 @@ import Boss18 from "./enemyBoss18.js"
 import Spool from "./enemySpool.js"
 import Boss19 from "./enemyBoss19.js"
 import Cinder from "./enemyCinder.js"
+import Boss20 from "./enemyBoss20.js"
+import Tick from "./enemyTick.js"
+import Boss21 from "./enemyBoss21.js"
+import Gloam from "./enemyGloam.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
 import Charger from "./enemyCharger.js"
@@ -48,6 +52,8 @@ import LaserSprite from "../weapons/laserSprite.js";
 import CardPickup from "./cardPickup.js";
 import Shard from "./shard.js";
 import GameManager from "./GameManager.js";
+import { BESTIARY_BY_KEY, recordBestiaryKill } from "./bestiary.js";
+import { spawnDeathBurst } from "./combatFeel.js";
 import {
     PuzzleSwitch, PressurePlate, PuzzleDoor, MovingPlatform,
     PuzzleKey, SpikeTrap, CrumbleFloor,
@@ -113,6 +119,14 @@ const GROUP_DEFS = [
     ['boss19Group', Boss19, { allowGravity: false }, 'enemyHit', true, false],
     // Cinder: gravity ground enemy, walls on so it plants on floors.
     ['cinderGroup', Cinder, {}, 'enemyHit', true, true],
+    // Clockwright floats on its chains like the Glasswright.
+    ['boss20Group', Boss20, { allowGravity: false }, 'enemyHit', true, false],
+    // Tick: gravity ground enemy, walls on so it plants on floors.
+    ['tickGroup', Tick, {}, 'enemyHit', true, true],
+    // Lamplighter floats on its chains like the Clockwright.
+    ['boss21Group', Boss21, { allowGravity: false }, 'enemyHit', true, false],
+    // Gloam: gravity ground enemy, walls on so it plants on floors.
+    ['gloamGroup', Gloam, {}, 'enemyHit', true, true],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
     ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
@@ -174,6 +188,10 @@ const REMOTE_SPAWNS = [
     ['spool', 'spawnSpool', true],
     ['boss19', 'spawnBoss19', false],
     ['cinder', 'spawnCinder', true],
+    ['boss20', 'spawnBoss20', false],
+    ['tick', 'spawnTick', true],
+    ['boss21', 'spawnBoss21', false],
+    ['gloam', 'spawnGloam', true],
     ['miniboss', 'spawnMiniboss', false],
 ];
 
@@ -226,7 +244,54 @@ export default class SpawnManager {
         if (isRemote) enemy.setRemote(true);
         else if (enemy.isRemote) enemy.setRemote(false);
         this.netEnemies.set(netId, enemy);
+        this.hookBestiaryDeath(enemy);
         return enemy;
+    }
+
+    // Bestiary + death-burst hook (Pillar 5): die() is the one
+    // death choke point every enemy/boss funnels through —
+    // solo/host via applyDamage, guests via the puppet die()
+    // NetworkManager drives from the host's death broadcast
+    // (seen-alive gate), bosses via their own die() overrides
+    // (none call super, so a BaseEnemy.die hook would miss
+    // them; wrapping the instance method here catches all).
+    // Wrapped once per pooled object; _bestiaryCounted (reset
+    // in activate) makes it once per LIFE, so a double die()
+    // or a pooled reuse can never double-count or skip.
+    // Credit policy + editor exclusion: see bestiary.js.
+    hookBestiaryDeath(enemy) {
+        if (!enemy || enemy._bestiaryDieHooked) return;
+        enemy._bestiaryDieHooked = true;
+        const origDie = enemy.die;
+        enemy.die = function (player) {
+            const scene = this.scene;
+            const key = this.netType ?? this.name;
+            const entry = BESTIARY_BY_KEY[key];
+            if (entry && !this._bestiaryCounted) {
+                this._bestiaryCounted = true;
+                // Death burst for every client present, editor
+                // included (visual only). Colour from the book.
+                spawnDeathBurst(scene, this.x, this.y,
+                    parseInt(entry.color.slice(1), 16),
+                    entry.kind === 'boss');
+                const untrusted = scene?.editorPlaytest
+                    && !scene?.bossArena;
+                if (!untrusted) {
+                    const opts = {};
+                    if (entry.kind === 'boss'
+                        && this._bestiaryRecordTime !== false
+                        && this._bestiaryFightStartAt != null) {
+                        opts.ms = performance.now()
+                            - this._bestiaryFightStartAt;
+                        opts.noHit = !this._bestiaryTookHit;
+                    }
+                    if (recordBestiaryKill(GameManager.flags, key, opts)) {
+                        GameManager.save();
+                    }
+                }
+            }
+            return origDie.call(this, player);
+        };
     }
 
     // Spawn (or re-activate from the pool) a remote puppet for a host
@@ -511,6 +576,16 @@ export default class SpawnManager {
         return this._spawnBoss(this.boss19Group, 'boss19', x, y, obj, Boss19.MAX_HEALTH, 'boss19RewardPaid', isRemote, id);
     }
 
+    // The Clockwright (Boss Arena/editor: sweeping hand + wound-down window, no relic).
+    spawnBoss20(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss20Group, 'boss20', x, y, obj, Boss20.MAX_HEALTH, 'boss20RewardPaid', isRemote, id);
+    }
+
+    // The Lamplighter (Boss Arena/editor: safe light pool + lens window, no relic).
+    spawnBoss21(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss21Group, 'boss21', x, y, obj, Boss21.MAX_HEALTH, 'boss21RewardPaid', isRemote, id);
+    }
+
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —
     // bomb spreads, then aimed fans). A per-run set piece guarding the
     // antechamber before the Iron Warden — unlike regular bombers it does
@@ -707,6 +782,18 @@ export default class SpawnManager {
     // punish window (Cinder class).
     spawnCinder(x, y, obj, health = 22, isRemote = false, id = null) {
         return this._spawnPooledFromProps(this.cinderGroup, Cinder, 'cinder', x, y, obj, health, isRemote, id);
+    }
+
+    // Clockwright signature enemy: dashed wedge, snap, recoil
+    // punish window (Tick class).
+    spawnTick(x, y, obj, health = 24, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.tickGroup, Tick, 'tick', x, y, obj, health, isRemote, id);
+    }
+
+    // Lamplighter signature enemy: dashed shadow lane, snap,
+    // recoil punish window (Gloam class).
+    spawnGloam(x, y, obj, health = 20, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.gloamGroup, Gloam, 'gloam', x, y, obj, health, isRemote, id);
     }
 
     // One swarmer, for the splitter's death split (see Splitter.die):

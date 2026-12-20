@@ -176,6 +176,9 @@ export function toggleRelicEquip(key) {
 // campaign bosses, never on race/community maps).
 function relicsActiveIn(scene) {
     if (!scene || typeof scene === 'string') return true;
+    // Boss Arena No Relics challenge modifier (arenaMods.js).
+    if (Array.isArray(scene.arenaModifiers)
+        && scene.arenaModifiers.includes('noRelics')) return false;
     return scene.mapMode !== 'race' && !scene.communityMap && !scene.dailyMap;
 }
 

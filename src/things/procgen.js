@@ -25,6 +25,21 @@
 // rhythm reads in the direction of travel. No portals, no
 // fans: nothing skips danger, and the only slab gaps are the
 // bend drop shafts.
+//
+// Pillar 4 pacing graph: route order is banded into a flow arc
+// (warm-up -> mixed-enemy combat -> hazard/platforming gauntlet
+// -> climax encounter -> finish; procPacingStage). Stage rules
+// shape density/hazard guarantees per room, most middle rooms
+// carry a dual line (safer floor route + faster optional upper
+// platform line, coin-rewarded, trimmed over hazards so a missed
+// upper jump drops onto the hazard it tried to skip), and the
+// last climax room holds a signature elite. Daily seeds also
+// roll seeded themes/mutators (dailyThemeForDateKey): roster
+// theme, hazard surge, a boss mini-encounter at the finish
+// gate, and a featured weapon/relic challenge that is
+// recognition only — never a physics/movement change, and
+// relics stay inert on Daily (relics.js gate unchanged).
+import { WEAPON_DEFS } from '../weapons/weaponDefs.js';
 
 export const CHUNK_W = 24;
 export const CHUNK_H = 16;
@@ -45,10 +60,10 @@ export const BIOMES = [
       'spawnTurret'] },
   { id: 'slate', name: 'SLATE PRESSURE', gid: 282,
     enemies: ['spawnHarrier', 'spawnAegis', 'spawnSpitter',
-      'spawnTurret'] },
+      'spawnTurret', 'spawnTick'] },
   { id: 'ember', name: 'EMBER CROWN', gid: 186,
     enemies: ['spawnNeedler', 'spawnWisp', 'spawnAegis',
-      'spawnHarrier', 'spawnSunman'] },
+      'spawnHarrier', 'spawnSunman', 'spawnGloam'] },
 ];
 
 // Which biome a chunk row belongs to: rows band evenly across
@@ -138,6 +153,152 @@ export function formatDailyCountdown(ms) {
   const s = total % 60;
   const p = (n) => String(n).padStart(2, '0');
   return `${h}:${p(m)}:${p(s)}`;
+}
+
+// --- Pacing graph (Pillar 4) ---------------------------------
+// Flow arc over route order (fractions of the route, so the arc
+// holds if the grid ever resizes; at 20 rooms: warm-up 0-2,
+// mixed 3-8, gauntlet 9-13, climax 14-18, finish 19). Stage
+// rules in generateProcMap: warm-up suppresses density extras,
+// mixed/climax guarantee 2+ enemies with in-room type variety,
+// gauntlet/climax guarantee a hazard on the flow line, and the
+// final climax room carries a signature elite encounter.
+export const PACING_STAGES = [
+  { id: 'warmup', name: 'Warm-up', until: 0.15 },
+  { id: 'mixed', name: 'Mixed combat', until: 0.45 },
+  { id: 'gauntlet', name: 'Hazard gauntlet', until: 0.70 },
+  { id: 'climax', name: 'Climax', until: 0.95 },
+  { id: 'finish', name: 'Finish', until: 1.01 },
+];
+
+export function procPacingStage(order, total = PROC_COLS * PROC_ROWS) {
+  const t = total <= 1 ? 1 : order / total;
+  return PACING_STAGES.find((s) => t < s.until)
+    ?? PACING_STAGES[PACING_STAGES.length - 1];
+}
+
+// Signature elites for the climax encounter (all proc maps) and
+// the Daily boss mini-encounter at the finish gate. Existing
+// spawnable enemies only — no new boss class, no arena walls
+// that could seal a race route, HP/numbers provisional as-is.
+export const ELITE_ENEMIES = [
+  { spawn: 'spawnCinder', name: 'Cinder' },
+  { spawn: 'spawnTick', name: 'Tick' },
+  { spawn: 'spawnGloam', name: 'Gloam' },
+  { spawn: 'spawnBellcrab', name: 'Bellcrab' },
+  { spawn: 'spawnStrider', name: 'Strider' },
+  { spawn: 'spawnSpool', name: 'Spool' },
+  { spawn: 'spawnPercher', name: 'Percher' },
+  { spawn: 'spawnSerpent', name: 'Serpent' },
+];
+
+// --- Daily themes / mutators (Pillar 4) ----------------------
+// Deterministic from the UTC date alone (own RNG namespace, so
+// deriving the theme never perturbs the map RNG stream; the
+// mutators then shape generation). Announced on the Daily card
+// + in-run HUD. Featured weapon/relic is bonus/recognition
+// only: equipping either earns a featured mark on the finish
+// panel, nothing about movement/physics/damage changes, and
+// relics remain inert on Daily unless/until a future opt-in
+// challenge says otherwise (this one does not).
+export const DAILY_ROSTER_THEMES = [
+  { id: 'classic', name: 'Classic Descent', enemies: [],
+    desc: 'Biome rosters as usual, stone to ember.' },
+  { id: 'swarm', name: 'Swarm Day',
+    enemies: ['spawnSwarmer', 'spawnBat', 'spawnTick', 'spawnDuck'],
+    desc: 'Most rooms roll swarmers, bats, ticks and ducks.' },
+  { id: 'marksmen', name: 'Marksmen Day',
+    enemies: ['spawnTurret', 'spawnSpitter', 'spawnNeedler',
+      'spawnPercher'],
+    desc: 'Most rooms roll turrets, spitters, needlers, perchers.' },
+  { id: 'brutes', name: 'Brutes Day',
+    enemies: ['spawnCharger', 'spawnAegis', 'spawnBellcrab',
+      'spawnStrider'],
+    desc: 'Most rooms roll chargers, aegis, bellcrabs, striders.' },
+  { id: 'tricksters', name: 'Tricksters Day',
+    enemies: ['spawnSplitter', 'spawnBomber', 'spawnWisp',
+      'spawnGloam', 'spawnSpool'],
+    desc: 'Most rooms roll splitters, bombers, wisps, gloam, spools.' },
+];
+
+export const DAILY_HAZARD_SURGES = [
+  { level: 0, name: 'Calm Hazards',
+    desc: 'Standard spike/laser density for the depth.' },
+  { level: 1, name: 'Hazard Surge I',
+    desc: 'Every mixed/climax room carries a flow-line hazard; '
+      + 'extra spike beds roll more often.' },
+  { level: 2, name: 'Hazard Surge II',
+    desc: 'Surge I, plus extra spike beds roll much more often '
+      + 'past the warm-up.' },
+];
+
+// Keys/labels mirror relics.js RELICS (pinned by test_daily
+// against relicKeys.js + the relics.js source; procgen cannot
+// import relics.js without dragging GameManager into node).
+export const DAILY_FEATURED_RELICS = [
+  { key: 'flowfeather', label: 'Flowline Feather' },
+  { key: 'wardenplate', label: 'Warden Plate' },
+  { key: 'sentinelgear', label: 'Sentinel Gear' },
+  { key: 'sniperlens', label: 'Sniper Lens' },
+  { key: 'reshufflerdie', label: 'Reshuffler Die' },
+  { key: 'counterweightcore', label: 'Counterweight Core' },
+  { key: 'floodwardenseal', label: 'Floodwarden Seal' },
+  { key: 'bellwrightchime', label: 'Bellwright Chime' },
+  { key: 'orreryring', label: 'Orrery Ring' },
+  { key: 'loomshuttle', label: 'Loom Shuttle' },
+];
+
+export function dailyThemeForDateKey(key) {
+  if (!parseDailyDateKey(key)) return null;
+  const rng = seedRng(`daily-theme-${key}`);
+  const pick = (arr) => arr[Math.floor(rng() * arr.length)];
+  const roster = pick(DAILY_ROSTER_THEMES);
+  // Surge weighted toward I: calm and II are the rarer days.
+  const hazardSurge = pick([DAILY_HAZARD_SURGES[0],
+    DAILY_HAZARD_SURGES[1], DAILY_HAZARD_SURGES[1],
+    DAILY_HAZARD_SURGES[2]]);
+  const miniBoss = pick(ELITE_ENEMIES);
+  const featuredWeapon = pick(WEAPON_DEFS);
+  const featuredRelic = pick(DAILY_FEATURED_RELICS);
+  const lines = [
+    `Roster: ${roster.name} — ${roster.desc}`,
+    `${hazardSurge.name} — ${hazardSurge.desc}`,
+    `Mini-encounter: a ${miniBoss.name} guards the finish gate.`,
+    `Featured: ${featuredWeapon.label} + ${featuredRelic.label} `
+      + '— finish with either equipped for a featured mark '
+      + '(recognition only; relics stay inert on Daily).',
+  ];
+  return {
+    date: key, roster, hazardSurge, miniBoss,
+    featuredWeapon: { key: featuredWeapon.key,
+      label: featuredWeapon.label },
+    featuredRelic, lines,
+    hudLine: `${roster.name} · ${hazardSurge.name} `
+      + `· Mini: ${miniBoss.name} · Featured: ${featuredWeapon.label}`,
+  };
+}
+
+export function dailyThemeForSeed(seed) {
+  const date = dailyDateFromSeed(seed);
+  return date ? dailyThemeForDateKey(date) : null;
+}
+
+// Featured-challenge recognition at the finish: pure check of
+// what was equipped, no stat/physics effect anywhere.
+export function featuredRecognition(theme, weapons, equippedRelics) {
+  if (!theme) return null;
+  const weapon = !!weapons
+    && (weapons.left === theme.featuredWeapon.key
+      || weapons.right === theme.featuredWeapon.key);
+  const relic = Array.isArray(equippedRelics)
+    && equippedRelics.includes(theme.featuredRelic.key);
+  if (!weapon && !relic) return { weapon, relic, line: null };
+  const parts = [
+    weapon ? theme.featuredWeapon.label : null,
+    relic ? theme.featuredRelic.label : null,
+  ].filter(Boolean).join(' + ');
+  return { weapon, relic,
+    line: `Featured mark earned: ${parts} (recognition only).` };
 }
 
 // Slot markers: E enemy role, T treasure (coins), H hazard
@@ -324,6 +485,13 @@ export function generateProcMap(seed) {
   const W = cols * CHUNK_W, H = rows * CHUNK_H + 6;
   const { types, dirs, route, startCol, finishCol } =
     layoutGrid(rng, cols, rows);
+  // Daily mutators derive from their own RNG namespace; the
+  // climax elite rolls here (after layout, so procLayout still
+  // reproduces the route from the seed alone).
+  const theme = dailyThemeForSeed(seed);
+  const climaxElite = ELITE_ENEMIES[
+    Math.floor(rng() * ELITE_ENEMIES.length)];
+  const stageEnemyTypes = new Map(); // stage id -> Set(spawn)
   const walls = new Array(W * H).fill(0);
   const walls2 = new Array(W * H).fill(0);
   const blank = () => new Array(W * H).fill(0);
@@ -379,6 +547,7 @@ export function generateProcMap(seed) {
     const isFinishCell = cell.order === route.length - 1;
     const isEntryCell = type === 3;
     const isExitCell = type === 2;
+    const stage = procPacingStage(cell.order, route.length);
 
     // Mirror the template into travel direction.
     let platforms = chunk.platforms.map(([px, py, pw]) =>
@@ -417,25 +586,54 @@ export function generateProcMap(seed) {
     const floorSlotXs = () => slots
       .filter(([, , sy]) => sy >= 14).map(([, sx]) => sx);
     const centreSpot = () => {
-      for (const u of [12, 9, 15, 7, 17]) {
-        const x = ux(u, dir);
-        if (pocket && inSpan(x, pocket)) continue;
-        if (dropSpan && inSpan(x, dropSpan)) continue;
-        if (floorSlotXs().some((t) => Math.abs(t - x) < 4)) continue;
-        return x;
+      for (const minDist of [4, 3, 2]) {
+        for (const u of [12, 9, 15, 7, 17, 5, 19]) {
+          const x = ux(u, dir);
+          if (pocket && inSpan(x, pocket)) continue;
+          if (dropSpan && inSpan(x, dropSpan)) continue;
+          if (floorSlotXs().some((t) => Math.abs(t - x) < minDist)) {
+            continue;
+          }
+          return x;
+        }
       }
       return null;
     };
+    // For stage guarantees (gauntlet/climax hazard, mixed/climax
+    // second enemy) a crowded room must not silently drop the
+    // guarantee: fall back to the candidate farthest from the
+    // existing floor slots, pocket/drop span still respected.
+    const guaranteedSpot = () => centreSpot() ?? [12, 9, 15, 7, 17, 5, 19]
+      .map((u) => ux(u, dir))
+      .filter((x) => !(pocket && inSpan(x, pocket))
+        && !(dropSpan && inSpan(x, dropSpan)))
+      .sort((a, b) => Math.min(...floorSlotXs().map((t) => Math.abs(t - b)), 99)
+        - Math.min(...floorSlotXs().map((t) => Math.abs(t - a)), 99))[0]
+      ?? null;
     if (!slots.some(([kind]) => kind === 'E')) {
       const x = centreSpot();
+      if (x !== null) slots.push(['E', x, 14]);
+    }
+    // Pacing arc: mixed/climax rooms fight with 2+ enemies
+    // (variety enforced at spawn pick below); gauntlet/climax
+    // rooms always carry a hazard on the flow line, and a Daily
+    // hazard surge extends that guarantee to mixed rooms too.
+    if ((stage.id === 'mixed' || stage.id === 'climax')
+        && slots.filter(([k]) => k === 'E').length < 2) {
+      const x = guaranteedSpot();
       if (x !== null) slots.push(['E', x, 14]);
     }
     const hasHazard = slots.some(([k]) => k === 'H' || k === 'L');
     const hasFloorThreat = slots.some(([k, , sy]) =>
       sy >= 14 && (k === 'E' || k === 'H'));
+    const hazardGuaranteed = stage.id === 'gauntlet'
+      || stage.id === 'climax'
+      || (theme && theme.hazardSurge.level >= 1
+        && stage.id === 'mixed');
     if (!hasHazard
-        && (!hasFloorThreat || rng() < 0.25 + 0.45 * danger.depth)) {
-      const x = centreSpot();
+        && (hazardGuaranteed || !hasFloorThreat
+          || rng() < 0.25 + 0.45 * danger.depth)) {
+      const x = hazardGuaranteed ? guaranteedSpot() : centreSpot();
       if (x !== null) {
         const laser = biomeIdx >= 3 && rng() < 0.4;
         slots.push(laser ? ['L', x, 10] : ['H', x, 14]);
@@ -452,17 +650,70 @@ export function generateProcMap(seed) {
     const takeSpot = () => freeSpots.length
       ? freeSpots.splice(Math.floor(rng() * freeSpots.length), 1)[0]
       : null;
+    // Density extras follow the arc: warm-up stays calm (no
+    // extras), climax rolls extra enemies, gauntlet + Daily
+    // surge roll extra spike beds. Provisional numbers.
+    const surge = theme ? theme.hazardSurge.level : 0;
+    const extraEnemyChance = stage.id === 'warmup' ? 0
+      : danger.extraEnemyChance
+        + (stage.id === 'climax' ? 0.2 : 0);
+    const extraSpikeChance = stage.id === 'warmup' ? 0
+      : danger.extraSpikeChance
+        + (stage.id === 'gauntlet' ? 0.25 : 0)
+        + 0.15 * surge;
     if (!isSpawnCell && !isFinishCell
-        && rng() < danger.extraEnemyChance) {
+        && rng() < extraEnemyChance) {
       const x = takeSpot(); if (x !== null) slots.push(['E', x, 14]);
     }
-    if (!isSpawnCell && !isFinishCell
+    if (!isSpawnCell && !isFinishCell && stage.id !== 'warmup'
         && rng() < danger.secondEnemyChance) {
       const x = takeSpot(); if (x !== null) slots.push(['E', x, 14]);
     }
     if (!isSpawnCell && !isFinishCell
-        && rng() < danger.extraSpikeChance) {
+        && rng() < extraSpikeChance) {
       const x = takeSpot(); if (x !== null) slots.push(['H', x, 14]);
+    }
+
+    // Elite encounters: signature elite in the last climax room
+    // (every proc map) and, on Daily, the announced mini-boss
+    // at the finish gate (before the protected finish pocket,
+    // so the fight is on the route but never unavoidable damage
+    // on the finish tile itself).
+    const eliteSpot = (candidates) => {
+      for (const u of candidates) {
+        const x = ux(u, dir);
+        if (pocket && inSpan(x, pocket)) continue;
+        if (dropSpan && inSpan(x, dropSpan)) continue;
+        if (slots.some(([k, sx, sy]) => sy >= 14
+            && (k === 'H') && Math.abs(sx - x) < 3)) continue;
+        return x;
+      }
+      return ux(candidates[0], dir);
+    };
+    if (cell.order === route.length - 2) {
+      slots.push(['X', eliteSpot([12, 9, 15, 7]), 14,
+        climaxElite.spawn]);
+    }
+    if (theme && isFinishCell) {
+      slots.push(['X', eliteSpot([11, 9, 13, 7]), 14,
+        theme.miniBoss.spawn]);
+    }
+
+    // Dual line: most middle rooms get an optional upper
+    // platform line (entry step py11 = 4-tile rise, inside the
+    // 144.5px ground jump; then py10 segments) — faster than
+    // the floor route, coin-rewarded, and trimmed over hazards
+    // below so it never becomes a safe bypass: the gap over a
+    // spike bed/laser is the risk. Entry/exit rooms are
+    // excluded (landing/drop shafts own those columns).
+    const dualEligible = type === 1 && !isSpawnCell && !isFinishCell;
+    if (dualEligible && rng() < 0.9) {
+      for (const [u, py, pw] of [[1, 11, 5], [7, 10, 6],
+          [14, 10, 6], [20, 11, 3]]) {
+        platforms.push(dir > 0 ? [u, py, pw]
+          : [CHUNK_W - u - pw, py, pw]);
+      }
+      slots.push(['T', ux(10, dir), 9]);
     }
 
     // No platform bypass over hazards, no platform in the
@@ -480,9 +731,9 @@ export function generateProcMap(seed) {
     // turret still covers the hall, LOS rules apply as usual).
     const supported = (sx, sy) => platforms.some(([px, py, pw]) =>
       py === sy + 1 && sx >= px && sx < px + pw);
-    slots = slots.map(([kind, sx, sy]) =>
+    slots = slots.map(([kind, sx, sy, ...rest]) =>
       kind === 'E' && sy < 14 && !supported(sx, sy)
-        ? [kind, sx, 14] : [kind, sx, sy]);
+        ? [kind, sx, 14, ...rest] : [kind, sx, sy, ...rest]);
 
     // Floor slab (drop-shaft gap in exit rooms), platforms.
     for (let x = 0; x < CHUNK_W; x++) {
@@ -493,16 +744,37 @@ export function generateProcMap(seed) {
       for (let x = px; x < px + pw; x++) set(ox + x, oy + py, biome.gid);
     }
 
+    const usedInCell = new Set();
     const spawnEnemy = (sx, sy) => {
-      const pool2 = biome.enemies;
-      add(pool2[Math.floor(rng() * pool2.length)], ox + sx, oy + sy - 1);
+      // Daily roster theme claims most spawns; the rest stay
+      // biome-native so depth identity survives the theme.
+      let pool2 = biome.enemies;
+      if (theme && theme.roster.enemies.length && rng() < 0.65) {
+        pool2 = theme.roster.enemies;
+      }
+      // Variety: prefer a type unused in this room, then unused
+      // in this pacing stage (mixed rooms read as mixed).
+      const stageUsed = stageEnemyTypes.get(stage.id)
+        ?? new Set();
+      stageEnemyTypes.set(stage.id, stageUsed);
+      let candidates = pool2.filter((n) => !usedInCell.has(n));
+      const fresh = candidates.filter((n) => !stageUsed.has(n));
+      if (fresh.length) candidates = fresh;
+      if (!candidates.length) candidates = pool2;
+      const name = candidates[
+        Math.floor(rng() * candidates.length)];
+      usedInCell.add(name);
+      stageUsed.add(name);
+      add(name, ox + sx, oy + sy - 1);
     };
     const spawnSpikes = (sx) => add('spawnSpikes', ox + sx, oy + 14,
       [prop('width', 'int', danger.spikeWidth),
        prop('damage', 'int', danger.spikeDamage)], true);
-    for (const [kind, sx, sy] of slots) {
+    for (const [kind, sx, sy, eliteSpawn] of slots) {
       if (kind === 'E') {
         spawnEnemy(sx, sy);
+      } else if (kind === 'X') {
+        add(eliteSpawn, ox + sx, oy + sy - 1);
       } else if (kind === 'T') {
         for (let i = 0; i < 3; i++) {
           add('spawnCoin', ox + sx + dir * i * 2, oy + sy,
@@ -701,9 +973,18 @@ export function auditProcMap(map, seed) {
     }
   }
 
-  const enemyNames = new Set(BIOMES.flatMap((b) => b.enemies));
+  const enemyNames = new Set([
+    ...BIOMES.flatMap((b) => b.enemies),
+    ...ELITE_ENEMIES.map((e) => e.spawn),
+    ...DAILY_ROSTER_THEMES.flatMap((t) => t.enemies),
+  ]);
+  const eliteNames = new Set(ELITE_ENEMIES.map((e) => e.spawn));
   const perCell = new Map(route.map((c) =>
-    [`${c.row},${c.col}`, { enemy: 0, hazard: 0, threat: 0 }]));
+    [`${c.row},${c.col}`, {
+      enemy: 0, hazard: 0, threat: 0, elite: 0,
+      types: new Set(), routeCell: c,
+      stage: procPacingStage(c.order, route.length).id,
+    }]));
   let hazardsTotal = 0;
   let hazardsOnRoute = 0;
   let platformOverHazard = 0;
@@ -722,6 +1003,8 @@ export function auditProcMap(map, seed) {
     }
     if (enemyNames.has(o.name)) {
       cell.enemy++;
+      cell.types.add(o.name);
+      if (eliteNames.has(o.name)) cell.elite++;
       // Floor-route threat: standing on the hall floor.
       if (ty >= oy + 13) cell.threat++;
     } else if (o.name === 'spawnSpikes' || o.name === 'spawnLaser') {
@@ -772,6 +1055,58 @@ export function auditProcMap(map, seed) {
     })
     .sort((a, b) => a.progress - b.progress);
   const checkpointsOrdered = checkpoints.every((c, i) => c.idx === i);
+  // Pacing-graph audit (Pillar 4): per-stage content, dual-line
+  // presence, enemy variety, dead-end cutoffs. Dual line = an
+  // upper platform line (chunk rows 8-11) spanning the room in
+  // travel coordinates with no uncovered gap over 8 columns
+  // (the hazard-trim gap included); eligibility is middle
+  // rooms only, matching the generator.
+  const stages = {};
+  for (const st of PACING_STAGES) {
+    stages[st.id] = { cells: 0, enemies: 0, hazardCells: 0,
+      hazards: 0, types: new Set(), dualLineCells: 0 };
+  }
+  let dualLineCells = 0, dualLineEligible = 0;
+  const allTypes = new Set();
+  for (const cell of perCell.values()) {
+    const c = cell.routeCell;
+    const agg = stages[cell.stage];
+    agg.cells++;
+    agg.enemies += cell.enemy;
+    agg.hazards += cell.hazard;
+    if (cell.hazard > 0) agg.hazardCells++;
+    for (const t of cell.types) { agg.types.add(t); allTypes.add(t); }
+    const eligible = c.type === 1 && c.order > 0
+      && c.order < route.length - 1;
+    if (!eligible) continue;
+    dualLineEligible++;
+    const oy = 2 + c.row * CHUNK_H;
+    const covered = [];
+    for (let u = 1; u <= CHUNK_W - 2; u++) {
+      const x = c.col * CHUNK_W + ux(u, c.dir);
+      if (x < 2 || x >= W - 2) continue;
+      let solidUpper = false;
+      for (let y = oy + 8; y <= oy + 11; y++) {
+        if (solid(x, y)) { solidUpper = true; break; }
+      }
+      if (solidUpper) covered.push(u);
+    }
+    let maxGap = 0;
+    for (let i = 1; i < covered.length; i++) {
+      maxGap = Math.max(maxGap, covered[i] - covered[i - 1] - 1);
+    }
+    const dual = covered.length >= 10
+      && covered[0] <= 6 && covered[covered.length - 1] >= 17
+      && maxGap <= 8;
+    if (dual) { dualLineCells++; agg.dualLineCells++; }
+  }
+  for (const agg of Object.values(stages)) {
+    agg.distinctEnemies = agg.types.size;
+    delete agg.types;
+  }
+  const cellAtOrder = (order) => [...perCell.values()]
+    .find((cell) => cell.routeCell.order === order);
+  const theme = dailyThemeForSeed(seed);
   const spawn = objects.find((o) => o.name === 'spawnPlayer');
   const finish = objects.find((o) => o.name === 'spawnFinishLine');
   const spawnCell = spawn ? cellOf(spawn) : null;
@@ -794,6 +1129,19 @@ export function auditProcMap(map, seed) {
     corridorBlocked,
     checkpoints: checkpoints.length,
     checkpointsOrdered,
+    // Pillar 4 flow/quality metrics.
+    stages,
+    deadEndCutoffs: (cols * rows - route.length)
+      + revisits + backtrackSegments,
+    offRouteCells: cols * rows - route.length,
+    dualLineCells,
+    dualLineEligible,
+    dualLineRate: dualLineEligible
+      ? dualLineCells / dualLineEligible : 0,
+    enemyVariety: allTypes.size,
+    climaxElite: cellAtOrder(route.length - 2)?.elite ?? 0,
+    finishElite: cellAtOrder(route.length - 1)?.elite ?? 0,
+    theme,
     spawnAtRouteStart: !!spawnCell
       && spawnCell.row === route[0].row
       && spawnCell.col === route[0].col,

@@ -1,6 +1,7 @@
 import { changeCollision, chooseDudeAnim } from "../myFunctions.js";
 import AuraSprite from "../weapons/auraSprite.js";
 import ShurikanProjectile from "../weapons/shurikanProjectile.js";
+import ChakramProjectile from "../weapons/chakramProjectile.js";
 import ZapSprite from "../weapons/zapSprite.js";
 import ChatBubble from "./chatBubble.js";
 import { getRank } from "./RankSystem.js";
@@ -389,6 +390,11 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
       this._darkOrbExpiry = null;
       this.scene?.tweens?.killTweensOf(obj);
     }
+    if (obj === this._prismChargeFx) {
+      this._prismChargeFx = null;
+      this.scene?.time?.removeEvent(this._prismChargeExpiry);
+      this._prismChargeExpiry = null;
+    }
     if (obj.deactivateTimer) this.scene?.time?.removeEvent(obj.deactivateTimer);
     if (obj.active) obj.destroy();
     const i = this._ghostFx?.indexOf(obj);
@@ -587,6 +593,89 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
       extra.setAlpha(.5);
     }
   }
+
+  // Prism Lance charge (Pillar 1): one graphics per ghost,
+  // redrawn on each ~10Hz prismCharge packet and expired 350ms
+  // after the last one (release/cancel/stun all stop the stream;
+  // the beam packet draws the shot itself). Display-only.
+  ghostPrismCharge({ start, direction, c }) {
+    const scene = this.scene;
+    if (!scene?.add) return;
+    if (!this._prismChargeFx?.active) {
+      this._prismChargeFx = scene.add.graphics().setDepth(102);
+      this._trackGhostFx(this._prismChargeFx);
+    }
+    const g = this._prismChargeFx;
+    const color = c >= 1 ? 0xffffff : c >= 0.5 ? 0xe879f9 : 0x22d3ee;
+    const mx = start.x + direction.x * 34;
+    const my = start.y + direction.y * 34;
+    const r = 6 + 14 * c;
+    g.clear();
+    g.setAlpha(0.65);
+    g.lineStyle(2, color, 0.35 + 0.4 * c);
+    g.lineBetween(start.x, start.y,
+      start.x + direction.x * 180, start.y + direction.y * 180);
+    g.fillStyle(color, 0.9);
+    g.fillTriangle(mx, my - r, mx - r * 0.6, my, mx + r * 0.6, my);
+    g.fillTriangle(mx, my + r, mx - r * 0.6, my, mx + r * 0.6, my);
+    g.lineStyle(3, color, 0.9);
+    g.strokeCircle(mx, my, r + 10 * (1 - c));
+    this._prismChargeSeen = { c, at: scene.time.now };
+    scene.time.removeEvent(this._prismChargeExpiry);
+    this._prismChargeExpiry = scene.time.delayedCall(350, () => {
+      if (this._prismChargeFx) {
+        this._destroyGhostFx(this._prismChargeFx);
+        this._prismChargeFx = null;
+      }
+    });
+  }
+
+  // Prism beam: the shooter's wall-truncated segments, drawn
+  // as-is at ghost alpha and faded like the local beam.
+  ghostPrismBeam({ beams, c }) {
+    const scene = this.scene;
+    if (!scene?.add) return;
+    // The charge visual ends where the beam begins.
+    if (this._prismChargeFx) {
+      scene.time.removeEvent(this._prismChargeExpiry);
+      this._destroyGhostFx(this._prismChargeFx);
+      this._prismChargeFx = null;
+    }
+    const g = scene.add.graphics().setDepth(103).setAlpha(0.65);
+    const w = 4 + 10 * c;
+    for (const b of beams) {
+      g.lineStyle(w, 0xe879f9, 0.55);
+      g.lineBetween(b.start.x, b.start.y, b.end.x, b.end.y);
+      g.lineStyle(Math.max(2, w / 2.5), 0x22d3ee, 0.9);
+      g.lineBetween(b.start.x, b.start.y, b.end.x, b.end.y);
+      g.lineStyle(2, 0xffffff, 1);
+      g.lineBetween(b.start.x, b.start.y, b.end.x, b.end.y);
+    }
+    this._trackGhostFx(g);
+    this._prismBeamSeen = { beams: beams.length, c, at: scene.time.now };
+    scene.tweens.add({
+      targets: g, alpha: 0, duration: 220, ease: 'Cubic.easeOut',
+      onComplete: () => this._destroyGhostFx(g),
+    });
+  }
+
+  // Returning Chakram: a visual-only copy flies the same arc,
+  // bounces, and homes back to this ghost (its catch owner).
+  ghostChakram({ start, throws, maxBounces }) {
+    const scene = this.scene;
+    if (!scene?.physics) return;
+    for (const t of throws) {
+      const p = new ChakramProjectile(scene, start.x, start.y,
+        this, null, {
+          visualOnly: true, maxBounces, curveSign: t.curveSign,
+        });
+      p.throwAt(t.direction);
+      p.setAlpha(0.6);
+      this._trackGhostFx(p);
+      this._chakramSeen = { at: scene.time.now, phase: () => p.phase };
+    }
+  }
+
 
   makeChatBubble(message) {
     if (!this.chatBubble) {

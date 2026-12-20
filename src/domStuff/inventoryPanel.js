@@ -16,16 +16,14 @@
 // - No right-click: each weapon has explicit Slot 1 / Slot 2 buttons.
 
 import GameManager from "../things/GameManager.js";
-import { weaponUpgrades } from "../weapons/WeaponManager.js";
+import { weaponUpgrades, WEAPON_DEFS } from "../weapons/WeaponManager.js";
 import "./inventoryPanel.css";
 import { activateModal, closeModalById } from "./domPanels.js";
 
-const WEAPONS = [
-    { key: 'shurikan', label: 'Shurikan' },
-    { key: 'sword', label: 'Sword' },
-    { key: 'darkorb', label: 'Dark Orb' },
-    { key: 'whip', label: 'Whip' },
-];
+// All equippable weapons (WeaponManager.WEAPON_DEFS) — this
+// panel is how they are equipped everywhere, editor playtest
+// and Boss Arena included.
+const WEAPONS = WEAPON_DEFS;
 
 export function isInventoryPanelOpen() {
     return !!document.getElementById('inventory-panel');
@@ -114,6 +112,7 @@ function render(invScene) {
         if (leftName === key) equipped += ' <span class="inv-weapon-equipped">[Slot 1]</span>';
         if (rightName === key) equipped += ' <span class="inv-weapon-equipped">[Slot 2]</span>';
         name.innerHTML = `${label}${equipped}`;
+        name.title = WEAPONS.find((w) => w.key === key)?.desc ?? '';
         row.appendChild(name);
 
         const btn1 = document.createElement('button');

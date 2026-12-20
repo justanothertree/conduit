@@ -3,7 +3,7 @@ import Bullet from "./bullet.js";
 import { playSound } from "./soundUtils.js";
 import { rollBossCard } from "./cardPickup.js";
 import { grantRelicForFlag } from "./relics.js";
-import { hasLineOfSight, onEnemyHit } from "./combatFeel.js";
+import { hasLineOfSight, onEnemyHit, isTelegraphing } from "./combatFeel.js";
 
 export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     constructor(scene, x, y, id = 'duck', health = 1) {
@@ -77,6 +77,8 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     preUpdate(time, delta) {
         super.preUpdate(time, delta);
         if (this.dead) return;
+        this.sampleBestiaryFight();
+        this.updateTelegraphRing(time);
         this.updateHealthBar();
         this.locoAnims();
         if (!this.stunned) this.staggerDR = Phaser.Math.Clamp(this.staggerDR + delta / 10000, 0, 1);
@@ -169,7 +171,7 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         if (lvl <= 0) return;
         if (this.name !== 'boss' && this.name !== 'boss2' && this.name !== 'boss3' && this.name !== 'boss4'
             && this.name !== 'boss5' && this.name !== 'boss6' && this.name !== 'boss7' && this.name !== 'boss8'
-            && this.name !== 'boss9' && this.name !== 'boss10' && this.name !== 'boss11' && this.name !== 'boss12' && this.name !== 'boss13' && this.name !== 'boss14' && this.name !== 'boss15' && this.name !== 'boss16' && this.name !== 'boss17' && this.name !== 'boss18' && this.name !== 'boss19'
+            && this.name !== 'boss9' && this.name !== 'boss10' && this.name !== 'boss11' && this.name !== 'boss12' && this.name !== 'boss13' && this.name !== 'boss14' && this.name !== 'boss15' && this.name !== 'boss16' && this.name !== 'boss17' && this.name !== 'boss18' && this.name !== 'boss19' && this.name !== 'boss20' && this.name !== 'boss21'
             && this.name !== 'miniboss') return;
         const player = this.player;
         const now = this.scene?.time?.now ?? 0;
@@ -479,6 +481,10 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     }
 
     deactivate() {
+        if (this._teleRing) {
+            this._teleRing.destroy();
+            this._teleRing = null;
+        }
         // Detach the update listener (registered in constructor) to avoid leaks.
         this.scene?.events.off('update', this.currentSpeed, this);
         if (this.healthBar) {
@@ -520,6 +526,16 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         // wherever the previous life ended.
         this._netDeathSent = false;
         this._rematchArmed = false;
+        // Bestiary per-life tracking (Pillar 5): a pooled reuse
+        // is a new life — kill not yet counted, no fight clock,
+        // no hit taken. The Arena may stamp the fight clock at
+        // spawn (standard terms only); world bosses stamp it at
+        // the intro card (tryBossIntro).
+        this._bestiaryCounted = false;
+        this._bestiaryFightStartAt = null;
+        this._bestiaryRecordTime = true;
+        this._bestiaryTookHit = false;
+        this._bestiaryLastHealth = null;
         this.lerpTimer = 0;
         this.prevPos.set(x, y);
         this.targetPos.set(x, y);
@@ -863,9 +879,66 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
 
     // Once per life: show the card and seal the exits. No-ops until the
     // player is inside the fight.
+    // Bestiary fight tracking (Pillar 5): while a boss fight
+    // clock runs, sample the LOCAL player's health each frame;
+    // any drop marks the fight as hit (heals cannot un-mark
+    // it). Runs on host and guest alike (preUpdate), so a
+    // guest's no-hit badge judges their own player. Player.js
+    // untouched — this is an observer, like the Arena
+    // breakdown's damage wrapper.
+    sampleBestiaryFight() {
+        if (this._bestiaryFightStartAt == null) return;
+        const hp = this.scene?.player?.health;
+        if (!Number.isFinite(hp)) return;
+        if (this._bestiaryLastHealth != null
+            && hp < this._bestiaryLastHealth) {
+            this._bestiaryTookHit = true;
+        }
+        this._bestiaryLastHealth = hp;
+    }
+
+    // Telegraph ground ring (Pillar 5 readability): a pulsing
+    // ring under a winding-up non-boss enemy, so in a mixed
+    // room the eye can pick WHO is about to attack even when
+    // the yellow body flash is small on a phone or hidden
+    // behind another enemy. Guests see it too — the wire syncs
+    // the telegraph state (NetworkManager 'tele') and the
+    // puppet's windingUp drives the same ring. Visual only:
+    // no body, no damage, no AI change. Bosses are excluded —
+    // their constructs are the telegraph.
+    updateTelegraphRing(time) {
+        const type = this.netType ?? this.name;
+        const show = this.active && !this.dead
+            && !/^(boss|miniboss)/.test(type ?? '')
+            && isTelegraphing(this);
+        if (!show) {
+            if (this._teleRing?.visible) this._teleRing.setVisible(false);
+            return;
+        }
+        if (!this._teleRing) {
+            this._teleRing = this.scene.add.graphics().setDepth(845);
+        }
+        const r = Math.max(30, (this.displayWidth || 48) * 0.62);
+        const pulse = 1 + Math.sin(time / 70) * 0.12;
+        const feetY = this.y + (this.displayHeight || 48) / 2 - 4;
+        this._teleRing.clear();
+        this._teleRing.lineStyle(4, 0xfff176, 0.95);
+        this._teleRing.strokeEllipse(this.x, feetY, r * 2 * pulse, r * 0.62 * pulse);
+        this._teleRing.lineStyle(2, 0xffffff, 0.8);
+        this._teleRing.strokeEllipse(this.x, feetY, r * 1.55 * pulse, r * 0.48 * pulse);
+        this._teleRing.setVisible(true);
+    }
+
     tryBossIntro(name, subtitle, inside, lockRects = []) {
         if (this.introShown || this.dead || !this.active || !inside) return;
         this.introShown = true;
+        // World-boss fastest/no-hit clock starts at the intro
+        // (first entry into the arena). The Arena stamps its
+        // own spawn clock first, so this never overwrites it.
+        if (this._bestiaryFightStartAt == null) {
+            this._bestiaryFightStartAt = performance.now();
+            this._bestiaryLastHealth = this.scene?.player?.health ?? null;
+        }
         this.showBossNameCard(name, subtitle);
         if (lockRects.length) this.lockBossArena(lockRects);
     }

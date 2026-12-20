@@ -15,6 +15,11 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { extname, join, normalize } from 'node:path';
 import { homedir } from 'node:os';
+import {
+  computeClearance, extractRegion, pasteRegion, flipRegion,
+  flipClipboard, STAMPS, applyStamp, generateStarterBlueprint,
+  computeDesignOverlay, analyzeGhost, AGGRO_RANGES,
+} from '../src/domStuff/editorTools.js';
 
 const REPO = new URL('..', import.meta.url).pathname;
 let passed = 0;
@@ -47,7 +52,8 @@ for (const name of paletteNames) {
   ok(clientAllow.has(name) && serverAllow.has(name),
     `${name} in client+server registries`);
 }
-for (const label of ['Bellcrab', 'Strider', 'Spool', 'Cinder', 'Glasswright', 'Loomweaver',
+for (const label of ['Bellcrab', 'Strider', 'Spool', 'Cinder', 'Tick', 'Gloam',
+  'Glasswright', 'Clockwright', 'Lamplighter', 'Loomweaver',
   'Floodwarden', 'Bellwright', 'Orrery', 'Counterweight', 'Sniper',
   'Sunman']) {
   ok(palette.some((p) => p.label === label), `${label} browsable by label`);
@@ -71,6 +77,9 @@ const enemyPalette = [...categories.Enemies, ...categories.Bosses].sort();
 assert.deepEqual(enemyPalette, [...enemySet].sort());
 passed++; console.log('  ok race ban set == Enemies+Bosses palette');
 ok(enemySet.has('spawnBoss15'), 'Floodwarden (spawnBoss15) banned in race maps');
+ok(enemySet.has('spawnBoss20') && enemySet.has('spawnBoss21')
+  && enemySet.has('spawnTick') && enemySet.has('spawnGloam'),
+  'Clockwright/Lamplighter/Tick/Gloam banned in race maps');
 
 // Start clearance wiring: cursor and spawn starts in EditorLevel
 // must go through the clearance helper (the browser loop below
@@ -80,6 +89,199 @@ const editorLevelSrc = readFileSync(
 ok(/export function findClearEditorStart/.test(editorLevelSrc)
   && (editorLevelSrc.match(/_clearEditorStart\(/g) ?? []).length >= 3,
   'cursor + spawn starts clearance-checked in EditorLevel');
+
+// ---------- maker's playground (pure, node) ----------
+console.log("maker's playground:");
+function blankMap(w = 80, h = 40) {
+  const layer = (id, name) => ({
+    data: new Array(w * h).fill(0), height: h, id, name,
+    opacity: 1, type: 'tilelayer', visible: true, width: w, x: 0, y: 0,
+  });
+  return {
+    width: w, height: h, nextobjectid: 1,
+    layers: [layer(1, 'layer1'), layer(2, 'layer2'),
+      { id: 3, name: 'objects', type: 'objectgroup', objects: [] },
+      layer(4, 'walls'), layer(5, 'walls2')],
+  };
+}
+const objsOf = (m) => m.layers.find((l) => l.name === 'objects').objects;
+const propVal = (o, n) => (o.properties || []).find((p) => p.name === n)?.value;
+const ENEMIES = new Set([...enemySet]);
+
+for (const stamp of STAMPS) {
+  const m = blankMap();
+  const res = applyStamp(m, stamp.id, 5, 5, { enemyNames: ENEMIES });
+  ok(res.added > 0 && res.tiles > 0, `${stamp.label} stamp places tiles+objects`);
+  ok(computeClearance(m).size === 0,
+    `${stamp.label} stamp is clearance-clean on empty ground`);
+}
+{
+  const m = blankMap();
+  applyStamp(m, 'switch-gate', 5, 5, { enemyNames: ENEMIES });
+  const sw = objsOf(m).find((o) => o.name === 'spawnSwitch');
+  const door = objsOf(m).find((o) => o.name === 'spawnDoor');
+  ok(propVal(sw, 'link') && propVal(sw, 'link') === propVal(door, 'link'),
+    'switch-gate stamp switch+door share a link');
+  applyStamp(m, 'switch-gate', 40, 5, { enemyNames: ENEMIES });
+  const links = objsOf(m).filter((o) => o.name === 'spawnSwitch')
+    .map((o) => propVal(o, 'link'));
+  ok(new Set(links).size === 2, 'second switch-gate gets a fresh link id');
+  const race = blankMap();
+  const res = applyStamp(race, 'boss-room', 5, 5,
+    { race: true, enemyNames: ENEMIES });
+  ok(res.stripped === 1
+    && !objsOf(race).some((o) => ENEMIES.has(o.name)),
+    'boss-room stamp strips the boss in race mode');
+  const adv = blankMap();
+  applyStamp(adv, 'boss-room', 5, 5, { enemyNames: ENEMIES });
+  ok(objsOf(adv).some((o) => o.name === 'spawnBoss20'),
+    'boss-room stamp places Clockwright');
+  const arena = blankMap();
+  applyStamp(arena, 'arena', 5, 5, { enemyNames: ENEMIES });
+  ok(objsOf(arena).some((o) => o.name === 'spawnTick'),
+    'arena stamp places a Tick');
+}
+{
+  // Copy/paste wiring: links, portals, checkpoints, shards and
+  // the spawn singleton all remap instead of colliding.
+  const m = blankMap();
+  const put = (name, tx, ty, props = null, rotation = 0) => {
+    const o = { height: 32, id: m.nextobjectid++, name, rotation,
+      type: '', visible: true, width: 32,
+      x: tx * 32 + 16, y: ty * 32 + 16 };
+    if (props) o.properties = props;
+    objsOf(m).push(o);
+    return o;
+  };
+  const P = (name, type, value) => ({ name, type, value });
+  put('spawnPlayer', 2, 2);
+  put('spawnSwitch', 5, 5, [P('link', 'string', 'a'), P('duration', 'int', 0)]);
+  put('spawnDoor', 8, 5, [P('link', 'string', 'a'), P('height', 'int', 4)]);
+  put('spawnPortal', 5, 8, [P('index', 'int', 1), P('otherPortal', 'int', 2)]);
+  put('spawnPortal', 8, 8, [P('index', 'int', 2), P('otherPortal', 'int', 1)]);
+  put('spawnCheckpoint', 6, 8, [P('index', 'int', 0)]);
+  put('spawnShard', 7, 8, [P('id', 'string', 'custom-1')]);
+  m.layers.find((l) => l.name === 'walls').data[6 * 80 + 6] = 157;
+  const clip = extractRegion(m, { x0: 4, y0: 4, x1: 9, y1: 9 });
+  ok(clip.w === 6 && clip.objects.length === 6, 'region copy captures objects');
+  const res = pasteRegion(m, clip, 30, 20, { enemyNames: ENEMIES });
+  ok(res.added === 6, 'paste lands every copied object');
+  const switches = objsOf(m).filter((o) => o.name === 'spawnSwitch');
+  const doors = objsOf(m).filter((o) => o.name === 'spawnDoor');
+  ok(propVal(switches[1], 'link') !== 'a'
+    && propVal(switches[1], 'link') === propVal(doors[1], 'link'),
+    'pasted switch+door relink to each other, not the originals');
+  const portals = objsOf(m).filter((o) => o.name === 'spawnPortal');
+  ok(propVal(portals[2], 'index') === 3
+    && propVal(portals[2], 'otherPortal') === 4
+    && propVal(portals[3], 'index') === 4
+    && propVal(portals[3], 'otherPortal') === 3,
+    'pasted portal pair gets fresh consecutive indices');
+  const cps = objsOf(m).filter((o) => o.name === 'spawnCheckpoint');
+  ok(propVal(cps[1], 'index') === 1, 'pasted checkpoint index continues');
+  const shards = objsOf(m).filter((o) => o.name === 'spawnShard');
+  ok(propVal(shards[1], 'id') !== propVal(shards[0], 'id'),
+    'pasted shard gets a fresh id');
+  ok(m.layers.find((l) => l.name === 'walls').data[22 * 80 + 32] === 157,
+    'paste lands tiles at the offset');
+  // Spawn singleton: pasting a spawn moves it, never duplicates.
+  const spawnClip = extractRegion(m, { x0: 2, y0: 2, x1: 2, y1: 2 });
+  pasteRegion(m, spawnClip, 50, 30, { enemyNames: ENEMIES });
+  const spawns = objsOf(m).filter((o) => o.name === 'spawnPlayer');
+  ok(spawns.length === 1 && spawns[0].x === 50 * 32 + 16,
+    'pasted spawn moves the singleton');
+  // Race paste strips enemies.
+  const raceClip = extractRegion(m, { x0: 4, y0: 4, x1: 9, y1: 9 });
+  const raceRes = pasteRegion(m, raceClip, 60, 5,
+    { race: true, enemyNames: ENEMIES });
+  ok(raceRes.stripped === 0, 'race paste of puzzle pieces strips nothing');
+}
+{
+  // Flip in place: tiles mirror, booster aim mirrors, platform
+  // travel flips, links stay wired to the same objects.
+  const m = blankMap();
+  const walls = m.layers.find((l) => l.name === 'walls').data;
+  walls[5 * 80 + 5] = 157;
+  const booster = { height: 32, id: 1, name: 'spawnBooster', rotation: 90,
+    type: '', visible: true, width: 32, x: 6 * 32 + 16, y: 5 * 32 + 16,
+    properties: [{ name: 'power', type: 'int', value: 1000 }] };
+  const platform = { height: 32, id: 2, name: 'spawnMovingPlatform',
+    rotation: 0, type: '', visible: true, width: 32,
+    x: 7 * 32 + 16, y: 8 * 32 + 16,
+    properties: [{ name: 'dx', type: 'int', value: 6 },
+      { name: 'dy', type: 'int', value: -2 }] };
+  objsOf(m).push(booster, platform);
+  m.nextobjectid = 3;
+  flipRegion(m, { x0: 5, y0: 5, x1: 9, y1: 9 }, 'h');
+  ok(walls[5 * 80 + 9] === (157 ^ 0x80000000) && walls[5 * 80 + 5] === 0,
+    'flip mirrors tiles and toggles the Tiled flip flag');
+  ok(booster.x === 8 * 32 + 16 && booster.rotation === -90,
+    'flip mirrors booster position and aim (right -> left)');
+  ok(propVal(platform, 'dx') === -6 && propVal(platform, 'dy') === -2,
+    'flip H negates platform dx only');
+  const clip = extractRegion(m, { x0: 5, y0: 5, x1: 9, y1: 9 });
+  flipClipboard(clip, 'v');
+  ok(clip.objects.find((o) => o.name === 'spawnMovingPlatform')
+    .properties.find((p) => p.name === 'dy').value === 2,
+    'flip V on the clipboard negates platform dy');
+}
+{
+  const a = generateStarterBlueprint('test-seed');
+  const b = generateStarterBlueprint('test-seed');
+  const c = generateStarterBlueprint('other-seed');
+  ok(JSON.stringify(a) === JSON.stringify(b),
+    'blueprint is deterministic per seed');
+  ok(JSON.stringify(a) !== JSON.stringify(c), 'blueprint varies by seed');
+  const names = objsOf(a).map((o) => o.name);
+  ok(names.includes('spawnPlayer') && names.includes('spawnFinishLine'),
+    'blueprint has spawn and finish');
+  ok(names.some((n) => ENEMIES.has(n))
+    && names.includes('spawnSpikes'),
+    'blueprint has enemies and hazards');
+}
+{
+  // Design overlay: reach, unreachable ledge, blind drop, LOS.
+  const m = blankMap(60, 40);
+  const walls = m.layers.find((l) => l.name === 'walls').data;
+  for (let x = 0; x < 30; x++) walls[20 * 60 + x] = 157;   // main floor
+  for (let x = 40; x < 46; x++) walls[38 * 60 + x] = 157;  // pit bottom
+  for (let x = 5; x < 9; x++) walls[10 * 60 + x] = 157;    // high ledge
+  walls[19 * 60 + 20] = 157; walls[18 * 60 + 20] = 157;    // LOS wall
+  walls[17 * 60 + 20] = 157; walls[16 * 60 + 20] = 157;
+  objsOf(m).push(
+    { name: 'spawnPlayer', x: 3 * 32 + 16, y: 19 * 32 + 16, id: 1 },
+    { name: 'spawnTurret', x: 15 * 32 + 16, y: 19 * 32 + 16, id: 2 },
+    { name: 'spawnBoss20', x: 25 * 32 + 16, y: 19 * 32 + 16, id: 3 });
+  const ov = computeDesignOverlay(m, ENEMIES);
+  ok(ov.reach.has('10,20'), 'overlay marks the spawn floor reachable');
+  ok(ov.unreachable.some((s) => s.y === 10),
+    'overlay flags the 10-high ledge unreachable by plain jump');
+  ok(ov.blindDrops.some((d) => d.x === 30 && d.drop > 8),
+    'overlay flags the deep pit edge as a blind drop');
+  const turret = ov.aggro.find((a) => a.name === 'spawnTurret');
+  ok(turret && turret.range === AGGRO_RANGES.spawnTurret,
+    'turret aggro uses its fire range');
+  // Ray 0 points due right, straight at the wall column.
+  ok(turret.polygon[0][0] <= 20 * 32 + 16,
+    'aggro/LOS polygon is truncated by the wall');
+  const boss = ov.aggro.find((a) => a.name === 'spawnBoss20');
+  ok(boss && boss.boss && boss.range > 450,
+    'boss aggro is the wide arena ring');
+}
+{
+  const slow = Array.from({ length: 40 }, (_, i) => [100 + (i % 3), 100]);
+  const run = Array.from({ length: 20 }, (_, i) => [100 + i * 30, 100]);
+  const ghost = [...run, ...slow, ['d', 700, 100], null,
+    [100, 100], null, [900, 100]];
+  const analysis = analyzeGhost(ghost);
+  ok(analysis.deaths.some((d) => !d.inferred && d.x === 700),
+    'ghost analysis finds the explicit death marker');
+  ok(analysis.deaths.some((d) => d.inferred),
+    'ghost analysis infers a legacy death/teleport break');
+  ok(analysis.slowdowns.length >= 1
+    && analysis.slowdowns[0].seconds >= 2,
+    'ghost analysis highlights the slowdown');
+}
 
 // ---------- browser loop ----------
 const SMOKE_HOME = process.env.CONDUIT_SMOKE_HOME
@@ -320,6 +522,130 @@ try {
   await page.locator('.ed-search').fill('');
   await page.locator('[data-row="categories"] select[aria-label="Map mode"]')
     .selectOption('adventure');
+
+  console.log("maker's playground UI:");
+  await openEditor(seedMap([SPAWN, FINISH]));
+  const designBox = await page.locator('[data-row="maker"] button',
+    { hasText: 'Design' }).boundingBox();
+  ok(designBox && designBox.height >= 44, 'maker row buttons 44px+ at 360px');
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= 360),
+    'no horizontal overflow with maker row at 360px');
+  await page.locator('[data-row="tools"] button', { hasText: 'Fit' }).click();
+  const tilePoint = async (tx, ty) => {
+    const cam = (await state()).cam;
+    const box = await page.locator('canvas.ed-map').boundingBox();
+    return {
+      x: box.x + box.width / 2 + (tx * 32 + 16 - cam.x) * cam.zoom,
+      y: box.y + box.height / 2 + (ty * 32 + 16 - cam.y) * cam.zoom,
+    };
+  };
+  const clickTile = async (tx, ty) => {
+    const pt = await tilePoint(tx, ty);
+    await page.mouse.click(pt.x, pt.y);
+  };
+  // Stamp placement + undo/redo.
+  await page.locator('[data-row="maker"] button',
+    { hasText: 'Combat arena' }).click();
+  st = await state();
+  ok(st.stampArmed === 'arena', 'arena stamp armed');
+  await clickTile(10, 5);
+  st = await state();
+  const stamped = st.map.layers.find((l) => l.name === 'objects').objects;
+  ok(stamped.some((o) => o.name === 'spawnTick')
+    && stamped.some((o) => o.name === 'spawnTurret'),
+    'arena stamp placed Tick + Turret');
+  ok(st.undo === 1 && !st.stampArmed, 'stamp placement on undo stack');
+  await page.keyboard.press('Control+z');
+  st = await state();
+  ok(!st.map.layers.find((l) => l.name === 'objects').objects
+    .some((o) => o.name === 'spawnTick'), 'stamp undone');
+  await page.keyboard.press('Control+Shift+z');
+  st = await state();
+  ok(st.map.layers.find((l) => l.name === 'objects').objects
+    .some((o) => o.name === 'spawnTick'), 'stamp redone');
+  // Region drag-select, copy, paste, flip.
+  await page.locator('[data-row="tools"] button',
+    { hasText: 'Region' }).click();
+  const dragFrom = await tilePoint(10, 5);
+  const dragTo = await tilePoint(22, 19);
+  await page.mouse.move(dragFrom.x, dragFrom.y);
+  await page.mouse.down();
+  await page.mouse.move(dragTo.x, dragTo.y, { steps: 8 });
+  await page.mouse.up();
+  st = await state();
+  ok(st.region && st.region.w === 13 && st.region.h === 15,
+    `region drag-selected (${st.region?.w}x${st.region?.h})`);
+  await page.locator('[data-row="maker"] button',
+    { hasText: 'Copy' }).click();
+  st = await state();
+  ok(st.clipboard && st.clipboard.objects >= 1, 'region copied');
+  const ducksBefore = st.map.layers.find((l) => l.name === 'objects')
+    .objects.filter((o) => o.name === 'spawnDuck').length;
+  await page.locator('[data-row="maker"] button',
+    { hasText: 'Paste' }).click();
+  await clickTile(40, 5);
+  st = await state();
+  const ducks = st.map.layers.find((l) => l.name === 'objects').objects
+    .filter((o) => o.name === 'spawnDuck');
+  ok(ducks.length === ducksBefore + 1, 'paste duplicated the region duck');
+  const pastedDuckX = Math.max(...ducks.map((o) => o.x));
+  await page.locator('[data-row="maker"] button',
+    { hasText: 'Flip ↔' }).click();
+  st = await state();
+  const flippedDuckX = Math.max(...st.map.layers
+    .find((l) => l.name === 'objects').objects
+    .filter((o) => o.name === 'spawnDuck').map((o) => o.x));
+  ok(flippedDuckX !== pastedDuckX, 'flip mirrored the pasted region');
+  await page.keyboard.press('Control+z'); // unflip
+  await page.keyboard.press('Control+z'); // unpaste
+  st = await state();
+  ok(st.map.layers.find((l) => l.name === 'objects').objects
+    .filter((o) => o.name === 'spawnDuck').length === ducksBefore,
+    'flip and paste both undoable');
+  // Design overlay toggle.
+  await page.locator('[data-row="maker"] button',
+    { hasText: 'Design' }).click();
+  st = await state();
+  ok(st.showDesign && st.design && st.design.reach > 0
+    && st.design.aggro.includes('spawnDuck'),
+    'design overlay shows reach + duck aggro');
+  await page.locator('[data-row="maker"] button',
+    { hasText: 'Design' }).click();
+  st = await state();
+  ok(!st.showDesign && !st.design, 'design overlay toggles off');
+  // Starter blueprint (prompt seed + confirm replace), undoable.
+  page.on('dialog', async (d) => {
+    await d.accept(d.type() === 'prompt' ? 'test-seed' : undefined);
+  });
+  await page.locator('[data-row="maker"] button',
+    { hasText: 'Blueprint' }).click();
+  await page.waitForFunction(
+    () => window.__conduitEditor.state().map.width === 96,
+    null, { timeout: 10000 });
+  st = await state();
+  const bpNames = st.map.layers.find((l) => l.name === 'objects')
+    .objects.map((o) => o.name);
+  ok(bpNames.includes('spawnPlayer') && bpNames.includes('spawnFinishLine'),
+    'blueprint generated with spawn + finish');
+  await page.keyboard.press('Control+z');
+  st = await state();
+  ok(st.map.width === 60, 'blueprint undone back to the seed map');
+  // Ghost comparison: a stored run with a death + slowdown is
+  // analysed on editor load.
+  await page.evaluate(() => {
+    const pts = [];
+    for (let i = 0; i < 20; i++) pts.push([160 + i * 20, 850]);
+    for (let i = 0; i < 40; i++) pts.push([560 + (i % 3), 850]);
+    pts.push(['d', 700, 850], null, [160, 850]);
+    localStorage.setItem('conduit-editor-ghost', JSON.stringify(pts));
+  });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__conduitEditor, null,
+    { timeout: 15000 });
+  st = await state();
+  ok(st.ghostDeaths >= 1 && st.ghostSlowdowns >= 1,
+    `ghost comparison analysed (deaths=${st.ghostDeaths}, `
+    + `slowdowns=${st.ghostSlowdowns})`);
 
   // Cursor/spawn starts inside solid tiles: nudged to the nearest
   // clear spot (here: up onto the block), never spawned embedded.

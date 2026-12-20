@@ -336,6 +336,43 @@
   margin-top: 4px;
 }
 
+/* Daily theme/mutators announcement (Pillar 4): four short
+   lines, left-aligned, wraps at 360px without overflow. */
+.cm-daily-theme {
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #d7e6f5;
+  background: rgba(102, 255, 238, 0.07);
+  border: 1px solid rgba(102, 255, 238, 0.35);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 10px 0 4px;
+  overflow-wrap: break-word;
+}
+
+.cm-daily-theme-line + .cm-daily-theme-line {
+  margin-top: 4px;
+}
+
+/* Short landscape phones (740x360): the theme box must not
+   push the panel past its max-height — compact it, and let
+   the Daily panel itself scroll as a backstop. */
+@media (max-height: 480px) {
+  #daily-map .cm-panel {
+    overflow-y: auto;
+  }
+  .cm-daily-theme {
+    font-size: 12px;
+    line-height: 1.3;
+    padding: 6px 10px;
+    margin: 6px 0 2px;
+  }
+  .cm-daily-countdown {
+    font-size: 15px;
+  }
+}
+
 .cm-daily-best {
   text-align: center;
   font-size: 15px;

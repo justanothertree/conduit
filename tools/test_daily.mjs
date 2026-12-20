@@ -13,7 +13,9 @@ import {
   dailyDateKey, dailyProcSeed, parseDailyDateKey,
   dailySeedForDateKey, dailyDateFromSeed, nextDailyBoundary,
   msUntilNextDaily, formatDailyCountdown, generateProcMap,
-  procMapHash,
+  procMapHash, dailyThemeForDateKey, dailyThemeForSeed,
+  featuredRecognition, DAILY_FEATURED_RELICS,
+  DAILY_ROSTER_THEMES, ELITE_ENEMIES, auditProcMap,
 } from '../src/things/procgen.js';
 
 let passed = 0;
@@ -53,7 +55,8 @@ ok(dailyDateFromSeed('daily') === null, 'bare daily is not a daily map');
 const procgenUrl = new URL('../src/things/procgen.js', import.meta.url).href;
 function clientMap(dateKey) {
   const script = `
-    import { dailySeedForDateKey, generateProcMap, procMapHash }
+    import { dailySeedForDateKey, generateProcMap, procMapHash,
+      dailyThemeForSeed }
       from ${JSON.stringify(procgenUrl)};
     const seed = dailySeedForDateKey(process.env.DAILY_TEST_DATE);
     const map = generateProcMap(seed);
@@ -64,6 +67,7 @@ function clientMap(dateKey) {
       seed, hash: procMapHash(map), width: map.width,
       height: map.height, objects: objs.length,
       spawn: at('spawnPlayer'), finish: at('spawnFinishLine'),
+      theme: dailyThemeForSeed(seed),
     }));`;
   return JSON.parse(execFileSync(process.execPath,
     ['--input-type=module', '-e', script],
@@ -76,6 +80,9 @@ assert.deepEqual(clientA, clientB,
   'two clients derive the identical daily map for the same date');
 passed++;
 ok(clientA.seed === 'daily-2026-12-15', 'client seed from date alone');
+ok(clientA.theme.hudLine === dailyThemeForDateKey('2026-12-15').hudLine
+  && clientA.theme.lines.length === 4,
+  'two clients derive identical daily theme/mutators');
 ok(clientA.spawn.length === 1 && clientA.finish.length === 1,
   'daily map has one spawn and one finish');
 const nextDay = clientMap('2026-12-16');
@@ -378,11 +385,94 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     !== JSON.stringify(orderFor('2026-12-20')),
     'daily rush order changes with the UTC day');
   // Provisional medal thresholds (Evan may retune/drop).
-  for (const [key, ms] of [['gold', 240000], ['silver', 360000],
-      ['bronze', 540000]]) {
+  for (const [key, ms] of [['gold', 320000], ['silver', 480000],
+      ['bronze', 720000]]) {
     ok(arenaSrc.includes(`key: '${key}', label: '${key.toUpperCase()}', maxMs: ${ms}`),
       `rush medal ${key} threshold ${ms}ms`);
   }
+}
+
+
+// --- Pillar 4: daily themes/mutators ---------------------------
+// Deterministic from the UTC date, announced on card + HUD,
+// mini-encounter in the generated map, featured challenge is
+// recognition only (relics stay inert: gate source-pinned).
+{
+  const { readFileSync } = await import('node:fs');
+  const { RELIC_KEYS } = await import('../src/things/relicKeys.js');
+  const { WEAPON_DEFS } = await import('../src/weapons/weaponDefs.js');
+  ok(dailyThemeForDateKey('2026-02-30') === null
+    && dailyThemeForSeed('some-proc-seed') === null,
+  'no theme for fake dates / ordinary proc seeds');
+  ok(JSON.stringify(DAILY_FEATURED_RELICS.map((r) => r.key))
+      === JSON.stringify([...RELIC_KEYS]),
+    'featured relic keys mirror relicKeys.js exactly');
+  const relicsSrc = readFileSync(
+    new URL('../src/things/relics.js', import.meta.url), 'utf8');
+  for (const r of DAILY_FEATURED_RELICS) {
+    ok(relicsSrc.includes(`name: '${r.label}'`),
+      `featured relic label ${r.label} matches relics.js`);
+  }
+  ok(relicsSrc.includes('!scene.dailyMap'),
+    'relics remain inert on Daily (featured = recognition only)');
+  // A year of themes: every roster/surge/weapon rotates in,
+  // consecutive days usually differ, map carries the mini-boss.
+  const rosters = new Set(), surges = new Set(), minis = new Set();
+  const weapons = new Set();
+  let prevHud = null, sameHud = 0;
+  for (let d = 0; d < 365; d++) {
+    const key = new Date(Date.UTC(2027, 0, 1 + d))
+      .toISOString().slice(0, 10);
+    const theme = dailyThemeForDateKey(key);
+    rosters.add(theme.roster.id);
+    surges.add(theme.hazardSurge.level);
+    minis.add(theme.miniBoss.spawn);
+    weapons.add(theme.featuredWeapon.key);
+    if (theme.hudLine === prevHud) sameHud++;
+    prevHud = theme.hudLine;
+    if (d % 30 === 0) {
+      const audit = auditProcMap(generateProcMap(`daily-${key}`),
+        `daily-${key}`);
+      ok(audit.finishElite >= 1
+        && audit.theme.miniBoss.spawn === theme.miniBoss.spawn,
+      `daily ${key} mini-encounter generated at finish gate`);
+    }
+  }
+  ok(rosters.size === DAILY_ROSTER_THEMES.length
+    && surges.size === 3 && minis.size >= 6
+    && weapons.size === WEAPON_DEFS.length,
+  'year of dailies rotates roster/surge/mini/featured weapon');
+  ok(sameHud < 30, `consecutive-day theme repeats rare (${sameHud})`);
+  // Featured recognition: equipped weapon/relic earns the mark,
+  // anything else earns nothing; no other effect exists.
+  const theme = dailyThemeForDateKey('2026-12-20');
+  const hit = featuredRecognition(theme,
+    { left: theme.featuredWeapon.key, right: 'sword' },
+    [theme.featuredRelic.key]);
+  ok(hit.weapon && hit.relic && /Featured mark earned/.test(hit.line),
+    'featured weapon+relic equipped earns recognition line');
+  const miss = featuredRecognition(theme,
+    { left: 'sword', right: 'whip' }, []);
+  ok(!miss.weapon && !miss.relic && miss.line === null,
+    'non-featured loadout earns no mark (and no penalty)');
+  ok(featuredRecognition(null, {}, []) === null,
+    'no theme, no recognition');
+  // Announcement wiring: Daily card lines + in-run HUD chip +
+  // finish-panel featured line.
+  const cardSrc = readFileSync(
+    new URL('../src/domStuff/communityMaps.js', import.meta.url),
+    'utf8');
+  ok(cardSrc.includes('cm-daily-theme')
+    && cardSrc.includes('dailyThemeForDateKey(date)')
+    && cardSrc.includes('featuredLine'),
+  'Daily card announces theme; finish panel shows featured mark');
+  const sceneSrc = readFileSync(
+    new URL('../src/scenes/ProceduralLevel.js', import.meta.url),
+    'utf8');
+  ok(sceneSrc.includes('daily-theme-hud')
+    && sceneSrc.includes('theme.hudLine')
+    && sceneSrc.includes('removeDailyThemeHud'),
+  'Daily HUD chip shows theme and is removed on shutdown');
 }
 
 console.log(`test_daily: ${passed} checks passed `

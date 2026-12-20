@@ -1,0 +1,28 @@
+// weaponDefs.js — equippable weapon list, kept dependency-free
+// so pure-logic consumers (loadoutSynergy, balance sim) can
+// import it in node without dragging Phaser in through the
+// weapon classes. WeaponManager re-exports both names.
+
+// Equippable weapons in display order (aura 'zap' is its own
+// slot, never in this list). Single source for the inventory
+// panel, the Boss Arena lobby swap, and loadout synergy
+// callouts — adding a weapon here makes it available in all
+// three (and therefore in editor playtest + arena, which equip
+// through the same paths; no campaign unlock gates any weapon).
+export const WEAPON_DEFS = [
+    { key: 'shurikan', label: 'Shurikan',
+      desc: 'Fast throws that chain between nearby enemies' },
+    { key: 'sword', label: 'Sword',
+      desc: 'Heavy close-range arc; the punish-window staple' },
+    { key: 'darkorb', label: 'Dark Orb',
+      desc: 'Cursor-guided orb that grows, then detonates' },
+    { key: 'whip', label: 'Whip',
+      desc: 'Flick and grapple — reach and mobility' },
+    { key: 'prismlance', label: 'Prism Lance',
+      desc: 'Hold to charge a piercing beam; full charge punishes' },
+    { key: 'chakram', label: 'Returning Chakram',
+      desc: 'Curving throw that bounces and hits again coming back' },
+];
+export const weaponLabel = (key) =>
+    WEAPON_DEFS.find((w) => w.key === key)?.label
+    ?? (key === 'zap' ? 'Aura Zap' : key ?? '—');

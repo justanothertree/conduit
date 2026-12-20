@@ -381,6 +381,28 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     await audit(page, D, 'home');
     await shot(page, D, '01-home-touch');
 
+    // --- Bestiary (Hub entry, Pillar 5) -----------------------------
+    await tap(page, '#home-bestiary-btn');
+    await page.waitForSelector('#bestiary-panel', { timeout: 5000 });
+    await page.waitForTimeout(300);
+    const bestiaryRows = await page.evaluate(() =>
+      document.querySelectorAll('#bestiary-panel [data-bestiary-key]').length);
+    if (bestiaryRows !== 43) {
+      fail(D, 'bestiary', `expected 43 entries, saw ${bestiaryRows}`);
+    }
+    await audit(page, D, 'bestiary', '#bestiary-panel');
+    await shot(page, D, '01b-bestiary');
+    await page.evaluate(() => {
+      const list = document.getElementById('bestiary-list');
+      if (list) list.scrollTop = list.scrollHeight;
+    });
+    await page.waitForTimeout(200);
+    await shot(page, D, '01c-bestiary-scrolled');
+    await tapText(page, '#bestiary-panel button', 'CLOSE');
+    await page.waitForFunction(
+      () => !document.getElementById('bestiary-panel'), null, { timeout: 5000 })
+      .catch(() => fail(D, 'bestiary', 'close button did not close the panel'));
+
     // --- Pause slide-out -------------------------------------------
     await tap(page, '#tc-pause');
     await page.waitForSelector('#tc-menu.open', { timeout: 5000 });
@@ -516,11 +538,22 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
         ?.textContent || '',
       play: document.querySelector('#daily-map .cm-daily-play')
         ?.textContent || '',
+      themeLines: [...document.querySelectorAll(
+        '#daily-map .cm-daily-theme-line')]
+        .map((n) => n.textContent),
     }));
     if (!/New map in \d+:\d{2}:\d{2} \(UTC\)/.test(dailyText.countdown)) {
       fail(D, 'daily-map', `countdown missing/malformed: "${dailyText.countdown}"`);
     }
     if (!dailyText.play) fail(D, 'daily-map', 'Play button missing');
+    // Pillar 4: theme/mutators announced on the Daily card.
+    if (dailyText.themeLines.length !== 4
+        || !/Roster:/.test(dailyText.themeLines[0])
+        || !/Mini-encounter:/.test(dailyText.themeLines[2])
+        || !/Featured:/.test(dailyText.themeLines[3])) {
+      fail(D, 'daily-map',
+        `theme lines missing/malformed: ${dailyText.themeLines}`);
+    }
     await audit(page, D, 'daily-map', '#daily-map');
     await shot(page, D, '06c-daily-map');
     await tap(page, '#daily-map .cm-close');
@@ -610,8 +643,21 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
       return g?.scene.isActive('ProceduralLevel') && scene?.player
         && scene.dailyMap
         && document.getElementById('daily-home-btn')
-        && document.getElementById('daily-restart-btn');
+        && document.getElementById('daily-restart-btn')
+        && document.getElementById('daily-theme-hud');
     }, null, { timeout: 30000 });
+    // Pillar 4 HUD chip: theme announced in-run, inside viewport.
+    const hud = await page.evaluate(() => {
+      const chip = document.getElementById('daily-theme-hud');
+      const r = chip?.getBoundingClientRect();
+      return { text: chip?.textContent || '',
+        left: r?.left ?? -1, right: r?.right ?? -1,
+        vw: window.innerWidth };
+    });
+    if (!/Mini:/.test(hud.text) || !/Featured:/.test(hud.text)
+        || hud.left < 0 || hud.right > hud.vw + 1) {
+      fail(D, 'daily-hud', `theme HUD chip bad: ${JSON.stringify(hud)}`);
+    }
     await page.evaluate(() => {
       window.__conduitGame.scene.getScene('ProceduralLevel')
         .onDailyFinish(83.45);
@@ -651,6 +697,32 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     await page.waitForTimeout(400);
     await audit(page, D, 'boss-arena-menu', '#boss-arena-menu');
     await shot(page, D, '09-boss-arena-menu');
+    // Post-fight breakdown card (Arena 2.0): nine splits +
+    // badges must fit/scroll at phone size, close >=44px and
+    // actually dismiss (non-modal: menu stays underneath).
+    await page.evaluate(() => {
+      const scene = window.__conduitGame.scene.getScene('BossArena');
+      scene.showBreakdown({
+        title: 'BOSS RUSH · GLASS CANNON + TAG-TEAM DUO',
+        totalMs: 321000,
+        splits: ['SNIPER', 'COUNTERWEIGHT', 'FLOODWARDEN',
+          'BELLWRIGHT', 'ORRERY', 'LOOMWEAVER', 'GLASSWRIGHT',
+          'CLOCKWRIGHT', 'LAMPLIGHTER']
+          .map((label) => ({ label, ms: 35000 })),
+        damageTaken: 0, hitsLanded: 123,
+        medal: { key: 'gold', label: 'GOLD' }, isBest: true,
+        badges: ['GLASS CANNON', 'TAG-TEAM DUO'],
+      });
+    });
+    await page.waitForTimeout(300);
+    await audit(page, D, 'boss-arena-breakdown', '#boss-arena-breakdown');
+    await shot(page, D, '09b-boss-arena-breakdown');
+    await tap(page, '#boss-arena-breakdown button');
+    await page.waitForFunction(
+      () => !document.getElementById('boss-arena-breakdown'),
+      null, { timeout: 5000 })
+      .catch(() => fail(D, 'boss-arena-breakdown',
+        'close button did not dismiss the card'));
     // Arena button vs the other fixed HUD: it used to sit in
     // the touch pause button's top-right slot and cover it.
     // Close the menu first (the minimap hides behind panels)

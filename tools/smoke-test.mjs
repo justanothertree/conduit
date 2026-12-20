@@ -946,8 +946,24 @@ try {
     const menuOk = !!menu && menu.style.display !== 'none'
       && menu.getAttribute('role') === 'dialog'
       && menu.getAttribute('aria-modal') === 'true'
-      && btns.length === 11
+      && btns.length === 34 // 22 arena (rush2+wave1+phase3+mods4+practice9+bestiary/exit/close) + 12 loadout weapon picks (no relics owned)
       && btns.every((b) => b.getBoundingClientRect().height >= 44);
+    // Lobby loadout swap (Pillar 1): tap Prism Lance for Slot 1
+    // in the arena menu — equips immediately, menu stays open,
+    // synergy callouts render. No hub trek.
+    const lanceBtn = btns.find((b) => b.textContent.includes('Prism Lance'));
+    lanceBtn?.click();
+    await sleep(200);
+    const menu2 = document.getElementById('boss-arena-menu');
+    const loadoutSwap = scene.player.leftWeapon?.name === 'prismlance'
+      && !!menu2
+      && menu2.textContent.includes('LOADOUT')
+      && menu2.textContent.includes('✦');
+    const chakBtn = [...menu2.querySelectorAll('button')]
+      .find((b) => b.textContent.includes('Returning Chakram'));
+    chakBtn?.click();
+    await sleep(200);
+    const loadoutSwap2 = scene.player.leftWeapon?.name === 'chakram';
     // Practice: Sniper spawns, intro locks on entry, kill returns
     // the menu and pays nothing.
     const money0 = scene.player.money ?? null;
@@ -971,6 +987,59 @@ try {
       menuBack = !!m && m.style.display !== 'none';
     }
     const noPay = money0 === null || scene.player.money === money0;
+    // Bestiary (Pillar 5): the practice kill credited boss9
+    // with a fastest time (standard terms, iFrame = no-hit),
+    // persisted in the versioned save record; the panel opens
+    // over the arena menu with all 43 entries, search filters,
+    // and Escape closes only the top modal.
+    const saveAfterKill = JSON.parse(localStorage.getItem('webConduitSave'));
+    const bestiaryRecord = saveAfterKill.flags?.bestiary?.v === 1
+      && (saveAfterKill.flags.bestiary.kills?.boss9 ?? 0) >= 1
+      && (saveAfterKill.flags.bestiary.fastestMs?.boss9 ?? 0) > 0
+      && saveAfterKill.flags.bestiary.noHit?.boss9 === true;
+    const bestiaryBtn = [...document.querySelectorAll('#boss-arena-menu button')]
+      .find((b) => b.textContent === 'BESTIARY');
+    bestiaryBtn?.click();
+    await sleep(200);
+    const bestPanel = document.getElementById('bestiary-panel');
+    const bestRows = bestPanel?.querySelectorAll('[data-bestiary-key]').length ?? 0;
+    const bestSearch = bestPanel?.querySelector('input[type="search"]');
+    if (bestSearch) {
+      bestSearch.value = 'clockwright';
+      bestSearch.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    await sleep(100);
+    const bestFiltered = bestPanel
+      ?.querySelectorAll('[data-bestiary-key]').length ?? 0;
+    const bestFilteredKey = bestPanel
+      ?.querySelector('[data-bestiary-key]')?.dataset.bestiaryKey;
+    document.dispatchEvent(new KeyboardEvent('keydown',
+      { key: 'Escape', bubbles: true, cancelable: true }));
+    await sleep(100);
+    // Backdrop: a tap outside the card closes the Bestiary
+    // (and only it), like every other DOM panel — outside
+    // clicks must not reach the menu / Hub row beside it.
+    bestiaryBtn?.click();
+    await sleep(150);
+    document.querySelector('#bestiary-panel .be-backdrop')?.click();
+    await sleep(100);
+    const bestiaryBackdropOk = !document.getElementById('bestiary-panel')
+      && !!document.getElementById('boss-arena-menu');
+    // A fight starting under an open Bestiary (host pick, guest
+    // sync) takes it down with the menu — left up, its
+    // DOM_PANEL_IDS membership would gate input mid-fight.
+    bestiaryBtn?.click();
+    await sleep(150);
+    scene.hideMenu();
+    await sleep(100);
+    const bestiaryHideMenuOk = !document.getElementById('bestiary-panel')
+      && !document.getElementById('boss-arena-menu');
+    scene.showMenu();
+    await sleep(150);
+    const bestiaryPanelOk = !!bestPanel && bestRows === 43
+      && bestFiltered === 1 && bestFilteredKey === 'boss20'
+      && bestiaryBackdropOk && bestiaryHideMenuOk
+      && !!document.getElementById('boss-arena-menu');
     // Practice: Glasswright (boss19, seventh roster boss) —
     // ring telegraph/live rows, kiln window, guarded outside it.
     scene.startPractice(6);
@@ -1134,10 +1203,183 @@ try {
     scene.player.iFrame = true;
     scene.player.setPosition(300, 1080);
     scene.player.setVelocity(0, 0);
-    // Gauntlet: seven bosses in order, best time saved at the end.
+    // Practice: Clockwright (boss20) + Lamplighter (boss21) —
+    // telegraph/live rows, guarded outside the gold window,
+    // damage lands inside it, edge strips recorded.
+    const arenaBossCheck = async (index, type) => {
+      scene.startPractice(index, 1, []);
+      await sleep(300);
+      const b = scene.currentBoss;
+      const out = { spawned: !!b && b.netType === type && !b.dead,
+        tele: false, teleRows: false, live: false, open: false,
+        guarded: null, openHit: null, edge: false };
+      if (!b) return out;
+      const origPre = b.preUpdate.bind(b);
+      b.preUpdate = (t, d) => {
+        origPre(t, d);
+        if (b.mode === 'tele') {
+          b._sawTele = true;
+          if (b.netConstructs().length >= 1) b._teleRows = true;
+        }
+        if (b.mode === 'live' && b.netConstructs().length >= 1) {
+          b._sawLive = true;
+        }
+        if (b.lastEdge && typeof b.lastEdge.bottom === 'boolean'
+          && typeof b.lastEdge.telegraph === 'boolean') {
+          b._sawEdge = true;
+        }
+      };
+      scene.player.setPosition(700, 1080);
+      scene.player.setVelocity(0, 0);
+      await sleep(600);
+      const hp0 = b.health;
+      out.guarded = b.mode === 'open' ? null
+        : b.TakeDamage(0, 0, 10, 0, false, false) === false
+          && b.health === hp0;
+      for (let i = 0; i < 160 && !out.open; i++) {
+        await sleep(250);
+        out.tele = out.tele || !!b._sawTele;
+        out.teleRows = out.teleRows || !!b._teleRows;
+        out.live = out.live || !!b._sawLive;
+        out.edge = out.edge || !!b._sawEdge;
+        if (b.mode === 'open') {
+          out.open = true;
+          const before = b.health;
+          out.openHit = b.TakeDamage(0, 0, 10, 0, false, false) === true
+            && b.health === before - 10;
+        }
+        scene.player.health = 999;
+        if (b.mode !== 'open') {
+          scene.player.setPosition(700, 1080);
+          scene.player.setVelocity(0, 0);
+        }
+      }
+      b.die(scene.player);
+      for (let i = 0; i < 20; i++) {
+        await sleep(250);
+        if (document.getElementById('boss-arena-menu')) break;
+      }
+      // Breakdown card from the practice kill, then dismiss it.
+      const card = document.getElementById('boss-arena-breakdown');
+      out.breakdown = !!card
+        && card.textContent.includes('Total time')
+        && card.textContent.includes('Damage taken')
+        && card.textContent.includes('Hits landed');
+      card?.querySelector('button')?.click();
+      out.breakdownClosed =
+        !document.getElementById('boss-arena-breakdown');
+      return out;
+    };
+    const cw = await arenaBossCheck(7, 'boss20');
+    const ll = await arenaBossCheck(8, 'boss21');
+    // Tick + Gloam signature enemies: windup/snap rows.
+    scene.time.timeScale = 1;
+    const sigCheck = async (spawn, type) => {
+      const e = spawn();
+      const out = { spawned: !!e && e.netType === type,
+        windup: false, windupRow: false, snap: false, snapRow: false };
+      if (!e) return out;
+      const origPre = e.preUpdate.bind(e);
+      e.preUpdate = (t, d) => {
+        origPre(t, d);
+        const rows = e.netConstructs();
+        if (e.mode === 'windup') {
+          e._sawWindup = true;
+          if (rows.some((r) => r[3] % 2 === 1)) e._windupRow = true;
+        }
+        if (e.wedge || e.lane) {
+          e._sawSnap = true;
+          if (rows.some((r) => r[3] % 2 === 0)) e._snapRow = true;
+        }
+      };
+      for (let i = 0; i < 60 && !(e._sawWindup && e._sawSnap); i++) {
+        e.setPosition(520, e.y);
+        e.setVelocity(0, 0);
+        scene.player.setPosition(300, 1080);
+        scene.player.setVelocity(0, 0);
+        scene.player.health = 999;
+        scene.player.iFrame = true;
+        await sleep(150);
+      }
+      out.windup = !!e._sawWindup;
+      out.windupRow = !!e._windupRow;
+      out.snap = !!e._sawSnap;
+      out.snapRow = !!e._snapRow;
+      e.deactivate();
+      scene.spawnManager.netEnemies.delete(e.netId);
+      return out;
+    };
+    const tick = await sigCheck(
+      () => scene.spawnManager.spawnTick(520, 1080), 'tick');
+    const gloam = await sigCheck(
+      () => scene.spawnManager.spawnGloam(520, 1080), 'gloam');
+    scene.time.timeScale = 4;
+    scene.player.health = 999;
+    scene.player.iFrame = true;
+    scene.player.setPosition(300, 1080);
+    scene.player.setVelocity(0, 0);
+    // Phase Practice: Sniper straight into Phase 3 (HP-threshold
+    // entry 33% of 380 = 125, phase field stamped).
+    scene.startPractice(0, 3, []);
+    await sleep(300);
+    const phaseBoss = scene.currentBoss;
+    const phaseEntry = !!phaseBoss && phaseBoss.phase === 3
+      && phaseBoss.health === 125;
+    phaseBoss?.die(scene.player);
+    for (let i = 0; i < 20; i++) {
+      await sleep(250);
+      if (document.getElementById('boss-arena-menu')) break;
+    }
+    scene.hideBreakdown();
+    // Modifiers: Glass Cannon damage mult + Faster Telegraphs
+    // rate, then Tag-Team Duo at Phase 2 (both bosses live,
+    // first kill does not end the run, second shows splits).
+    const dmg0 = scene.player.leftWeapon?.shardDamageMult?.() ?? 1;
+    scene.startPractice(0, 1, ['glassCannon', 'fastTele']);
+    await sleep(300);
+    const modBoss = scene.currentBoss;
+    const glassCannon = Math.abs(
+      (scene.player.leftWeapon?.shardDamageMult?.() ?? 0)
+      - dmg0 * 1.5) < 0.001;
+    const fastTele = !!modBoss
+      && Math.abs(modBoss.rateMult - 0.75) < 0.001;
+    modBoss?.die(scene.player);
+    for (let i = 0; i < 20; i++) {
+      await sleep(250);
+      if (document.getElementById('boss-arena-menu')) break;
+    }
+    scene.hideBreakdown();
+    scene.startPractice(7, 2, ['duo']);
+    await sleep(300);
+    const duoA = scene.currentBoss;
+    const duoB = scene.partnerBoss;
+    const duoSpawned = !!duoA && !!duoB
+      && duoA.netType === 'boss20' && duoB.netType === 'boss21'
+      && duoA.phase === 2 && duoB.phase === 2
+      && duoA.netId !== duoB.netId;
+    duoA?.die(scene.player);
+    await sleep(600);
+    const duoContinues = !document.getElementById('boss-arena-menu')
+      && !!duoB && !duoB.dead;
+    duoB?.die(scene.player);
+    for (let i = 0; i < 20; i++) {
+      await sleep(250);
+      if (document.getElementById('boss-arena-menu')) break;
+    }
+    const duoCard = document.getElementById('boss-arena-breakdown');
+    const duoBreakdown = !!duoCard
+      && duoCard.textContent.includes('CLOCKWRIGHT')
+      && duoCard.textContent.includes('LAMPLIGHTER')
+      && duoCard.textContent.includes('TAG-TEAM DUO');
+    scene.hideBreakdown();
+    scene.player.health = 999;
+    scene.player.iFrame = true;
+    scene.player.setPosition(300, 1080);
+    scene.player.setVelocity(0, 0);
+    // Gauntlet: nine bosses in order, best time saved at the end.
     scene.startGauntlet();
     const order = [];
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 9; i++) {
       // Poll for the live boss (fixed sleeps flaked under load:
       // the 2200ms scene-time spawn gap is 550ms real at
       // timeScale 4 only while frames actually run).
@@ -1182,6 +1424,167 @@ try {
       waveMaxX = Math.max(waveMaxX, wave.x);
     }
     const waveThroughWall = waveMaxX > 500;
+    // --- Pillar 1 weapons: Prism Lance + Returning Chakram ---
+    // Target dummy: a cinder pinned in the lobby (22 HP).
+    const dummy = scene.spawnManager.spawnCinder(560, 1080);
+    dummy.setVelocity(0, 0);
+    const aimAt = (x, y) => ({ positionToCamera: () => ({ x, y }) });
+    // Lance: hold to full charge, release east — piercing beam
+    // hits for full-charge damage.
+    const lance = scene.player.equipWeapon('prismlance', 0);
+    scene.player.setPosition(300, 1080);
+    scene.player.setVelocity(0, 0);
+    const dummyHp0 = dummy.health;
+    // Per-frame latch + wait-for-state, with bounded retry on
+    // hitch-invalidated trials (same class as the chakram
+    // below): charge is scene-time based (650ms to full), so
+    // a frame hitch longer than that jumps charge 0 -> 1
+    // between updates and no frame ever samples the middle —
+    // an invalid trial, not a weapon failure (observed
+    // 2026-12-20: full-charge beam hit, sawCharge false).
+    // Invalid trials cancel without firing so the dummy's HP
+    // budget stays intact; a genuinely broken charge fails
+    // every attempt.
+    let sawCharge = false, fullCharge = false;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      for (let i = 0; i < 200 && !lance.canFire(); i++) await sleep(50);
+      sawCharge = false; fullCharge = false;
+      const chargeTick = () => {
+        if (lance.charging && lance.charge > 0 && lance.charge < 1) {
+          sawCharge = true;
+        }
+        if (lance.charging && lance.charge >= 1) fullCharge = true;
+        dummy.setPosition(560, 1080); dummy.setVelocity(0, 0);
+        scene.player.setPosition(300, 1080); scene.player.setVelocity(0, 0);
+      };
+      scene.events.on('update', chargeTick);
+      lance.fire(aimAt(900, 1070));
+      for (let i = 0; i < 200 && !fullCharge; i++) await sleep(50);
+      scene.events.off('update', chargeTick);
+      if (sawCharge && fullCharge) break;
+      lance._cancelCharge();
+    }
+    lance.release();
+    await sleep(150);
+    const lanceHit = dummy.health <= dummyHp0 - 10;
+    // Lance wall rule: beam east at y1000 meets the divider
+    // wall (x448..480 solid) — dummy behind it takes nothing
+    // and the wall sparks.
+    for (let i = 0; i < 40 && !lance.canFire(); i++) await sleep(50);
+    dummy.setPosition(560, 1000); dummy.setVelocity(0, 0);
+    scene.player.setPosition(300, 1010); scene.player.setVelocity(0, 0);
+    const dummyHp1 = dummy.health;
+    const sparks0 = scene._combatFeelStats?.wallSparks ?? 0;
+    lance.fire(aimAt(900, 1000));
+    await sleep(120);
+    lance.release();
+    await sleep(150);
+    const lanceWall = dummy.health === dummyHp1
+      && (scene._combatFeelStats?.wallSparks ?? 0) > sparks0;
+    // Chakram: throw east, outbound pass hits, return pass hits
+    // again, then it is caught (destroyed) at the thrower.
+    const chak = scene.player.equipWeapon('chakram', 0);
+    // Chakram checks sample PER FRAME via the scene update
+    // event and wait for terminal state, never fixed sleeps:
+    // under headless load the old 50ms wall-clock polls missed
+    // the return phase / an HP drop / the bounce frame, and a
+    // slow frame steps the 640px/s projectile ~30px+, which
+    // can tunnel through the dummy's 56px body (Pillar 4
+    // flake). Assertions are unchanged — sampling is now
+    // frame-exact with a generous wall deadline, and the
+    // dummy fixture body is widened so a slow frame cannot
+    // step over the target (the two-pass hit assertion is
+    // about pass logic, not about frame-rate tunneling).
+    const trackChakram = (proj, pin) => new Promise((resolve) => {
+      const seen = { sawReturn: false, caught: false, maxX: 0,
+        bounces: 0, sawWestbound: false, hpDrops: new Set(),
+        minHp: dummy.health };
+      const deadline = Date.now() + 20000;
+      const tick = () => {
+        pin();
+        if (dummy.health < seen.minHp) {
+          seen.minHp = dummy.health;
+          seen.hpDrops.add(seen.minHp);
+        }
+        if (!proj?.active) {
+          seen.caught = true;
+          scene.events.off('update', tick);
+          resolve(seen);
+          return;
+        }
+        seen.maxX = Math.max(seen.maxX, proj.x);
+        seen.bounces = Math.max(seen.bounces, proj.bounces ?? 0);
+        if (proj.phase === 'return') seen.sawReturn = true;
+        if (seen.bounces > 0 && (proj.body?.velocity.x ?? 0) < 0) {
+          seen.sawWestbound = true;
+        }
+        if (Date.now() > deadline) {
+          scene.events.off('update', tick);
+          resolve(seen);
+        }
+      };
+      scene.events.on('update', tick);
+    });
+    dummy.health = 999;
+    dummy.body.setSize(140, 160);
+    // Bounded retry on INVALID trials only: a frame hitch can
+    // jump scene time past the 430ms outbound window before
+    // the first preUpdate, turning the chakram home at the
+    // thrower's feet (observed in a debug harness: phase
+    // 'return' at the spawn point, zero drops). That trial
+    // never tested the weapon. A genuinely broken two-pass
+    // fails every attempt.
+    let twoPass = null, chakAttempts = 0;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      chakAttempts++;
+      for (let i = 0; i < 200 && !chak.canFire(); i++) await sleep(50);
+      dummy.setPosition(450, 1080); dummy.setVelocity(0, 0);
+      scene.player.setPosition(300, 1080); scene.player.setVelocity(0, 0);
+      chak.fire(aimAt(900, 1070));
+      const proj = [...scene.weaponGroup.getChildren()]
+        .find((o) => o.phase === 'out' && o.active);
+      twoPass = await trackChakram(proj, () => {
+        dummy.setPosition(450, 1080); dummy.setVelocity(0, 0);
+        scene.player.setPosition(300, 1080); scene.player.setVelocity(0, 0);
+      });
+      if (twoPass.hpDrops.size >= 2 && twoPass.sawReturn
+        && twoPass.caught) break;
+    }
+    const chakramTwoPass = twoPass.hpDrops.size >= 2
+      && twoPass.sawReturn && twoPass.caught;
+    const chakramDiag = `drops ${twoPass.hpDrops.size}`
+      + ` return ${twoPass.sawReturn} caught ${twoPass.caught}`
+      + ` attempts ${chakAttempts}`;
+    // Chakram wall bounce: throw east at the divider from the
+    // lobby — it must bounce (counted + velocity flips west),
+    // never pass through. Bound justification: the divider
+    // spans x448..480; a bouncing centre stays west of the
+    // east face plus its half-body (~14px) = 494, so <500 is
+    // the no-pass-through assertion with 6px sampling margin
+    // — per-frame sampling at 640px/s cannot skip a crossing
+    // of the 32px tile without a sample east of 480.
+    // Same invalid-trial retry (hitch turns it home before
+    // the wall); the no-pass-through bound is asserted on
+    // EVERY attempt's maxX, retries only excuse no-bounce.
+    let bounce = null, chakramMaxX = 0;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      for (let i = 0; i < 200 && !chak.canFire(); i++) await sleep(50);
+      scene.player.setPosition(300, 1010); scene.player.setVelocity(0, 0);
+      chak.fire(aimAt(900, 1000));
+      const proj2 = [...scene.weaponGroup.getChildren()]
+        .find((o) => o.phase === 'out' && o.active);
+      bounce = await trackChakram(proj2, () => {
+        scene.player.setPosition(300, 1010); scene.player.setVelocity(0, 0);
+      });
+      chakramMaxX = Math.max(chakramMaxX, bounce.maxX);
+      if (bounce.bounces > 0 && bounce.sawWestbound) break;
+    }
+    const chakramBounce = bounce.bounces > 0 && bounce.sawWestbound
+      && chakramMaxX < 500;
+    dummy.deactivate();
+    scene.spawnManager.netEnemies.delete(dummy.netId);
+    scene.player.setPosition(300, 1080);
+    scene.player.setVelocity(0, 0);
     // Stale-run paths: die -> leave (the T key / pause-menu
     // Home scene.start, bypassing exitToHub) -> re-enter must
     // show a fresh menu, not resume the gauntlet; die -> R
@@ -1222,25 +1625,60 @@ try {
       && scene.currentBoss?.netType === 'boss9'
       && scene.currentBoss?.active
       && !document.getElementById('boss-arena-menu')
-      && /1\/7/.test(scene.timerText?.text ?? ''));
+      && /1\/9/.test(scene.timerText?.text ?? ''));
     scene.player.health = 999;
     scene.player.iFrame = true;
     await leaveToHome();
     await reenterArena();
     const freshAfterAliveHome = await poll(
       () => !!document.getElementById('boss-arena-menu'));
+    // Wave Survival (Pillar 5 stretch): wave 1 spawns mixed
+    // enemies, clearing it advances to wave 2 and records the
+    // PB. Kill through die() (the real choke point; splitter
+    // children get swept by the same loop).
+    scene.startWave();
+    let waveSpawned = false, waveAdvanced = false;
+    for (let i = 0; i < 120 && !waveAdvanced; i++) {
+      await sleep(250);
+      const alive = [...scene.spawnManager.netEnemies.values()]
+        .filter((e) => e.active && !e.dead);
+      if (alive.length) waveSpawned = true;
+      if (scene.timerText?.text?.startsWith('WAVE 2')) {
+        waveAdvanced = true;
+        break;
+      }
+      for (const e of alive) e.die(scene.player);
+    }
+    const saveAfterWave = JSON.parse(localStorage.getItem('webConduitSave'));
+    const waveOk = waveSpawned && waveAdvanced
+      && (saveAfterWave.flags?.bestiary?.waveBest ?? 0) >= 1
+      && (saveAfterWave.flags?.bestiary?.kills?.duck ?? 0)
+        + (saveAfterWave.flags?.bestiary?.kills?.swarmer ?? 0)
+        + (saveAfterWave.flags?.bestiary?.kills?.bat ?? 0) >= 1;
+    scene.exitToHub();
+    await sleep(400);
+    await reenterArena();
+    await poll(() => !!document.getElementById('boss-arena-menu'));
     return {
       menuOk, menuGone, spawned, locked, menuBack, noPay, order,
       gwSpawned, gwTele, gwTeleRows, gwLive, gwOpen, gwGuarded,
       gwOpenHit, gwMidRing, gwEdge, cinderWindup, cinderWindupRow,
       cinderRing, cinderRingRow, cinderLos, cinderFlash,
       cinderStunTick, cinderWindupStun, cinderWallCover,
-      waveThroughWall, waveMaxX, freshAfterDeathHome, resumedAfterDeath,
-      freshAfterAliveHome,
+      waveThroughWall, waveMaxX, loadoutSwap, loadoutSwap2,
+      cw, ll, tick, gloam, phaseEntry, glassCannon, fastTele,
+      duoSpawned, duoContinues, duoBreakdown,
+      sawCharge, fullCharge, lanceHit, lanceWall, chakramTwoPass, chakramDiag,
+      chakramBounce, chakramMaxX,
+      freshAfterDeathHome, resumedAfterDeath,
+      freshAfterAliveHome, bestiaryRecord, bestiaryPanelOk, waveOk,
       best: save.flags?.bossRushBestMs ?? 0,
     };
   });
-  for (const [name, ok] of [['menu modal with 11 44px+ buttons', ba.menuOk],
+  for (const [name, ok] of [['menu modal with 34 44px+ buttons (arena + wave + bestiary + terms + loadout swap)', ba.menuOk],
+      ['bestiary records practice kill + fastest + no-hit', ba.bestiaryRecord],
+      ['bestiary panel 43 entries, search filters, Esc closes top only', ba.bestiaryPanelOk],
+      ['wave survival spawns, clears to wave 2, PB + kill credit saved', ba.waveOk],
       ['menu leaves DOM for the fight', ba.menuGone],
       ['practice Sniper spawns', ba.spawned],
       ['arena intro + lock on entry', ba.locked],
@@ -1264,11 +1702,41 @@ try {
       ['cinder windup ignites on schedule through stun',
         ba.cinderWindupStun],
       ['cinder ring does not judge through a wall', ba.cinderWallCover],
-      [`gauntlet order boss9,14,15,16,17,18,19 (got ${ba.order.join(',')})`,
+      ['practice Clockwright spawns', ba.cw.spawned],
+      ['clock hand telegraph + rows', ba.cw.tele && ba.cw.teleRows],
+      ['clock hand sweeps live', ba.cw.live],
+      ['Clockwright shielded outside wound-down window', ba.cw.guarded === true],
+      ['Clockwright damage lands while wound down', ba.cw.open && ba.cw.openHit],
+      ['Clockwright edge strips recorded', ba.cw.edge],
+      ['practice Lamplighter spawns', ba.ll.spawned],
+      ['light pool telegraph + rows', ba.ll.tele && ba.ll.teleRows],
+      ['dark flashes live', ba.ll.live],
+      ['Lamplighter shielded outside lens window', ba.ll.guarded === true],
+      ['Lamplighter damage lands while lens open', ba.ll.open && ba.ll.openHit],
+      ['Lamplighter edge strips recorded', ba.ll.edge],
+      ['breakdown card shows + dismisses', ba.cw.breakdown && ba.cw.breakdownClosed && ba.ll.breakdown],
+      ['tick winds up + wedge row', ba.tick.spawned && ba.tick.windup && ba.tick.windupRow],
+      ['tick wedge snaps + row', ba.tick.snap && ba.tick.snapRow],
+      ['gloam winds up + lane row', ba.gloam.spawned && ba.gloam.windup && ba.gloam.windupRow],
+      ['gloam lane snaps + row', ba.gloam.snap && ba.gloam.snapRow],
+      ['phase practice enters Phase 3 at HP threshold', ba.phaseEntry],
+      ['glass cannon x1.5 damage mult', ba.glassCannon],
+      ['faster telegraphs rateMult 0.75', ba.fastTele],
+      ['duo spawns both bosses at Phase 2', ba.duoSpawned],
+      ['duo first kill does not end run', ba.duoContinues],
+      ['duo breakdown lists both splits + badge', ba.duoBreakdown],
+      [`gauntlet order boss9,14,15,16,17,18,19,20,21 (got ${ba.order.join(',')})`,
         JSON.stringify(ba.order) === JSON.stringify(
-          ['boss9', 'boss14', 'boss15', 'boss16', 'boss17', 'boss18', 'boss19'])],
+          ['boss9', 'boss14', 'boss15', 'boss16', 'boss17', 'boss18', 'boss19', 'boss20', 'boss21'])],
       ['gauntlet best saved', ba.best > 0],
       [`sword wave passes through tile wall (maxX ${Math.round(ba.waveMaxX ?? 0)})`, ba.waveThroughWall],
+      ['arena lobby loadout swap equips Prism Lance + synergy', ba.loadoutSwap],
+      ['arena lobby loadout swap equips Chakram', ba.loadoutSwap2],
+      ['prism lance charges while held', ba.sawCharge && ba.fullCharge],
+      ['prism lance full-charge beam hits', ba.lanceHit],
+      ['prism lance beam stops at wall (spark, no hit)', ba.lanceWall],
+      [`chakram hits outbound + return, then caught (${ba.chakramDiag})`, ba.chakramTwoPass],
+      [`chakram bounces off wall (maxX ${Math.round(ba.chakramMaxX ?? 0)})`, ba.chakramBounce],
       ['die -> Home -> re-enter is a fresh menu', ba.freshAfterDeathHome],
       ['die -> R resumes same boss + clock', ba.resumedAfterDeath],
       ['alive -> Home -> re-enter is a fresh menu', ba.freshAfterAliveHome]]) {
@@ -1291,13 +1759,13 @@ try {
     await sleep(400);
     return {
       dailyBtn: labels.some((t) => t.startsWith('DAILY RUSH — ')),
-      medalLine: /GOLD 4:00\.0/.test(note)
-        && /SILVER 6:00\.0/.test(note)
-        && /BRONZE 9:00\.0/.test(note),
+      medalLine: /GOLD 5:20\.0/.test(note)
+        && /SILVER 8:00\.0/.test(note)
+        && /BRONZE 12:00\.0/.test(note),
       dailyOrderLine: note.includes('Daily order:'),
-      dailyBoss: /^boss(9|14|15|16|17|18|19)$/
+      dailyBoss: /^boss(9|14|15|16|17|18|19|20|21)$/
         .test(scene.currentBoss?.netType ?? ''),
-      dailyTimer: /^DAILY 1\/7/.test(scene.timerText?.text ?? ''),
+      dailyTimer: /^DAILY 1\/9/.test(scene.timerText?.text ?? ''),
     };
   });
   for (const [name, ok] of [['daily rush menu entry', laneF.dailyBtn],

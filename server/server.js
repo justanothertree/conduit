@@ -512,6 +512,9 @@ io.on('connection', (socket) => {
     darkorb: ['start', 'velocity'],
     darkorbState: ['x', 'y', 's', 'd'],
     aurazap: ['target'],
+    prismCharge: ['start', 'direction', 'c'],
+    prismBeam: ['beams', 'c'],
+    chakram: ['start', 'throws', 'maxBounces'],
   };
 
   socket.on('attackRequest', (payload) => {
@@ -541,7 +544,7 @@ io.on('connection', (socket) => {
   // throw or corrupt state.
   //
   // enemyStateRequest { sceneKey, full, enemies: [{ netId, type, x,
-  // y, vx, vy, hp, alive, dir, flip, solid?, shieldDown? }] } —
+  // y, vx, vy, hp, alive, dir, flip, solid?, shieldDown?, tele? }] } —
   // batched host broadcast, ~12Hz,
   // delta-compressed by the host, full snapshot ~1s. Item 5: the
   // sender must be in the level it claims AND be that level's host
@@ -553,11 +556,11 @@ io.on('connection', (socket) => {
   // Enemy types allowed to carry constructs rows (see below).
   const CONSTRUCT_TYPES = new Set(['boss4', 'boss5', 'boss6', 'boss7', 'boss8',
     'boss9', 'boss10', 'boss11', 'boss12', 'boss13', 'boss14', 'percher',
-    'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder']);
+    'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam']);
   // Highest row state per type (default 0-2); mirrors NetworkManager.
-  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1 };
+  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2 };
   const ENEMY_STATE_FIELDS = ['netId', 'type', 'x', 'y', 'vx', 'vy', 'hp', 'alive',
-    'dir', 'flip', 'solid', 'shieldDown', 'constructs', 'surge'];
+    'dir', 'flip', 'solid', 'shieldDown', 'tele', 'constructs', 'surge'];
   socket.on('enemyStateRequest', (payload) => {
     if (!players[socket.id]) return;
     if (!checkRate(socket, 'enemyStateRequest')) return;
@@ -625,7 +628,7 @@ io.on('connection', (socket) => {
       // instead of dropping the whole entry — the core state is
       // still good, and receiving clients ignore absent fields.
       if (validated.dir !== -1 && validated.dir !== 1) delete validated.dir;
-      for (const field of ['flip', 'solid', 'shieldDown']) {
+      for (const field of ['flip', 'solid', 'shieldDown', 'tele']) {
         if (field in validated && typeof validated[field] !== 'boolean') {
           delete validated[field];
         }

@@ -4,7 +4,7 @@
 // position sync, host-only Level1 bat/sun spawns, Swarm Conductor
 // summons, Decoy bodies, boss HP sync for bosses 8-13, World 7
 // boss15/serpent + boss16/bellcrab + boss17/strider + boss18/spool
-// + boss19/cinder constructs sync, and
+// + boss19/cinder, boss20/tick, boss21/gloam constructs sync, and
 // co-op puzzle sync (guest switch/key/door + crumble stand).
 //
 // Setup mirrors tools/smoke-test.mjs (playwright-core lives in
@@ -284,6 +284,52 @@ try {
   check('ghost orb tracks owner orb', orbSamples.length >= 3 && median < 140,
     `${orbSamples.length} samples, median ${Math.round(median)}px`);
 
+  // ---------- Pillar 1 weapons: guest sees charge/beam/chakram ----------
+  console.log('mp-test: prism lance + chakram guest visibility');
+  await teleport(A, 900, 780); await teleport(B, 1500, 780);
+  await sleep(1000);
+  await ev(A, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const w = s.player.equipWeapon('prismlance', 0);
+    w.fire({ positionToCamera: () => ({ x: s.player.x + 600, y: s.player.y - 10 }) });
+  });
+  const guestCharge = await waitFor(B, () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const g = Object.values(s.network.otherPlayers)[0];
+    return (g?._prismChargeSeen?.c ?? 0) > 0;
+  }, null, 8000);
+  check('guest sees prism lance charge', guestCharge);
+  await ev(A, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.player.leftWeapon?.release();
+  });
+  const guestBeam = await waitFor(B, () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const g = Object.values(s.network.otherPlayers)[0];
+    return (g?._prismBeamSeen?.beams ?? 0) >= 1;
+  }, null, 8000);
+  check('guest sees prism lance beam', guestBeam);
+  await ev(A, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const w = s.player.equipWeapon('chakram', 0);
+    w.fire({ positionToCamera: () => ({ x: s.player.x + 600, y: s.player.y - 10 }) });
+  });
+  const guestChakram = await waitFor(B, () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const g = Object.values(s.network.otherPlayers)[0];
+    return !!g?._chakramSeen
+      && s.weaponGroup.getChildren()
+        .some((o) => o.visualOnly && o.active
+          && (o.phase === 'out' || o.phase === 'return'));
+  }, null, 8000);
+  check('guest sees returning chakram flight', guestChakram);
+  const guestChakramReturn = await waitFor(B, () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    return s.weaponGroup.getChildren()
+      .some((o) => o.visualOnly && o.phase === 'return');
+  }, null, 8000);
+  check('guest chakram turns for home (return pass)', guestChakramReturn);
+
   // ---------- bosses 8-13 HP sync (+ summons/bodies) ----------
   const OPEN_MODE = { 8: 'descend', 9: 'reset', 10: 'dazed', 11: 'expose', 12: 'dazed', 13: 'linked' };
   for (let n = 8; n <= 13; n++) {
@@ -384,6 +430,48 @@ try {
     await sleep(1000);
   }
 
+
+  // ---------- Guest telegraph mirror (Pillar 5) ----------
+  // The turret family's yellow windup was host-local: guests
+  // saw no warning before the shot. The 'tele' wire boolean
+  // must mirror windingUp onto the guest puppet (flash + ring).
+  console.log('mp-test: turret telegraph guest mirror');
+  ({ host, guest } = await settle(A, B, 'EditorLevel'));
+  await teleport(host, 1100, 780); await teleport(guest, 1300, 780);
+  for (const c of [host, guest]) {
+    await ev(c, 'EditorLevel', () => {
+      const p = window.__conduitGame.scene.getScene('EditorLevel').player;
+      p.alive = true; p.downed = false; p.health = p.healthMax; p.iFrame = true;
+    });
+  }
+  // Latch in-page: the windup is 350ms, test polling is 200ms.
+  await ev(guest, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    window.__sawGuestTele = false;
+    const tick = () => {
+      for (const e of s.spawnManager.netEnemies.values()) {
+        if (e.netType === 'turret' && e.isRemote && e.windingUp) {
+          window.__sawGuestTele = true;
+        }
+      }
+    };
+    s.events.on('update', tick);
+    window.__guestTeleTick = tick;
+  });
+  const turretSpawn = await ev(host, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const t = s.spawnManager.spawnTurret(1200, 700);
+    return t ? { netId: t.netId } : null;
+  });
+  check('turret spawns on host', !!turretSpawn);
+  const guestTele = await waitFor(guest,
+    () => window.__sawGuestTele === true, null, 12000);
+  check('guest sees turret telegraph (tele wire mirror)', guestTele);
+  await ev(host, 'EditorLevel', (netId) => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.spawnManager.netEnemies.get(netId)?.die(s.player);
+  }, turretSpawn?.netId);
+  await sleep(1000);
 
   // ---------- World 7 constructs: boss15 tide + serpent windup ----------
   // Both ride constructs rows; the guest puppet must receive them
@@ -1003,6 +1091,221 @@ try {
     s.spawnManager.netEnemies.get(b)?.deactivate?.();
     s.spawnManager.netEnemies.get(ci)?.deactivate?.();
   }, [w11spawn.bossId, w11spawn.cinderId]);
+  await sleep(1000);
+
+  // ---------- Clockwright + Lamplighter constructs ----------
+  // boss20 hand rows (state bits tele/live, dir, two hands) +
+  // tick wedge rows; boss21 pool rows + gloam lane rows. Guests
+  // must receive every telegraph or they get hit by invisible
+  // hazards; expiry splits tele (long) vs live (duration+200 /
+  // refresh-gap for the moving hand).
+  console.log('mp-test: boss20 + tick constructs');
+  ({ host, guest } = await settle(A, B, 'EditorLevel'));
+  await teleport(host, 1100, 780); await teleport(guest, 1300, 780);
+  for (const c of [host, guest]) {
+    await ev(c, 'EditorLevel', () => {
+      const p = window.__conduitGame.scene.getScene('EditorLevel').player;
+      p.alive = true; p.downed = false; p.health = p.healthMax; p.iFrame = true;
+    });
+  }
+  const w12spawn = await ev(host, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const boss = s.spawnManager.spawnBoss20(1200, 620);
+    const tick = s.spawnManager.spawnTick(1150, 780);
+    return { bossId: boss?.netId, tickId: tick?.netId };
+  });
+  check('boss20 + tick spawn on host', !!w12spawn.bossId && !!w12spawn.tickId);
+  const w12puppets = await waitFor(guest, ([b, ti]) => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const boss = s.spawnManager.netEnemies.get(b);
+    const tick = s.spawnManager.netEnemies.get(ti);
+    return !!boss?.isRemote && !!tick?.isRemote;
+  }, [w12spawn.bossId, w12spawn.tickId], 8000);
+  check('boss20 + tick puppets appear on guest', w12puppets);
+  await teleport(host, 900, 780);
+  let guestHandRow = false;
+  let guestTickRow = false;
+  for (let i = 0; i < 60 && !(guestHandRow && guestTickRow); i++) {
+    await sleep(300);
+    const st = await ev(guest, 'EditorLevel', ([b, ti]) => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      const boss = s.spawnManager.netEnemies.get(b);
+      const tick = s.spawnManager.netEnemies.get(ti);
+      return {
+        hand: (boss?.remoteRows ?? []).length >= 1,
+        tick: !!tick?.remoteWedge,
+      };
+    }, [w12spawn.bossId, w12spawn.tickId]);
+    guestHandRow = guestHandRow || st.hand;
+    guestTickRow = guestTickRow || st.tick;
+    await teleport(host, 900, 780);
+  }
+  check('boss20 hand constructs reach guest', guestHandRow);
+  check('tick wedge constructs reach guest', guestTickRow);
+  const w12Expiry = await ev(guest, 'EditorLevel', async () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const sm = s.spawnManager;
+    const boss = sm.spawnRemote('boss20', 1200, 620, 540, 'boss20:expiry-test');
+    const tick = sm.spawnRemote('tick', 1150, 780, 24, 'tick:expiry-test');
+    const puppets = [boss, tick];
+    for (const e of puppets) e._netLastSeen = s.time.now + 60000;
+    s.player.health = 999; s.player.iFrame = true;
+    try {
+      boss.syncRemoteConstructs([[1200, 620, 122, 0]]);
+      boss.tickRemoteConstructs();
+      const edgeTeleOk = !!boss.lastEdge
+        && typeof boss.lastEdge.bottom === 'boolean'
+        && boss.lastEdge.telegraph === true;
+      const centreOk = !!boss.lastHandCentre
+        && boss.lastHandCentre.x === 1200
+        && boss.lastHandCentre.y === 620;
+      tick.syncRemoteConstructs([[1150, 780, 190, 1]]);
+      const t0 = s.time.now;
+      const teleMargins = [Math.round(boss.remoteTeleUntil - t0),
+        Math.round(tick.remoteTeleUntil - t0)];
+      boss.syncRemoteConstructs([[1200, 620, 122, 1]]);
+      tick.syncRemoteConstructs([[1150, 780, 190, 2]]);
+      const liveMargins = [Math.round(boss.remoteLiveUntil - s.time.now),
+        Math.round(tick.remoteLiveUntil - s.time.now)];
+      const liveUntil0 = boss.remoteLiveUntil;
+      boss.syncRemoteConstructs([[1200, 620, 122, 1]]);
+      const refreshHeld = boss.remoteLiveUntil === liveUntil0;
+      boss.tickRemoteConstructs();
+      const edgeLiveOk = !!boss.lastEdge
+        && boss.lastEdge.telegraph === false;
+      return { teleMargins, liveMargins, refreshHeld, centreOk,
+        edgeTeleOk, edgeLiveOk };
+    } finally {
+      for (const e of puppets) {
+        e.deactivate?.();
+        sm.netEnemies.delete(e.netId);
+      }
+    }
+  });
+  check('guest boss20 telegraph expiry covers 1100ms window',
+    w12Expiry.teleMargins[0] >= 1500, `+${w12Expiry.teleMargins[0]}ms`);
+  check('guest tick telegraph expiry covers 850ms windup',
+    w12Expiry.teleMargins[1] >= 1300, `+${w12Expiry.teleMargins[1]}ms`);
+  check('guest boss20 live expiry is 500ms refresh-gap, not telegraph',
+    w12Expiry.liveMargins[0] >= 400 && w12Expiry.liveMargins[0] <= 600,
+    `+${w12Expiry.liveMargins[0]}ms`);
+  check('guest tick live expiry is snap+200 (620ms), not telegraph',
+    w12Expiry.liveMargins[1] >= 520 && w12Expiry.liveMargins[1] <= 720,
+    `+${w12Expiry.liveMargins[1]}ms`);
+  check('identical live refresh does not extend boss20 expiry',
+    w12Expiry.refreshHeld);
+  check('guest Clockwright hand centred on row centre',
+    w12Expiry.centreOk);
+  check('guest Clockwright edge strips track bottom, tele vs live',
+    w12Expiry.edgeTeleOk && w12Expiry.edgeLiveOk);
+  await ev(host, 'EditorLevel', ([b, ti]) => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.spawnManager.netEnemies.get(b)?.deactivate?.();
+    s.spawnManager.netEnemies.get(ti)?.deactivate?.();
+  }, [w12spawn.bossId, w12spawn.tickId]);
+  await sleep(1000);
+
+  console.log('mp-test: boss21 + gloam constructs');
+  ({ host, guest } = await settle(A, B, 'EditorLevel'));
+  await teleport(host, 1100, 780); await teleport(guest, 1300, 780);
+  for (const c of [host, guest]) {
+    await ev(c, 'EditorLevel', () => {
+      const p = window.__conduitGame.scene.getScene('EditorLevel').player;
+      p.alive = true; p.downed = false; p.health = p.healthMax; p.iFrame = true;
+    });
+  }
+  const w13spawn = await ev(host, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const boss = s.spawnManager.spawnBoss21(1200, 620);
+    const gloam = s.spawnManager.spawnGloam(1150, 780);
+    return { bossId: boss?.netId, gloamId: gloam?.netId };
+  });
+  check('boss21 + gloam spawn on host', !!w13spawn.bossId && !!w13spawn.gloamId);
+  const w13puppets = await waitFor(guest, ([b, gl]) => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const boss = s.spawnManager.netEnemies.get(b);
+    const gloam = s.spawnManager.netEnemies.get(gl);
+    return !!boss?.isRemote && !!gloam?.isRemote;
+  }, [w13spawn.bossId, w13spawn.gloamId], 8000);
+  check('boss21 + gloam puppets appear on guest', w13puppets);
+  await teleport(host, 900, 780);
+  let guestPoolRow = false;
+  let guestGloamRow = false;
+  for (let i = 0; i < 60 && !(guestPoolRow && guestGloamRow); i++) {
+    await sleep(300);
+    const st = await ev(guest, 'EditorLevel', ([b, gl]) => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      const boss = s.spawnManager.netEnemies.get(b);
+      const gloam = s.spawnManager.netEnemies.get(gl);
+      return {
+        pools: (boss?.remoteRows ?? []).length >= 1,
+        gloam: !!gloam?.remoteLane,
+      };
+    }, [w13spawn.bossId, w13spawn.gloamId]);
+    guestPoolRow = guestPoolRow || st.pools;
+    guestGloamRow = guestGloamRow || st.gloam;
+    await teleport(host, 900, 780);
+  }
+  check('boss21 pool constructs reach guest', guestPoolRow);
+  check('gloam lane constructs reach guest', guestGloamRow);
+  const w13Expiry = await ev(guest, 'EditorLevel', async () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const sm = s.spawnManager;
+    const boss = sm.spawnRemote('boss21', 1200, 620, 560, 'boss21:expiry-test');
+    const gloam = sm.spawnRemote('gloam', 1150, 780, 20, 'gloam:expiry-test');
+    const puppets = [boss, gloam];
+    for (const e of puppets) e._netLastSeen = s.time.now + 60000;
+    s.player.health = 999; s.player.iFrame = true;
+    try {
+      boss.syncRemoteConstructs([[1200, 840, 150, 0]]);
+      boss.tickRemoteConstructs();
+      const edgeTeleOk = !!boss.lastEdge
+        && typeof boss.lastEdge.bottom === 'boolean'
+        && boss.lastEdge.telegraph === true;
+      const floorOk = boss.lastPoolFloor === 840;
+      gloam.syncRemoteConstructs([[1300, 840, 340, 1]]);
+      const t0 = s.time.now;
+      const teleMargins = [Math.round(boss.remoteTeleUntil - t0),
+        Math.round(gloam.remoteTeleUntil - t0)];
+      boss.syncRemoteConstructs([[1200, 840, 150, 1]]);
+      gloam.syncRemoteConstructs([[1300, 840, 340, 2]]);
+      const liveMargins = [Math.round(boss.remoteLiveUntil - s.time.now),
+        Math.round(gloam.remoteLiveUntil - s.time.now)];
+      const liveUntil0 = boss.remoteLiveUntil;
+      boss.syncRemoteConstructs([[1200, 840, 150, 1]]);
+      const refreshHeld = boss.remoteLiveUntil === liveUntil0;
+      boss.tickRemoteConstructs();
+      const edgeLiveOk = !!boss.lastEdge
+        && boss.lastEdge.telegraph === false;
+      return { teleMargins, liveMargins, refreshHeld, floorOk,
+        edgeTeleOk, edgeLiveOk };
+    } finally {
+      for (const e of puppets) {
+        e.deactivate?.();
+        sm.netEnemies.delete(e.netId);
+      }
+    }
+  });
+  check('guest boss21 telegraph expiry covers 1700ms window',
+    w13Expiry.teleMargins[0] >= 2000, `+${w13Expiry.teleMargins[0]}ms`);
+  check('guest gloam telegraph expiry covers 800ms windup',
+    w13Expiry.teleMargins[1] >= 1250, `+${w13Expiry.teleMargins[1]}ms`);
+  check('guest boss21 live expiry is live+200 (750ms), not telegraph',
+    w13Expiry.liveMargins[0] >= 650 && w13Expiry.liveMargins[0] <= 850,
+    `+${w13Expiry.liveMargins[0]}ms`);
+  check('guest gloam live expiry is snap+200 (650ms), not telegraph',
+    w13Expiry.liveMargins[1] >= 550 && w13Expiry.liveMargins[1] <= 750,
+    `+${w13Expiry.liveMargins[1]}ms`);
+  check('identical live refresh does not extend boss21 expiry',
+    w13Expiry.refreshHeld);
+  check('guest Lamplighter pool floor from row', w13Expiry.floorOk);
+  check('guest Lamplighter edge strips track bottom, tele vs live',
+    w13Expiry.edgeTeleOk && w13Expiry.edgeLiveOk);
+  await ev(host, 'EditorLevel', ([b, gl]) => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.spawnManager.netEnemies.get(b)?.deactivate?.();
+    s.spawnManager.netEnemies.get(gl)?.deactivate?.();
+  }, [w13spawn.bossId, w13spawn.gloamId]);
   await sleep(1000);
 
   // Guest live-row expiry (boss15/16/17): the long telegraph

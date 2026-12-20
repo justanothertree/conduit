@@ -3,6 +3,7 @@ import { playHitSound, playSound } from "../things/soundUtils.js";
 import { world3PickCooldownMult, world3PickDamageMult } from "../things/world3Picks.js";
 import { world6ModCooldownMult, world6ModDamageMult } from "../things/world6Mods.js";
 import { relicCooldownMult, relicDamageMult } from "../things/relics.js";
+import { arenaDamageMult } from "../things/arenaMods.js";
 import { firstWallHit, hasLineOfSight, spawnWallSpark } from "../things/combatFeel.js";
 
 export default class WeaponBase {
@@ -55,7 +56,8 @@ export default class WeaponBase {
         // Relics multiply in too: campaign-wide (inert on race/
         // community maps, gated in relics.js), unlike the mods.
         return (1 + 0.10 * lvl) * world3PickDamageMult()
-            * world6ModDamageMult(this.scene) * relicDamageMult(this.scene);
+            * world6ModDamageMult(this.scene) * relicDamageMult(this.scene)
+            * arenaDamageMult(this.scene);
     }
 
     // Shard-shop Cooldown line: -10% weapon cooldown per purchased level
@@ -367,8 +369,17 @@ export default class WeaponBase {
     // the fire guards pass (never on cooldown-blocked attempts, never
     // for a ghost render). No connect() here — the socket auto-connects
     // and volatile.emit is a no-op while it is down.
-    emitAttack(kind, params) {
-        this.player?.network?.socket?.volatile.emit('attackRequest', { kind, ...params });
+    emitAttack(kind, params, reliable = false) {
+        const socket = this.player?.network?.socket;
+        if (!socket) return;
+        // Streams (charge state, orb state) stay volatile: the
+        // next packet supersedes a dropped one. One-shot events
+        // (a beam release, a chakram throw) pass reliable=true —
+        // there is no next packet, and a volatile drop under
+        // load left guests never seeing the shot at all
+        // (mp-test prism beam flake).
+        if (reliable) socket.emit('attackRequest', { kind, ...params });
+        else socket.volatile.emit('attackRequest', { kind, ...params });
     }
 
 }

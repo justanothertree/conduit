@@ -1,0 +1,807 @@
+// Maker's-playground tools for the level editor (Pillar 3):
+// region copy/paste/flip, modular room stamps, the starter
+// blueprint, the design overlay (jump reach / blind drops /
+// enemy aggro+LOS), ghost-run analysis, and the clearance
+// overlay computation. Pure JS, no DOM, no Phaser: every
+// function takes plain Tiled map JSON, so tools/test_editor.mjs
+// drives them in node and editor.js only wires UI + undo
+// snapshots around them. Nothing here touches movement/physics
+// (the jump constants below are read-only observations of the
+// shipped jump, used only to draw indicators), and nothing here
+// publishes anything: stamps/blueprint/paste are local editing
+// aids, publishing still requires a beat-it playtest clear.
+
+import { generateProcMap } from '../things/procgen.js';
+
+export const EDITOR_TILE = 32;
+const TILE_LAYERS = ['layer1', 'walls', 'layer2', 'walls2'];
+const STONE_GID = 157;
+const LAVA_GID = 329;
+
+// Directional objects store aim in Tiled `rotation`; the arrow
+// direction (screen degrees, 0 = right, clockwise) is rotation +
+// offset. Mirror of DIRECTIONAL in editor.js (duplicated so this
+// module stays importable without the DOM editor).
+const DIR_OFFSET = { spawnBooster: -90, spawnLaser: 0, spawnPortal: -90 };
+
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const layerOf = (map, name) => map.layers.find((l) => l.name === name);
+const objectsOf = (map) => layerOf(map, 'objects')?.objects ?? [];
+const propOf = (o, n) => (o.properties || []).find((p) => p.name === n);
+const setProp = (o, n, type, value) => {
+    o.properties = (o.properties || []).filter((p) => p.name !== n);
+    o.properties.push({ name: n, type, value });
+};
+
+// ---------- clearance overlay (moved from editor.js) ----------
+
+// Returns a Map of "x,y" -> 'headroom' | 'step' | 'shaft'.
+// Body 40.25x87.5px: headroom rule needs 87.5 + 32 = 119.5px clear
+// above a surface = 4 empty tiles. Stair rise rule: <= 2 tiles, so a
+// neighbouring surface 3-5 tiles higher is a broken step (higher than
+// that is a cliff/wall, not a step). A 1-tile-wide slot is narrower
+// than the 40.25px body — the player physically doesn't fit.
+export function computeClearance(map) {
+    const { width: w, height: h } = map;
+    const data = (name) => map.layers.find((l) => l.name === name)?.data ?? [];
+    const walls = data('walls');
+    const walls2 = data('walls2');
+    const solid = (x, y) => {
+        if (y >= h) return true;           // world floor
+        if (x < 0 || x >= w) return true;  // world walls
+        if (y < 0) return false;           // open sky
+        const i = y * w + x;
+        return !!(walls[i] || walls2[i]);
+    };
+    const isSurface = (x, y) =>
+        x >= 0 && x < w && y >= 0 && y < h
+        && !!walls[y * w + x] && !solid(x, y - 1);
+
+    const flags = new Map();
+    for (let x = 0; x < w; x++) {
+        for (let y = 0; y < h; y++) {
+            if (!isSurface(x, y)) continue;
+            let clear = 0;
+            while (clear < 4 && !solid(x, y - 1 - clear)) clear++;
+            if (clear < 4) flags.set(`${x},${y}`, 'headroom');
+            if (solid(x - 1, y - 1) && solid(x + 1, y - 1)
+                && solid(x - 1, y - 2) && solid(x + 1, y - 2)) {
+                flags.set(`${x},${y}`, 'shaft');
+            }
+            for (const nx of [x - 1, x + 1]) {
+                for (let rise = 3; rise <= 5; rise++) {
+                    let open = true;
+                    for (let dy = 1; dy <= rise; dy++) {
+                        if (solid(x, y - dy)) { open = false; break; }
+                    }
+                    if (open && isSurface(nx, y - rise)) {
+                        const key = `${nx},${y - rise}`;
+                        if (!flags.has(key)) flags.set(key, 'step');
+                    }
+                }
+            }
+        }
+    }
+    return flags;
+}
+
+// ---------- region copy / paste / flip ----------
+
+// Normalise a drag rect (any corner order, may exceed the map)
+// to an in-bounds {x, y, w, h} tile rect, or null if empty.
+export function normalizeRect(map, rect) {
+    if (!rect) return null;
+    const x0 = Math.max(0, Math.min(rect.x0, rect.x1));
+    const y0 = Math.max(0, Math.min(rect.y0, rect.y1));
+    const x1 = Math.min(map.width - 1, Math.max(rect.x0, rect.x1));
+    const y1 = Math.min(map.height - 1, Math.max(rect.y0, rect.y1));
+    if (x1 < x0 || y1 < y0) return null;
+    return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
+// Snapshot a tile rect as a clipboard: every tile layer's cells
+// (zeros included — paste overwrites the whole rect, so what you
+// copied is exactly what lands) plus deep-cloned objects whose
+// centre falls inside, positions relative to the rect origin.
+export function extractRegion(map, rect) {
+    const r = normalizeRect(map, rect);
+    if (!r) return null;
+    const layers = {};
+    for (const name of TILE_LAYERS) {
+        const data = layerOf(map, name)?.data ?? [];
+        const cells = new Array(r.w * r.h).fill(0);
+        for (let y = 0; y < r.h; y++) {
+            for (let x = 0; x < r.w; x++) {
+                cells[y * r.w + x] = data[(r.y + y) * map.width + r.x + x] | 0;
+            }
+        }
+        layers[name] = cells;
+    }
+    const objects = objectsOf(map)
+        .filter((o) => o.x >= r.x * EDITOR_TILE
+            && o.x < (r.x + r.w) * EDITOR_TILE
+            && o.y >= r.y * EDITOR_TILE
+            && o.y < (r.y + r.h) * EDITOR_TILE)
+        .map((o) => {
+            const c = clone(o);
+            c.x -= r.x * EDITOR_TILE;
+            c.y -= r.y * EDITOR_TILE;
+            return c;
+        });
+    return { w: r.w, h: r.h, layers, objects };
+}
+
+// Mirror one object's aim/travel for a flip. Directional aim is
+// mirrored as a screen angle; a moving platform's travel vector
+// flips its matching component. Links/ids are untouched here —
+// a flip in place keeps the same objects, so their wiring must
+// keep pointing at each other.
+function flipObjectAim(obj, axis) {
+    if (obj.name in DIR_OFFSET) {
+        const arrow = (obj.rotation || 0) + DIR_OFFSET[obj.name];
+        const mirrored = axis === 'h' ? 180 - arrow : -arrow;
+        let rot = ((mirrored - DIR_OFFSET[obj.name]) % 360 + 360) % 360;
+        if (rot > 180) rot -= 360;
+        obj.rotation = rot;
+    }
+    if (obj.name === 'spawnMovingPlatform') {
+        const key = axis === 'h' ? 'dx' : 'dy';
+        const p = propOf(obj, key);
+        if (p && Number.isFinite(p.value)) p.value = -p.value;
+    }
+}
+
+// Flip a clipboard in hand (before pasting). Tile flip flags
+// toggle so decor art mirrors too; object centres mirror inside
+// the clipboard bounds.
+export function flipClipboard(clip, axis) {
+    if (!clip) return clip;
+    const flag = axis === 'h' ? 0x80000000 : 0x40000000;
+    for (const name of TILE_LAYERS) {
+        const src = clip.layers[name];
+        const out = new Array(clip.w * clip.h).fill(0);
+        for (let y = 0; y < clip.h; y++) {
+            for (let x = 0; x < clip.w; x++) {
+                const sx = axis === 'h' ? clip.w - 1 - x : x;
+                const sy = axis === 'v' ? clip.h - 1 - y : y;
+                const gid = src[sy * clip.w + sx] | 0;
+                out[y * clip.w + x] = gid ? (gid ^ flag) : 0;
+            }
+        }
+        clip.layers[name] = out;
+    }
+    for (const o of clip.objects) {
+        if (axis === 'h') o.x = clip.w * EDITOR_TILE - o.x;
+        else o.y = clip.h * EDITOR_TILE - o.y;
+        flipObjectAim(o, axis);
+    }
+    return clip;
+}
+
+// Flip a region of the map in place (tiles + objects). Objects
+// whose centre is inside move; objects outside are untouched
+// even if they overlap the edge — centre-in is the same rule
+// copy uses, so flip/copy/paste agree on what "in" means.
+export function flipRegion(map, rect, axis) {
+    const r = normalizeRect(map, rect);
+    if (!r) return false;
+    const clip = extractRegion(map, rect);
+    flipClipboard(clip, axis);
+    for (const name of TILE_LAYERS) {
+        const data = layerOf(map, name).data;
+        for (let y = 0; y < r.h; y++) {
+            for (let x = 0; x < r.w; x++) {
+                data[(r.y + y) * map.width + r.x + x] =
+                    clip.layers[name][y * r.w + x];
+            }
+        }
+    }
+    const objs = objectsOf(map);
+    const inside = new Set(objs.filter((o) =>
+        o.x >= r.x * EDITOR_TILE && o.x < (r.x + r.w) * EDITOR_TILE
+        && o.y >= r.y * EDITOR_TILE && o.y < (r.y + r.h) * EDITOR_TILE));
+    // extractRegion cloned in map order, so zip by position.
+    const moved = [...inside];
+    clip.objects.forEach((c, i) => {
+        const o = moved[i];
+        if (!o) return;
+        o.x = c.x + r.x * EDITOR_TILE;
+        o.y = c.y + r.y * EDITOR_TILE;
+        o.rotation = c.rotation;
+        if (c.properties) o.properties = c.properties;
+    });
+    return true;
+}
+
+// Insert cloned objects into the map with wiring made sane:
+// fresh object ids; link/key ids remapped as a group (a pasted
+// switch+door pair links to itself, never to the originals, and
+// never collides with an existing link); portal index/otherPortal
+// pairs reallocated consecutively (an unpaired portal reserves
+// its pair slot, matching palette placement); checkpoint indices
+// continue after the current max; shard ids get fresh custom-N;
+// a pasted spawn/finish replaces the existing one (same rule as
+// placing from the palette). In race mode enemy/boss objects are
+// stripped and counted instead of landing illegally.
+// objs: clones with absolute px positions already set.
+function insertObjects(map, objs, { race = false, enemyNames = new Set() } = {}) {
+    const existing = objectsOf(map);
+    let stripped = 0;
+    let movedSingleton = 0;
+    const incoming = [];
+    for (const o of objs) {
+        if (race && enemyNames.has(o.name)) { stripped++; continue; }
+        incoming.push(o);
+    }
+    for (const name of ['spawnPlayer', 'spawnFinishLine']) {
+        const inc = incoming.filter((o) => o.name === name);
+        if (!inc.length) continue;
+        // Keep only the first incoming singleton; drop the old
+        // one(s) so the map never grows a second spawn/finish.
+        for (let i = existing.length - 1; i >= 0; i--) {
+            if (existing[i].name === name) {
+                existing.splice(i, 1);
+                movedSingleton++;
+            }
+        }
+        for (const extra of inc.slice(1)) {
+            incoming.splice(incoming.indexOf(extra), 1);
+            stripped++;
+        }
+    }
+
+    const usedLinks = new Set(existing.flatMap((o) =>
+        (o.properties || [])
+            .filter((p) => p.name === 'link' || p.name === 'key')
+            .map((p) => String(p.value))));
+    const linkMap = new Map();
+    const freshLink = (base) => {
+        const clean = String(base).replace(/[^A-Za-z0-9_:-]/g, '').slice(0, 24)
+            || 'link';
+        let candidate = clean;
+        let n = 2;
+        while (usedLinks.has(candidate)) candidate = `${clean}-${n++}`;
+        usedLinks.add(candidate);
+        return candidate;
+    };
+    for (const o of incoming) {
+        for (const key of ['link', 'key']) {
+            const p = propOf(o, key);
+            if (!p || !p.value) continue;
+            const old = String(p.value);
+            if (!linkMap.has(old)) linkMap.set(old, freshLink(old));
+            p.value = linkMap.get(old);
+        }
+    }
+
+    const portals = incoming.filter((o) => o.name === 'spawnPortal');
+    if (portals.length) {
+        let next = Math.max(0, ...existing
+            .filter((o) => o.name === 'spawnPortal')
+            .map((o) => Number(propOf(o, 'index')?.value) || 0)) + 1;
+        if (next % 2 === 0) next++; // pairs start on odd indices
+        const assigned = new Map(); // old index -> new index
+        for (const o of portals) {
+            const oldIndex = Number(propOf(o, 'index')?.value) || 0;
+            if (oldIndex && assigned.has(oldIndex)) continue;
+            const partner = portals.find((q) => q !== o
+                && (Number(propOf(q, 'index')?.value) || 0)
+                    === (Number(propOf(o, 'otherPortal')?.value) || -1)
+                && (Number(propOf(q, 'otherPortal')?.value) || 0) === oldIndex);
+            assigned.set(oldIndex, next);
+            if (partner) {
+                assigned.set(Number(propOf(partner, 'index')?.value) || 0,
+                    next + 1);
+            }
+            next += 2;
+        }
+        for (const o of portals) {
+            const oldIndex = Number(propOf(o, 'index')?.value) || 0;
+            const oldOther = Number(propOf(o, 'otherPortal')?.value) || 0;
+            const mine = assigned.get(oldIndex);
+            setProp(o, 'index', 'int', mine);
+            setProp(o, 'otherPortal', 'int',
+                assigned.get(oldOther) ?? (mine % 2 === 1 ? mine + 1 : mine - 1));
+        }
+    }
+
+    let nextCheckpoint = Math.max(-1, ...existing
+        .filter((o) => o.name === 'spawnCheckpoint')
+        .map((o) => Number(propOf(o, 'index')?.value) || 0)) + 1;
+    const usedShardIds = new Set(existing.flatMap((o) =>
+        (o.properties || []).filter((p) => p.name === 'id')
+            .map((p) => String(p.value))));
+    for (const o of incoming) {
+        o.id = map.nextobjectid++;
+        if (o.name === 'spawnCheckpoint') {
+            setProp(o, 'index', 'int', nextCheckpoint++);
+        } else if (o.name === 'spawnShard') {
+            let n = 1;
+            while (usedShardIds.has(`custom-${n}`)) n++;
+            usedShardIds.add(`custom-${n}`);
+            setProp(o, 'id', 'string', `custom-${n}`);
+        }
+        existing.push(o);
+    }
+    return { added: incoming.length, stripped, movedSingleton };
+}
+
+// Paste a clipboard with its top-left at tile (tx, ty). Tiles
+// overwrite the full rect (clipped at map edges); objects land
+// at their relative centres, wiring remapped by insertObjects.
+// Caller pushes the undo snapshot first.
+export function pasteRegion(map, clip, tx, ty, opts = {}) {
+    if (!clip) return { added: 0, stripped: 0, tiles: 0 };
+    let tiles = 0;
+    for (const name of TILE_LAYERS) {
+        const data = layerOf(map, name).data;
+        for (let y = 0; y < clip.h; y++) {
+            for (let x = 0; x < clip.w; x++) {
+                const mx = tx + x;
+                const my = ty + y;
+                if (mx < 0 || my < 0 || mx >= map.width || my >= map.height) {
+                    continue;
+                }
+                data[my * map.width + mx] = clip.layers[name][y * clip.w + x];
+                tiles++;
+            }
+        }
+    }
+    const objs = clip.objects.map((o) => {
+        const c = clone(o);
+        c.x += tx * EDITOR_TILE;
+        c.y += ty * EDITOR_TILE;
+        return c;
+    }).filter((o) => o.x >= 0 && o.y >= 0
+        && o.x < map.width * EDITOR_TILE && o.y < map.height * EDITOR_TILE);
+    const res = insertObjects(map, objs, opts);
+    return { ...res, tiles };
+}
+
+// ---------- modular room stamps ----------
+
+// A stamp is a sparse tile list + object list in local tile
+// coords. Empty cells leave existing terrain alone (a stamp
+// merges into what you have; erase/paint after placement to
+// taste — everything lands as ordinary tiles/objects). Geometry
+// follows the standing clearance rules: filled steps rise <= 2
+// with tread >= 3, slabs sit >= 5 above the floor (4+ clear
+// tiles under them, cliff edge instead of a broken 3-5 step),
+// entry gaps keep 5 clear rows, no 1-tile shafts. Verified by
+// tools/test_editor.mjs: a stamp on an empty map produces zero
+// clearance flags.
+function stampBuilder(w, h) {
+    const tiles = [];   // [layer, x, y, gid]
+    const objects = []; // {name, tx, ty, props, rotation, text}
+    const rect = (layer, x, y, rw, rh, gid = STONE_GID) => {
+        for (let j = 0; j < rh; j++) {
+            for (let i = 0; i < rw; i++) tiles.push([layer, x + i, y + j, gid]);
+        }
+    };
+    const floor = (x, rw, y = h - 1) => rect('walls', x, y, rw, 1);
+    // Filled step block: top surface at topY, solid down to the
+    // floor row, so no low-headroom floor hides underneath it.
+    const step = (x, rw, topY) => rect('walls', x, topY, rw, h - 1 - topY);
+    const slab = (x, rw, y) => rect('walls', x, y, rw, 1);
+    const obj = (name, tx, ty, props = null, rotation = 0, text = null) =>
+        objects.push({ name, tx, ty, props, rotation, text });
+    const prop = (name, type, value) => ({ name, type, value });
+    return { w, h, tiles, objects, rect, floor, step, slab, obj, prop };
+}
+
+function buildArena() {
+    const s = stampBuilder(28, 15);
+    s.floor(0, 28);
+    s.rect('walls', 0, 3, 1, 6); s.rect('walls', 27, 3, 1, 6); // hanging side walls, 5-row entry gaps
+    s.step(2, 3, 12); s.step(5, 3, 10);
+    s.slab(8, 12, 8);
+    s.rect('walls', 8, 9, 1, 5); s.rect('walls', 19, 9, 1, 5); // slab supports
+    s.step(20, 3, 10); s.step(23, 3, 12);
+    s.obj('spawnCheckpoint', 1, 13, [s.prop('index', 'int', 0)]);
+    s.obj('spawnDuck', 10, 13);
+    s.obj('spawnTick', 18, 13);
+    s.obj('spawnTurret', 13, 7);
+    s.obj('spawnShard', 14, 6, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [11, 13, 15, 17]) s.obj('spawnCoin', x, 6);
+    return s;
+}
+
+function buildClimb() {
+    const s = stampBuilder(24, 22);
+    s.floor(0, 24);
+    s.step(1, 3, 19); s.step(4, 3, 17);
+    s.slab(7, 6, 15);
+    s.rect('walls', 7, 16, 1, 5); // slab support
+    s.rect('walls', 10, 13, 3, 2);          // step block on the slab
+    s.rect('walls', 7, 11, 3, 4);           // next flight, back left
+    s.slab(1, 6, 9);
+    s.rect('walls', 1, 7, 3, 2);
+    s.rect('walls', 4, 5, 3, 4);
+    s.slab(7, 8, 3);                        // summit
+    s.obj('spawnCheckpoint', 8, 14, [s.prop('index', 'int', 0)]);
+    s.obj('spawnDuck', 18, 20);
+    s.obj('spawnBat', 16, 6);
+    s.obj('spawnShard', 13, 2, [s.prop('id', 'string', 'custom-1')]);
+    for (const [x, y] of [[5, 16], [3, 8], [9, 2], [11, 2]]) {
+        s.obj('spawnCoin', x, y);
+    }
+    return s;
+}
+
+function buildSwitchGate() {
+    const s = stampBuilder(28, 14);
+    s.floor(0, 28);
+    s.rect('walls', 16, 3, 1, 6);           // barrier above the door
+    s.obj('spawnCheckpoint', 3, 12, [s.prop('index', 'int', 0)]);
+    s.obj('spawnSwitch', 6, 12, [
+        s.prop('link', 'string', 'gate'), s.prop('duration', 'int', 0)]);
+    s.obj('spawnText', 6, 9, null, 0, 'HIT THE SWITCH');
+    s.obj('spawnDoor', 16, 12, [
+        s.prop('link', 'string', 'gate'), s.prop('height', 'int', 4)]);
+    s.step(17, 3, 11); s.step(20, 3, 9);
+    s.slab(23, 5, 7);
+    s.rect('walls', 23, 8, 1, 5); // slab support
+    s.obj('spawnDuck', 19, 12);
+    s.obj('spawnShard', 25, 6, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [21, 23, 25]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
+function buildGauntlet() {
+    const s = stampBuilder(32, 14);
+    s.floor(0, 8);
+    s.rect('walls2', 8, 13, 6, 1, LAVA_GID);
+    s.floor(14, 6);
+    s.rect('walls2', 20, 13, 6, 1, LAVA_GID);
+    s.floor(26, 6);
+    s.obj('spawnCheckpoint', 2, 12, [s.prop('index', 'int', 0)]);
+    s.obj('spawnCrumbleFloor', 10, 12, [
+        s.prop('width', 'int', 4), s.prop('delay', 'int', 1),
+        s.prop('respawn', 'int', 3)]);
+    s.obj('spawnSpikes', 16, 12, [
+        s.prop('width', 'int', 2), s.prop('damage', 'int', 5)]);
+    s.obj('spawnMovingPlatform', 21, 11, [
+        s.prop('dx', 'int', 4), s.prop('dy', 'int', 0),
+        s.prop('period', 'int', 6), s.prop('width', 'int', 3)]);
+    s.obj('spawnLaser', 29, 7, [
+        s.prop('length', 'int', 160), s.prop('index', 'int', 1),
+        s.prop('doesFlicker', 'bool', true), s.prop('start', 'int', 0),
+        s.prop('onTime', 'int', 2600), s.prop('offTime', 'int', 1400)], 90);
+    s.obj('spawnShard', 23, 8, [s.prop('id', 'string', 'custom-1')]);
+    for (const [x, y] of [[10, 10], [16, 10], [23, 10]]) {
+        s.obj('spawnCoin', x, y);
+    }
+    return s;
+}
+
+function buildBossRoom() {
+    const s = stampBuilder(34, 16);
+    s.floor(0, 34);
+    s.rect('walls', 0, 2, 1, 8); s.rect('walls', 33, 2, 1, 8);
+    s.step(3, 3, 13); s.step(6, 3, 11);
+    s.slab(9, 6, 9);
+    s.slab(19, 6, 9);
+    s.rect('walls', 9, 10, 1, 5); s.rect('walls', 24, 10, 1, 5); // slab supports
+    s.step(25, 3, 11); s.step(28, 3, 13);
+    s.obj('spawnCheckpoint', 2, 14, [s.prop('index', 'int', 0)]);
+    s.obj('spawnBoss20', 17, 13);
+    s.obj('spawnText', 17, 3, null, 0, 'BOSS');
+    s.obj('spawnShard', 16, 8, [s.prop('id', 'string', 'custom-1')]);
+    for (const [x, y] of [[11, 8], [13, 8], [21, 8], [23, 8]]) {
+        s.obj('spawnCoin', x, y);
+    }
+    return s;
+}
+
+export const STAMPS = [
+    { id: 'arena', label: 'Combat arena', build: buildArena },
+    { id: 'climb', label: 'Vertical climb', build: buildClimb },
+    { id: 'switch-gate', label: 'Switch gate', build: buildSwitchGate },
+    { id: 'gauntlet', label: 'Hazard gauntlet', build: buildGauntlet },
+    { id: 'boss-room', label: 'Boss room', build: buildBossRoom },
+];
+
+export function stampSpec(id) {
+    const stamp = STAMPS.find((s) => s.id === id);
+    if (!stamp) return null;
+    const { w, h, tiles, objects } = stamp.build();
+    return { id, label: stamp.label, w, h, tiles, objects };
+}
+
+// Place a stamp with its top-left at tile (tx, ty). Stone clears
+// lava at the same cell and vice versa (a tile is never both).
+// Objects go through insertObjects, so links/checkpoints/shards
+// are renumbered fresh and race mode strips enemies/bosses.
+// Caller pushes the undo snapshot first.
+export function applyStamp(map, id, tx, ty, opts = {}) {
+    const spec = stampSpec(id);
+    if (!spec) return null;
+    let tiles = 0;
+    for (const [layer, x, y, gid] of spec.tiles) {
+        const mx = tx + x;
+        const my = ty + y;
+        if (mx < 0 || my < 0 || mx >= map.width || my >= map.height) continue;
+        layerOf(map, layer).data[my * map.width + mx] = gid;
+        if (layer === 'walls') layerOf(map, 'walls2').data[my * map.width + mx] = 0;
+        if (layer === 'walls2') layerOf(map, 'walls').data[my * map.width + mx] = 0;
+        tiles++;
+    }
+    const objs = spec.objects.map((o) => {
+        const obj = {
+            height: EDITOR_TILE, id: 0, name: o.name,
+            rotation: o.rotation || 0, type: '', visible: true,
+            width: EDITOR_TILE,
+            x: (tx + o.tx) * EDITOR_TILE + EDITOR_TILE / 2,
+            y: (ty + o.ty) * EDITOR_TILE + EDITOR_TILE / 2,
+        };
+        if (o.props) obj.properties = clone(o.props);
+        if (o.text) obj.text = { text: o.text, wrap: true };
+        return obj;
+    }).filter((o) => o.x >= 0 && o.y >= 0
+        && o.x < map.width * EDITOR_TILE && o.y < map.height * EDITOR_TILE);
+    const res = insertObjects(map, objs, opts);
+    return { ...res, tiles, label: spec.label, w: spec.w, h: spec.h };
+}
+
+// ---------- starter blueprint ----------
+
+// One-click editable skeleton: a procgen map (serpentine chunk
+// route, spawn, checkpoints, finish, hazards, enemies) from a
+// deterministic seed, handed over as ordinary tiles/objects to
+// carve up. Same seed = same blueprint on every client. The
+// caller replaces the current map (undo keeps it) and the
+// beat-it-to-publish rule applies unchanged.
+export function generateStarterBlueprint(seed = 'starter-1') {
+    const clean = String(seed || 'starter-1').trim().slice(0, 40)
+        || 'starter-1';
+    const map = generateProcMap(clean);
+    const sign = objectsOf(map).find((o) => o.name === 'spawnText');
+    if (sign) {
+        sign.text = {
+            text: `STARTER BLUEPRINT ${clean} — make it yours`,
+            wrap: true,
+        };
+    }
+    return map;
+}
+
+// ---------- design overlay ----------
+
+// Aggro/attack ranges read from the enemy classes (px). The
+// base chase gate is 450px with |dy| < 80 and LOS (see
+// _baseEnemy.js); ranged/charge classes carry their own range
+// fields. Bosses are exempt from the LOS initiation gate and
+// fight arena-wide, so they get a wide ring, labelled as such
+// in the UI. Unknown enemies fall back to the base chase range.
+export const AGGRO_RANGES = {
+    spawnTurret: 750, spawnSpitter: 520, spawnNeedler: 900,
+    spawnCharger: 380, spawnPercher: 460,
+};
+export const AGGRO_DEFAULT = 450;
+export const AGGRO_BOSS = 640;
+const isBossName = (name) => /spawnBoss|spawnMiniboss/.test(name);
+
+// Jump envelope, observed from the shipped jump (rise 144.5px,
+// run speed 250px/s): a surface up to 4 tiles higher is
+// landable within 4 columns, same/lower surfaces within 6-7
+// columns. Indicator only — flap/wall-run routes are not
+// modelled, so "unreachable" means "no plain jump gets here".
+const JUMP_RISE = 4;
+const JUMP_DX_UP = 4;
+const JUMP_DX_FLAT = 6;
+const JUMP_DX_DROP = 7;
+const BLIND_DROP_TILES = 8;
+const AGGRO_CAP = 80;
+
+// Toggleable design overlay data. Computed on demand (toggle /
+// debounced edit), never per frame; the renderer culls to the
+// viewport. enemyNames is the editor's ENEMY_SPAWN_NAMES set so
+// the palette registry stays the single source of truth.
+export function computeDesignOverlay(map, enemyNames = new Set()) {
+    const { width: w, height: h } = map;
+    const walls = layerOf(map, 'walls')?.data ?? [];
+    const walls2 = layerOf(map, 'walls2')?.data ?? [];
+    const solid = (x, y) => {
+        if (y >= h || x < 0 || x >= w) return true;
+        if (y < 0) return false;
+        return !!(walls[y * w + x] || walls2[y * w + x]);
+    };
+    const wallOnly = (x, y) =>
+        x >= 0 && x < w && y >= 0 && y < h && !!walls[y * w + x];
+
+    // Standable surfaces: stone with body room above (>= 3 clear
+    // tiles; the clearance overlay separately wants 4).
+    const surfacesByCol = Array.from({ length: w }, () => []);
+    const surfaces = [];
+    for (let x = 0; x < w; x++) {
+        for (let y = 0; y < h; y++) {
+            if (!wallOnly(x, y) || solid(x, y - 1)) continue;
+            let clear = 0;
+            while (clear < 3 && !solid(x, y - 1 - clear)) clear++;
+            if (clear < 3) continue;
+            const s = { x, y };
+            surfaces.push(s);
+            surfacesByCol[x].push(s);
+        }
+    }
+
+    // Reach BFS from the surface under the spawn.
+    const reach = new Set();
+    const spawn = objectsOf(map).find((o) => o.name === 'spawnPlayer');
+    if (spawn && surfaces.length) {
+        const sx = Math.floor(spawn.x / EDITOR_TILE);
+        const sy = Math.floor(spawn.y / EDITOR_TILE);
+        let start = null;
+        for (let y = sy; y < h && !start; y++) {
+            start = surfacesByCol[sx]?.find((s) => s.y >= y) ?? null;
+        }
+        if (!start) {
+            start = surfaces.reduce((best, s) =>
+                Math.hypot(s.x - sx, s.y - sy)
+                    < Math.hypot(best.x - sx, best.y - sy) ? s : best);
+        }
+        const queue = [start];
+        reach.add(`${start.x},${start.y}`);
+        while (queue.length) {
+            const cur = queue.pop();
+            for (let dx = -JUMP_DX_DROP; dx <= JUMP_DX_DROP; dx++) {
+                const col = surfacesByCol[cur.x + dx];
+                if (!col) continue;
+                for (const s of col) {
+                    const key = `${s.x},${s.y}`;
+                    if (reach.has(key)) continue;
+                    const rise = cur.y - s.y;
+                    const adx = Math.abs(dx);
+                    const ok = rise > 0
+                        ? rise <= JUMP_RISE && adx <= JUMP_DX_UP
+                        : rise === 0 ? adx <= JUMP_DX_FLAT
+                            : adx <= JUMP_DX_DROP;
+                    // Walking sideways along a floor is dx=1, rise=0.
+                    if (ok) { reach.add(key); queue.push(s); }
+                }
+            }
+        }
+    }
+    const unreachable = surfaces.filter((s) => !reach.has(`${s.x},${s.y}`));
+
+    // Blind drops: a surface edge you can walk off where the
+    // fall is deep (> 8 tiles to the next solid), into lava
+    // from height, or out of the world — the landing is off the
+    // bottom of a phone screen when you commit.
+    const blindDrops = [];
+    const seenDrop = new Set();
+    for (const s of surfaces) {
+        for (const dx of [-1, 1]) {
+            const nx = s.x + dx;
+            if (nx < 0 || nx >= w) continue;
+            if (solid(nx, s.y - 1) || solid(nx, s.y - 2)) continue;
+            // A surface at about this level next door = walkable.
+            if (surfacesByCol[nx].some((t) => Math.abs(t.y - s.y) <= 2)) {
+                continue;
+            }
+            let landing = 'void';
+            let drop = h - s.y;
+            for (let y = s.y; y < h; y++) {
+                if (walls2[y * w + nx]) { landing = 'lava'; drop = y - s.y; break; }
+                if (walls[y * w + nx]) { landing = 'deep'; drop = y - s.y; break; }
+            }
+            const blind = landing === 'void' || drop > BLIND_DROP_TILES
+                || (landing === 'lava' && drop >= 6);
+            const key = `${nx},${s.y}`;
+            if (blind && !seenDrop.has(key)) {
+                seenDrop.add(key);
+                blindDrops.push({ x: nx, y: s.y, drop, landing });
+            }
+        }
+    }
+
+    // Aggro/LOS cones: raycast 24 directions from each placed
+    // enemy/boss, truncated by `walls` tiles only (the LOS rule:
+    // lava does not block sight). Capped for phone perf; the
+    // count of skipped enemies is reported, never silent.
+    const enemies = objectsOf(map).filter((o) => enemyNames.has(o.name));
+    const aggro = [];
+    for (const o of enemies.slice(0, AGGRO_CAP)) {
+        const boss = isBossName(o.name);
+        const range = boss ? AGGRO_BOSS
+            : (AGGRO_RANGES[o.name] ?? AGGRO_DEFAULT);
+        const polygon = [];
+        for (let i = 0; i < 24; i++) {
+            const a = i / 24 * Math.PI * 2;
+            let d = range;
+            for (let step = 16; step <= range; step += 16) {
+                const px = o.x + Math.cos(a) * step;
+                const py = o.y + Math.sin(a) * step;
+                if (wallOnly(Math.floor(px / EDITOR_TILE),
+                    Math.floor(py / EDITOR_TILE))) {
+                    d = Math.max(0, step - 16);
+                    break;
+                }
+            }
+            polygon.push([o.x + Math.cos(a) * d, o.y + Math.sin(a) * d]);
+        }
+        aggro.push({ name: o.name, x: o.x, y: o.y, range, boss, polygon });
+    }
+
+    return {
+        reach, unreachable, blindDrops, aggro,
+        aggroSkipped: Math.max(0, enemies.length - AGGRO_CAP),
+        surfaceCount: surfaces.length,
+    };
+}
+
+// ---------- ghost-run analysis ----------
+
+// The play-test ghost is sampled at 10Hz: entries are [x, y],
+// null (pen lift: teleport/respawn/cursor start), or ['d', x, y]
+// (explicit death marker written by EditorLevel on a death
+// restart). Analysis marks death points and slowdowns — windows
+// where 2 seconds of samples barely move (stuck, fighting, or
+// reading the room) — so edit mode can highlight where the run
+// hurt. Legacy ghosts (no 'd' markers) infer a death/teleport
+// from a null break with a > 400px jump across it.
+export function analyzeGhost(points) {
+    const deaths = [];
+    const slowdowns = [];
+    let samples = 0;
+    let segment = []; // {x, y, index}
+    const flushSegment = () => {
+        if (segment.length >= 20) {
+            const windows = [];
+            for (let i = 0; i + 19 < segment.length; i++) {
+                const a = segment[i];
+                const b = segment[i + 19];
+                if (Math.hypot(b.x - a.x, b.y - a.y) < 48) windows.push(i);
+            }
+            // Cluster overlapping slow windows into one highlight.
+            let cluster = null;
+            const pushCluster = () => {
+                if (!cluster) return;
+                const mid = segment[Math.floor(
+                    (cluster.start + cluster.end + 19) / 2)];
+                slowdowns.push({
+                    x: mid.x, y: mid.y,
+                    seconds: Math.round(
+                        (cluster.end + 19 - cluster.start) / 10 * 10) / 10,
+                    index: mid.index,
+                });
+                cluster = null;
+            };
+            for (const i of windows) {
+                if (cluster && i <= cluster.end + 20) cluster.end = i;
+                else { pushCluster(); cluster = { start: i, end: i }; }
+            }
+            pushCluster();
+        }
+        segment = [];
+    };
+    let lastSample = null;   // last [x, y] seen, across breaks
+    let afterBreak = false;
+    (points || []).forEach((pt, index) => {
+        if (Array.isArray(pt) && pt[0] === 'd'
+            && Number.isFinite(pt[1]) && Number.isFinite(pt[2])) {
+            deaths.push({ x: pt[1], y: pt[2], index, inferred: false });
+            return;
+        }
+        if (!Array.isArray(pt) || !Number.isFinite(pt[0])
+            || !Number.isFinite(pt[1])) {
+            flushSegment();
+            afterBreak = true;
+            return;
+        }
+        if (afterBreak && lastSample
+            && Math.hypot(pt[0] - lastSample[0], pt[1] - lastSample[1]) > 400
+            && !deaths.some((d) => Math.hypot(
+                d.x - lastSample[0], d.y - lastSample[1]) < 2)) {
+            deaths.push({
+                x: lastSample[0], y: lastSample[1], index, inferred: true,
+            });
+        }
+        afterBreak = false;
+        samples++;
+        segment.push({ x: pt[0], y: pt[1], index });
+        lastSample = pt;
+    });
+    flushSegment();
+    return { deaths, slowdowns, samples };
+}

@@ -31,6 +31,7 @@ globalThis.localStorage = {
     getItem: () => null, setItem: () => {}, removeItem: () => {},
 };
 const { RELICS } = await import('../src/things/relics.js');
+const { synergyCallouts } = await import('../src/things/loadoutSynergy.js');
 
 const DPS = 18;
 const BASE_HP = 25;
@@ -104,7 +105,54 @@ if (md) {
             + `safest ${safest.name} margin ${safest.r.margin.toFixed(1)}hp (base ${base.margin.toFixed(1)})`);
     }
 }
+// --- Pillar 1 weapons (provisional model, same caveats) ---
+// Per-weapon sustained single-target DPS before relics, from the
+// shipped provisional numbers: Prism Lance full-charge cycle
+// 14 dmg / (650ms charge + 420ms cooldown); relic cooldown only
+// shortens the cooldown slice, never the charge. Chakram two
+// passes 5+5 over an effective 650ms throw/position cycle
+// (520ms cooldown, round trip overlaps the next throw); relic
+// cooldown shortens the whole cycle. Baseline mixed DPS above
+// stays the world-clear model; this table only checks the new
+// weapons sit in the same band and relic stacking on them
+// stays bounded by the same x1.21 damage cap.
+const WEAPON_PROFILES = [
+    ['prismlance (full charge)', (dmg, cd) =>
+        14 * dmg / (0.65 + 0.42 * cd)],
+    ['prismlance (tap spam)', (dmg, cd) => 4 * dmg / (0.42 * cd)],
+    ['chakram (two passes)', (dmg, cd) => 10 * dmg / (0.65 * cd)],
+    ['chakram (one pass)', (dmg, cd) => 5 * dmg / (0.65 * cd)],
+];
+let weaponCapOk = true;
+for (const [name, dpsOf] of WEAPON_PROFILES) {
+    const base = dpsOf(1, 1);
+    let best = null;
+    for (const pair of pairs) {
+        const dps = dpsOf(mult(pair, 'dmg'), mult(pair, 'cd'));
+        if (!best || dps > best.dps) {
+            best = { dps, name: pair.map((r) => r.key).join('+') };
+        }
+    }
+    // Damage-only stacking on any weapon is the pair product
+    // itself; the cap check below is the enforcement. The DPS
+    // ratio additionally includes cooldown relics, bounded by
+    // construction (worst cd pair 0.9*0.92=0.828).
+    if (mult(pairs[0], 'dmg') > 1.21) weaponCapOk = false;
+    console.log(`${name}: base ${base.toFixed(1)} dps | best relic pair `
+        + `${best.name} ${best.dps.toFixed(1)} dps `
+        + `(x${(best.dps / base).toFixed(3)} incl. cooldown)`);
+}
+// Synergy callouts must name the cap pair when it is equipped
+// and never invent a bonus: the cap line is the only numeric
+// claim beyond the relics' own percentages.
+const capLines = synergyCallouts({ left: 'prismlance',
+    right: 'chakram', relicKeys: ['sniperlens', 'floodwardenseal'] });
+const synergyOk = capLines.some((l) => l.includes('x1.21'));
+console.log(`synergy callouts: ${capLines.length} lines for `
+    + `lance+chakram+cap pair, cap named: ${synergyOk ? 'OK' : 'MISSING'}`);
+if (!synergyOk) weaponCapOk = false;
+
 console.log(`\n${pairs.length} pairs x ${WORLDS.length} worlds simulated. `
     + `Worst damage pair: ${worstDmgPair} x${worstDmg.toFixed(4)} (cap x1.21: ${worstDmg <= 1.21 ? 'OK' : 'BREACHED'}).`);
 console.log('Provisional model — assumptions in the file header; human playtest is the verdict.');
-process.exit(worstDmg <= 1.21 ? 0 : 1);
+process.exit(worstDmg <= 1.21 && weaponCapOk ? 0 : 1);

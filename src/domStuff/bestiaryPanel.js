@@ -1,0 +1,259 @@
+// Bestiary modal (Pillar 5): every enemy/boss silhouette
+// (code-drawn SVG, no art assets), its signature counter tip,
+// personal kill count, and for bosses the fastest kill + no-hit
+// badge. Opened from the Hub button row and the Boss Arena
+// menu. A modal like every other DOM panel (domPanels.js):
+// game input pauses behind it, Escape closes, Tab traps,
+// focus returns to the opener, a full-screen backdrop swallows
+// outside taps (the Hub row / Arena button stay unreachable
+// beside the card), and the opening scene shutting down closes
+// it so it can never strand over the next scene gating input.
+// Search + kind filter because the roster is 43 entries; the
+// list scrolls internally so a 360px phone never has to scroll
+// the page behind it.
+import './bestiaryPanel.css';
+import GameManager from '../things/GameManager.js';
+import { activateModal, closeModalById } from './domPanels.js';
+import { BESTIARY, sanitizeBestiary } from '../things/bestiary.js';
+
+// Silhouette shapes, 48x48 viewBox, single-path fills. Drawn
+// from each enemy's readable outline (duck body, bat wings,
+// bell dome, clock dial...) — silhouette first, detail never:
+// at 44px on a phone the outline IS the identification.
+const ICON_PATHS = {
+    duck: 'M8 34c0-6 5-10 11-10l2-8c1-4 8-4 9 1l6 2-6 3c1 8-4 14-12 14H8z M14 34l-4 6h10l-2-6z',
+    duckling: 'M14 32c0-5 4-8 8-8l2-6c1-3 6-3 7 1l5 2-5 2c0 6-4 11-10 11h-7z M18 32l-3 5h8l-2-5z',
+    bat: 'M24 14l3 4c6-5 13-6 17-4-3 2-4 5-3 9-4-3-8-3-11 0l-2 9h-8l-2-9c-3-3-7-3-11 0 1-4 0-7-3-9 4-2 11-1 17 4z',
+    sun: 'M24 4l3 8 8-4-3 8 9 2-7 6 6 7-9-1 1 9-8-5-5 8-2-9-9 3 4-8-9-3 8-5-5-7 9 2z M24 17a7 7 0 1 0 0 14 7 7 0 0 0 0-14z',
+    turret: 'M18 40V26l-6-4 4-6 4 3V10h8v9l10-6 3 5-13 8v14z M12 40h24v4H12z',
+    'shield-duck': 'M6 30c0-6 5-10 11-10l2-8c1-4 8-4 9 1l5 2-5 3c0 5-2 9-6 12z M34 10l8 3v10c0 8-4 14-8 17-4-3-8-9-8-17V13z',
+    bomber: 'M24 12l3 4c6-5 13-6 17-4-3 2-4 5-3 9-4-3-8-3-11 0l-1 5h-10l-1-5c-3-3-7-3-11 0 1-4 0-7-3-9 4-2 11-1 17 4z M20 34h8l-1 8a3 3 0 0 1-6 0z',
+    spitter: 'M8 34c0-6 5-10 11-10l2-8c1-4 8-4 9 1l9 3-9 4c1 7-4 12-12 12H8z M38 30a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
+    splitter: 'M6 36c0-8 7-13 14-13l3-10c1-5 10-5 11 1l7 3-7 4c1 9-6 16-16 16H6z M30 30l8-6 2 8-8 4z M36 38l8-2-2 8-7-2z',
+    harrier: 'M24 8l4 6c7-6 14-7 18-5-4 2-5 6-4 10-4-4-9-4-13-1l-5 14-5-14c-4-3-9-3-13 1 1-4 0-8-4-10 4-2 11-1 18 5z',
+    aegis: 'M10 16c4-6 10-8 14-6l2 6c5 0 9 3 12 7-4-1-7 0-9 3l-2 10H19l-2-10c-3-3-7-4-11-3 1-3 2-5 4-7z M24 4l10 4v12c0 10-5 17-10 21C19 37 14 30 14 20V8z',
+    wisp: 'M24 4c8 0 13 7 13 16v18l-6-5-7 5-7-5-6 5V20c0-9 5-16 13-16z M18 18a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M30 18a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+    needler: 'M14 34l6-14-4-8 6 4 4-8 3 9 8-3-4 8 6 6-9 1-2 9-6-7-8 3z M34 8l10-4-3 10z',
+    percher: 'M14 8l4 6c2-2 8-2 10 0l4-6 2 10c4 2 7 7 7 13l-6-2c0 6-4 11-11 11S13 35 13 29l-6 2c0-6 3-11 7-13z M18 20h4v4h-4z M26 20h4v4h-4z',
+    serpent: 'M24 4c7 3 11 9 11 16l-6 2c4 2 6 6 6 10H13c0-6 4-10 9-12l-5-3c0-6 3-11 7-13z M24 12a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+    bellcrab: 'M24 6c8 0 13 7 14 16l6 4-2 6-7-3c-1 3-4 5-7 5h-8c-3 0-6-2-7-5l-7 3-2-6 6-4C11 13 16 6 24 6z M18 30h4v8h-4z M26 30h4v8h-4z',
+    strider: 'M24 4a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M22 22h4l8 20h-6l-4-12-4 12h-6l6-14-8 10h-6z',
+    spool: 'M14 6h20v6H14z M17 12h14l3 12-3 12H17l-3-12z M14 36h20v6H14z',
+    cinder: 'M12 14l-4-8 9 4c2-2 12-2 14 0l9-4-4 8c4 4 6 10 5 16H7c-1-6 1-12 5-16z M24 20a6 6 0 1 0 0 12 6 6 0 0 0 0-12z',
+    tick: 'M20 4h8v6h-8z M14 12h20l4 26H10z M24 16l8 14h-5l-5-9-4 9h-5z',
+    gloam: 'M4 30c6-10 14-15 20-15s14 5 20 15c-5 2-8 6-9 10l-5-6-6 6-5-6-5 6c-1-4-4-8-10-10z M17 26a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M28 26a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+    bombardier: 'M24 6l4 5c7-5 14-6 18-4-3 3-4 6-3 10-4-3-9-3-12 0l-1 6h-12l-1-6c-3-3-8-3-12 0 1-4 0-7-3-10 4-2 11-1 18 4z M17 32h14l-2 10a5 5 0 0 1-10 0z',
+    guardian: 'M6 38c0-9 8-15 17-15l3-12c1-6 12-6 13 1l9 4-9 5c1 10-7 18-19 18H6z M16 38l-5 7h13l-3-7z',
+    warden: 'M14 42V18l4-10h12l4 10v24h-7V28h-6v14z M10 18h28v6H10z M21 12h6v4h-6z',
+    sentinel: 'M24 4l6 10h10l-6 8 8 6-11 2 2 12-9-7-9 7 2-12-11-2 8-6-6-8h10z M24 18a6 6 0 1 0 0 12 6 6 0 0 0 0-12z',
+    architect: 'M24 4l5 12 13-3-8 10 10 8-13 1 3 12-10-8-10 8 3-12-13-1 10-8-8-10 13 3z M24 19a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
+    choreographer: 'M6 40V22l10-6v24z M20 40V10l10 6v24z M34 40V18l8 4v18z M4 40h40v4H4z',
+    ritualist: 'M24 6a14 14 0 1 0 0 28 14 14 0 0 0 0-28z M24 14a6 6 0 1 0 0 12 6 6 0 0 0 0-12z M8 38h6v6H8z M34 38h6v6h-6z M21 40h6v6h-6z',
+    duelist: 'M30 4l4 4-16 22-6 2 2-6z M12 34l8-2 2 8-8 2z M34 30l8 10-6 4-8-10z',
+    rememberer: 'M24 8a12 12 0 1 0 0 24 12 12 0 0 0 0-24z M8 36a5 5 0 1 0 0 10 5 5 0 0 0 0-10z M36 34a6 6 0 1 0 0 12 6 6 0 0 0 0-12z',
+    sniper: 'M24 6a14 14 0 1 0 0 28 14 14 0 0 0 0-28z M24 14a6 6 0 1 0 0 12 6 6 0 0 0 0-12z M22 2h4v10h-4z M22 28h4v12h-4z M2 18h12v4H2z M34 18h12v4H34z',
+    flip: 'M14 6l10 10L14 26V16H6V6z M34 42L24 32l10-10v10h8v10z',
+    conductor: 'M28 4l4 3L20 24l-4-3z M10 30c4-4 10-4 14 0l6 8H4z M30 26l8-4 4 8-9 3z',
+    decoy: 'M16 8c6 0 10 5 10 12S22 32 16 32 6 27 6 20 10 8 16 8z M32 14c6 0 10 5 10 12s-4 12-10 12-10-5-10-12 4-12 10-12z M12 18h3v3h-3z M19 18h3v3h-3z M28 24h3v3h-3z M35 24h3v3h-3z',
+    reshuffler: 'M6 38h14v6H6z M14 26h14v6H14z M22 14h14v6H22z M34 4l8 8-8 2z',
+    counterweight: 'M22 2h4v14h-4z M24 16l12 14c0 8-5 14-12 14S12 38 12 30z',
+    floodwarden: 'M24 8a14 14 0 1 0 0 28 14 14 0 0 0 0-28z M24 16a6 6 0 1 0 0 12 6 6 0 0 0 0-12z M4 40c5-4 10-4 15 0s10 4 15 0 8-3 10-1v6H4z',
+    bellwright: 'M24 4h6v6c7 3 11 10 12 20l3 8H3l3-8c1-10 5-17 12-20V4z M18 40h12a6 6 0 0 1-12 0z',
+    orrery: 'M24 16a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M4 30c8-12 32-16 40-12-2 10-14 20-28 22C9 41 4 37 4 30z M40 8a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
+    loomweaver: 'M8 4h4v40H8z M36 4h4v40h-4z M12 10l24 8-24 8 24 8 M12 38l24-8',
+    glasswright: 'M16 6h16l4 10c6 4 8 12 5 20H7C4 28 6 20 12 16z M24 22a7 7 0 1 0 0 14 7 7 0 0 0 0-14z',
+    clockwright: 'M24 4a20 20 0 1 0 0 40 20 20 0 0 0 0-40z M22 12h4v12l10 6-2 4-12-7z',
+    lamplighter: 'M18 6h12l4 8H14z M16 16h16l3 26H13z M24 22a6 6 0 1 0 0 12 6 6 0 0 0 0-12z',
+};
+
+function silhouette(entry, felled) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 48 48');
+    svg.setAttribute('width', '48');
+    svg.setAttribute('height', '48');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.style.cssText = 'flex:0 0 48px;display:block';
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', ICON_PATHS[entry.icon] ?? ICON_PATHS.duck);
+    // Unfelled entries read as a dark silhouette; the first kill
+    // lights the entry in its own colour.
+    path.setAttribute('fill', felled ? entry.color : '#3a3a52');
+    svg.appendChild(path);
+    return svg;
+}
+
+function fmtMs(ms) {
+    if (!Number.isFinite(ms) || ms <= 0) return null;
+    const s = ms / 1000;
+    return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+}
+
+export function openBestiary(opener = null, scene = null) {
+    closeModalById('bestiary-panel', false);
+    const record = sanitizeBestiary(GameManager.flags?.bestiary);
+    const felledCount = BESTIARY.filter((e) => (record.kills[e.key] ?? 0) > 0).length;
+
+    // Root carries the panel id (isDomPanelOpen / closeModalById
+    // key on it); the dialog card sits inside over the backdrop.
+    const root = document.createElement('div');
+    root.id = 'bestiary-panel';
+    const backdrop = document.createElement('div');
+    backdrop.className = 'be-backdrop';
+    const panel = document.createElement('div');
+    panel.className = 'be-panel';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Bestiary');
+    root.append(backdrop, panel);
+
+    const title = document.createElement('div');
+    title.textContent = 'BESTIARY';
+    title.style.cssText = 'font-size:22px;font-weight:800;text-align:center';
+    const sub = document.createElement('div');
+    sub.textContent = `${felledCount}/${BESTIARY.length} felled`
+        + (record.waveBest ? ` · Wave survival best: wave ${record.waveBest} cleared` : '')
+        + '. Co-op kills credit everyone present; editor-map kills do not count.';
+    sub.style.cssText = 'text-align:center;opacity:.85;font-size:13px;margin:4px 0 10px';
+    panel.append(title, sub);
+
+    // Search + kind filter (43 entries is a scroll, not a glance).
+    const controls = document.createElement('div');
+    controls.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px';
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.placeholder = 'Search name, role, place…';
+    search.setAttribute('aria-label', 'Search the bestiary');
+    search.style.cssText = [
+        'flex:1 1 160px', 'min-height:48px', 'min-width:0',
+        'padding:10px 12px', 'box-sizing:border-box',
+        'font:600 15px system-ui,sans-serif', 'color:#fff',
+        'background:#26263a', 'border:2px solid #55557a',
+        'border-radius:10px',
+    ].join(';');
+    controls.appendChild(search);
+    let kindFilter = 'all';
+    const filterBtns = [];
+    for (const [kind, label] of [['all', 'ALL'], ['enemy', 'ENEMIES'], ['boss', 'BOSSES']]) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.dataset.kind = kind;
+        b.style.cssText = [
+            'min-height:48px', 'padding:10px 12px', 'box-sizing:border-box',
+            'font:700 14px system-ui,sans-serif', 'color:#fff',
+            'background:#26263a', 'border:2px solid #55557a',
+            'border-radius:10px', 'cursor:pointer',
+            'touch-action:manipulation',
+        ].join(';');
+        b.addEventListener('click', () => {
+            kindFilter = kind;
+            paintFilters();
+            renderList();
+        });
+        filterBtns.push(b);
+        controls.appendChild(b);
+    }
+    const paintFilters = () => {
+        for (const b of filterBtns) {
+            const active = b.dataset.kind === kindFilter;
+            b.setAttribute('aria-pressed', active ? 'true' : 'false');
+            b.style.background = active ? '#7c2d12' : '#26263a';
+            b.style.borderColor = active ? '#ffd76a' : '#55557a';
+        }
+    };
+    panel.appendChild(controls);
+
+    const list = document.createElement('div');
+    list.id = 'bestiary-list';
+    list.style.cssText = 'overflow-y:auto;min-height:0;padding-right:2px';
+    panel.appendChild(list);
+
+    const renderList = () => {
+        const q = search.value.trim().toLowerCase();
+        list.textContent = '';
+        let shown = 0;
+        for (const entry of BESTIARY) {
+            if (kindFilter !== 'all' && entry.kind !== kindFilter) continue;
+            if (q && !`${entry.name} ${entry.role} ${entry.where} ${entry.tip}`
+                .toLowerCase().includes(q)) continue;
+            shown++;
+            const kills = record.kills[entry.key] ?? 0;
+            const row = document.createElement('div');
+            row.dataset.bestiaryKey = entry.key;
+            row.style.cssText = [
+                'display:flex', 'gap:12px', 'align-items:flex-start',
+                'padding:10px 8px', 'border-top:1px solid #33334d',
+                kills ? '' : 'opacity:.75',
+            ].join(';');
+            row.appendChild(silhouette(entry, kills > 0));
+            const body = document.createElement('div');
+            body.style.cssText = 'min-width:0;flex:1';
+            const head = document.createElement('div');
+            head.style.cssText = 'font-weight:800;font-size:16px;overflow-wrap:anywhere';
+            head.textContent = entry.name;
+            const meta = document.createElement('div');
+            meta.style.cssText = 'font-size:13px;opacity:.85;margin:2px 0';
+            const fastest = entry.kind === 'boss'
+                ? fmtMs(record.fastestMs[entry.key]) : null;
+            meta.textContent = `${entry.role} · ${entry.where}`
+                + ` · Kills: ${kills}`
+                + (entry.kind === 'boss'
+                    ? ` · Fastest: ${fastest ?? '—'}`
+                        + (record.noHit[entry.key] ? ' · ★ NO-HIT' : '')
+                    : '');
+            const tip = document.createElement('div');
+            tip.style.cssText = 'font-size:14px;line-height:1.35';
+            tip.textContent = entry.tip;
+            body.append(head, meta, tip);
+            row.appendChild(body);
+            list.appendChild(row);
+        }
+        if (!shown) {
+            const none = document.createElement('div');
+            none.textContent = 'Nothing matches that search.';
+            none.style.cssText = 'text-align:center;opacity:.85;padding:18px 0';
+            list.appendChild(none);
+        }
+    };
+    search.addEventListener('input', renderList);
+    paintFilters();
+    renderList();
+
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = 'CLOSE';
+    close.style.cssText = [
+        'display:block', 'width:100%', 'min-height:48px',
+        'margin:12px 0 0', 'padding:10px 14px', 'box-sizing:border-box',
+        'font:700 16px system-ui,sans-serif', 'color:#fff',
+        'background:#26263a', 'border:2px solid #55557a',
+        'border-radius:10px', 'cursor:pointer',
+        'touch-action:manipulation', 'flex:0 0 auto',
+    ].join(';');
+    close.addEventListener('click', () => closeModalById('bestiary-panel'));
+    panel.appendChild(close);
+    backdrop.addEventListener('click',
+        () => closeModalById('bestiary-panel'));
+
+    // Scene shutdown closes the panel (loadout-panel pattern):
+    // without it, a host-started fight or a scene transition
+    // under an open Bestiary strands it over the next scene,
+    // where DOM_PANEL_IDS membership gates game input. Normal
+    // closes unregister the listener instead of stacking it.
+    let shutdownHandler = null;
+    if (scene?.events) {
+        shutdownHandler = () => {
+            shutdownHandler = null;
+            closeModalById('bestiary-panel', false);
+        };
+        scene.events.once('shutdown', shutdownHandler);
+    }
+
+    document.body.appendChild(root);
+    activateModal(root, panel, opener, () => {
+        if (shutdownHandler) {
+            scene.events?.off('shutdown', shutdownHandler);
+            shutdownHandler = null;
+        }
+    });
+    return root;
+}

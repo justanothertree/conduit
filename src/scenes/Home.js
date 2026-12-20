@@ -6,6 +6,7 @@ import Shop from '../things/shop.js';
 import ShardShop from '../things/shardShop.js';
 import Vault from '../things/vault.js';
 import { installHomeMapButtons } from '../domStuff/communityMaps.js';
+import { openBestiary } from '../domStuff/bestiaryPanel.js';
 
 export default class Home extends BaseGame {
     constructor() {
@@ -25,8 +26,27 @@ export default class Home extends BaseGame {
         this.spawnBonusCard();
         this.setupVault();
         installHomeMapButtons(this);
+        this.installBestiaryButton();
 
         this.network.socket.emit('highScoreRequest');
+    }
+
+    // Bestiary entry (Pillar 5): fourth button in the Home row
+    // (same 48px cm-home-btn target; the narrow-portrait column
+    // stacks it under the map buttons). Installed here, not in
+    // communityMaps.js, which deliberately never imports
+    // GameManager — the panel reads the save record.
+    installBestiaryButton() {
+        const wrap = document.getElementById('home-map-buttons');
+        if (!wrap || document.getElementById('home-bestiary-btn')) return;
+        const btn = document.createElement('button');
+        btn.id = 'home-bestiary-btn';
+        btn.type = 'button';
+        btn.className = 'cm-home-btn';
+        btn.textContent = 'Bestiary';
+        btn.setAttribute('aria-haspopup', 'dialog');
+        btn.addEventListener('click', () => openBestiary(btn, this));
+        wrap.appendChild(btn);
     }
 
     update(time, delta) {

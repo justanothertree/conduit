@@ -8,6 +8,7 @@ import { playSound } from "../soundUtils.js";
 import { world3PickDamageTakenMult } from "../world3Picks.js";
 import { world6ModDamageTakenMult } from "../world6Mods.js";
 import { relicDamageTakenMult } from "../relics.js";
+import { arenaDamageTakenMult } from "../arenaMods.js";
 
 export function playerAdjustHealth(player, amount) {
 
@@ -48,7 +49,8 @@ export function playerTakeDamage(player, x, y, damage, stunDuration, actor) {
     damage = damage > 0
         ? Math.max(1, Math.round(damage * world3PickDamageTakenMult()
             * world6ModDamageTakenMult(player.scene)
-            * relicDamageTakenMult(player.scene)))
+            * relicDamageTakenMult(player.scene)
+            * arenaDamageTakenMult(player.scene)))
         : 0;
 
     player.hitCD = true;

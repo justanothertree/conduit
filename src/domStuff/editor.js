@@ -27,6 +27,13 @@
 
 import './editor.css';
 import {
+    computeClearance, extractRegion, pasteRegion, flipRegion,
+    flipClipboard, normalizeRect, STAMPS, stampSpec, applyStamp,
+    generateStarterBlueprint, computeDesignOverlay, analyzeGhost,
+} from './editorTools.js';
+
+export { computeClearance };
+import {
     publishMap, shareLink, savedPlayerName, editorPlaytestClear,
     deleteMap, mapDeleteToken,
     mapFingerprint, mapMode,
@@ -88,6 +95,8 @@ const OBJECT_TYPES = [
     ['spawnStrider', 'Strider', '#e2e8f0', 'SR', '🔭', 'Astrolabe Strider enemy (tripod star-globe — marks a column, drops a star shard; sidestep)'],
     ['spawnSpool', 'Spool', '#f472b6', 'SO', '🧶', 'Spool enemy (thread ball — dashed thread line snaps; step off the line)'],
     ['spawnCinder', 'Cinder', '#fb923c', 'CI', '🔥', 'Cinder enemy (kiln imp — dashed ring ignites; step inside or outside it)'],
+    ['spawnTick', 'Tick', '#38bdf8', 'TK', '⏱', 'Tick enemy (metronome imp — dashed wedge snaps in front of it; step behind it)'],
+    ['spawnGloam', 'Gloam', '#a5b4fc', 'GL', '🌑', 'Gloam enemy (shadow ray — dashed shadow lane snaps on the floor; jump it)'],
     ['spawnSunman', 'Sunman', '#fde047', 'SU', '☀', 'Sunman enemy (homing sun sprite)'],
     ['spawnBoss', 'Boss', '#ef4444', 'B1', '👑', 'Flowline boss'],
     ['spawnBoss2', 'Warden', '#ef4444', 'B2', '🤖', 'Iron Warden boss'],
@@ -109,6 +118,8 @@ const OBJECT_TYPES = [
     ['spawnBoss17', 'Orrery', '#e2e8f0', 'OR', '🪐', 'Orrery boss — moons sweep a telegraphed orbit; hit the eclipse core'],
     ['spawnBoss18', 'Loomweaver', '#f472b6', 'LW', '🧵', 'Loomweaver boss — warp threads snap wall to wall; hit the shuttle core'],
     ['spawnBoss19', 'Glasswright', '#34d399', 'GW', '🫙', 'Glasswright boss — ring bands ignite around the arena; stand inside or outside, hit the kiln core'],
+    ['spawnBoss20', 'Clockwright', '#38bdf8', 'CK', '🕰', 'Clockwright boss — one hand sweeps the room; do not be where it points, hit it wound down'],
+    ['spawnBoss21', 'Lamplighter', '#fde68a', 'LL', '🗼', 'Lamplighter boss — get in the pool of light before the dark flashes, hit the open lens'],
     ['spawnSourceBlock', 'Source block', '#cbd5e1', 'SB', '▦', 'Source block'],
     ['spawnSwitch', 'Switch', '#facc15', 'LV', '🕹', 'Lever switch — link id matches its door; duration>0 = timed'],
     ['spawnPressurePlate', 'Pressure plate', '#fb923c', 'PP', '▬', 'Plate: on while stood on — link id matches its door'],
@@ -137,10 +148,10 @@ const OBJECT_CATEGORIES = [
         'spawnKey', 'spawnSpikes', 'spawnCrumbleFloor']],
     ['Enemies', ['spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
         'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
-        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnSunman']],
+        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnSunman']],
     ['Bosses', ['spawnBoss', 'spawnBoss2', 'spawnMiniboss', 'spawnBoss3', 'spawnBoss4',
         'spawnBoss5', 'spawnBoss6', 'spawnBoss7', 'spawnBoss8',
-        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19']],
+        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21']],
 ];
 
 // Race mode (map property mode='race'): no enemies/bosses — the
@@ -152,10 +163,11 @@ const ENEMY_SPAWN_NAMES = new Set([
     'spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
     'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
     'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder',
+    'spawnTick', 'spawnGloam',
     'spawnSunman', 'spawnMiniboss',
     'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
     'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
-    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19',
+    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21',
 ]);
 
 // Set the Tiled mode property, preserving other map properties.
@@ -308,63 +320,9 @@ function normalizeMap(map) {
     return map;
 }
 
-// ---------- clearance overlay ----------
-
-// Returns a Map of "x,y" -> 'headroom' | 'step' | 'shaft'.
-// Body 40.25x87.5px: headroom rule needs 87.5 + 32 = 119.5px clear
-// above a surface = 4 empty tiles. Stair rise rule: <= 2 tiles, so a
-// neighbouring surface 3-5 tiles higher is a broken step (higher than
-// that is a cliff/wall, not a step). A 1-tile-wide slot is narrower
-// than the 40.25px body — the player physically doesn't fit.
-export function computeClearance(map) {
-    const { width: w, height: h } = map;
-    const data = (name) => map.layers.find((l) => l.name === name)?.data ?? [];
-    const walls = data('walls');
-    const walls2 = data('walls2');
-    const solid = (x, y) => {
-        if (y >= h) return true;           // world floor
-        if (x < 0 || x >= w) return true;  // world walls
-        if (y < 0) return false;           // open sky
-        const i = y * w + x;
-        return !!(walls[i] || walls2[i]);
-    };
-    const isSurface = (x, y) =>
-        x >= 0 && x < w && y >= 0 && y < h
-        && !!walls[y * w + x] && !solid(x, y - 1);
-
-    const flags = new Map();
-    for (let x = 0; x < w; x++) {
-        for (let y = 0; y < h; y++) {
-            if (!isSurface(x, y)) continue;
-            // Headroom: 4 clear tiles above the surface tile.
-            let clear = 0;
-            while (clear < 4 && !solid(x, y - 1 - clear)) clear++;
-            if (clear < 4) flags.set(`${x},${y}`, 'headroom');
-            // 1-tile shaft at body height.
-            if (solid(x - 1, y - 1) && solid(x + 1, y - 1)
-                && solid(x - 1, y - 2) && solid(x + 1, y - 2)) {
-                flags.set(`${x},${y}`, 'shaft');
-            }
-            // Step rise to a neighbouring surface. The column above
-            // this surface must be open up to the step's level —
-            // otherwise it's a ceiling, not a step (the jump arc is
-            // blocked either way, and headroom already flags it).
-            for (const nx of [x - 1, x + 1]) {
-                for (let rise = 3; rise <= 5; rise++) {
-                    let open = true;
-                    for (let dy = 1; dy <= rise; dy++) {
-                        if (solid(x, y - dy)) { open = false; break; }
-                    }
-                    if (open && isSurface(nx, y - rise)) {
-                        const key = `${nx},${y - rise}`;
-                        if (!flags.has(key)) flags.set(key, 'step');
-                    }
-                }
-            }
-        }
-    }
-    return flags;
-}
+// Clearance overlay computation lives in editorTools.js
+// (computeClearance, re-exported above) so node tests can drive
+// it without the DOM editor.
 
 // ---------- inline validation ----------
 
@@ -512,6 +470,7 @@ export function initEditor() {
         <div class="ed-row ed-cat-row" data-row="categories"></div>
         <div class="ed-row ed-objects-row" data-row="objects"></div>
         <div class="ed-row ed-dir-row" data-row="direction" hidden></div>
+        <div class="ed-row ed-maker-row" data-row="maker"></div>
         <div class="ed-row ed-validation" data-row="validation" aria-live="polite"></div>
         <div class="ed-row">
           <span class="ed-status"></span>
@@ -596,13 +555,30 @@ export function initEditor() {
         try {
             const raw = JSON.parse(localStorage.getItem(GHOST_KEY));
             if (!Array.isArray(raw)) return [];
-            return raw.slice(0, 6000).map((pt) => (
-                Array.isArray(pt) && Number.isFinite(pt[0]) && Number.isFinite(pt[1])
-                    ? [pt[0], pt[1]] : null));
+            return raw.slice(0, 6000).map((pt) => {
+                if (Array.isArray(pt) && pt[0] === 'd'
+                    && Number.isFinite(pt[1]) && Number.isFinite(pt[2])) {
+                    return ['d', pt[1], pt[2]];
+                }
+                return Array.isArray(pt) && Number.isFinite(pt[0])
+                    && Number.isFinite(pt[1]) ? [pt[0], pt[1]] : null;
+            });
         } catch { return []; }
     }
     let ghostPoints = loadGhost();
+    let ghostAnalysis = analyzeGhost(ghostPoints);
     let showGhost = true;
+    // Maker's playground (Pillar 3): drag-select region +
+    // clipboard, armed paste/stamp placement, design overlay.
+    // All local editing aids; every mutation goes through the
+    // same undo snapshot stack as paint/place.
+    let region = null;        // {x, y, w, h} tile rect
+    let regionDrag = null;    // {x0, y0} anchor tile while dragging
+    let clipboard = null;     // extractRegion() snapshot
+    let pasteArmed = false;
+    let stampArmed = null;    // stamp id awaiting a placement tap
+    let showDesign = false;   // off by default (phone perf)
+    let design = null;        // computeDesignOverlay cache
     let playing = false;
     const undoStack = [];
     const redoStack = [];
@@ -681,6 +657,9 @@ export function initEditor() {
         clearTimeout(clearanceTimer);
         clearanceTimer = setTimeout(() => {
             clearance = computeClearance(map);
+            if (showDesign) {
+                design = computeDesignOverlay(map, ENEMY_SPAWN_NAMES);
+            }
             refreshValidation();
             setStatus();
             requestRender();
@@ -703,7 +682,18 @@ export function initEditor() {
                 ? `${issues} clearance issue${issues === 1 ? '' : 's'}`
                 : 'clearance overlay off')
             + (ghostPoints.some(Boolean)
-                ? ` · ghost ${ghostPoints.filter(Boolean).length} pts${showGhost ? '' : ' (hidden)'}`
+                ? ` · ghost ${ghostAnalysis.samples} pts`
+                    + (ghostAnalysis.deaths.length
+                        ? ` · ${ghostAnalysis.deaths.length} death${ghostAnalysis.deaths.length === 1 ? '' : 's'}` : '')
+                    + (ghostAnalysis.slowdowns.length
+                        ? ` · ${ghostAnalysis.slowdowns.length} slowdown${ghostAnalysis.slowdowns.length === 1 ? '' : 's'}` : '')
+                    + (showGhost ? '' : ' (hidden)')
+                : '')
+            + (showDesign && design
+                ? ` · design: ${design.unreachable.length} unreachable, `
+                    + `${design.blindDrops.length} blind drops, `
+                    + `${design.aggro.length} aggro`
+                    + (design.aggroSkipped ? ` (+${design.aggroSkipped} capped)` : '')
                 : '')
             + (hoverTile ? ` · tile ${hoverTile.x},${hoverTile.y}` : '')
             + (extra ? ` · ${extra}` : '');
@@ -861,7 +851,7 @@ export function initEditor() {
                     ctx.fill();
                 }
             });
-            const pts = ghostPoints.filter(Boolean);
+            const pts = ghostPoints.filter((pt) => pt && pt[0] !== 'd');
             if (pts.length) {
                 ctx.fillStyle = '#4ade80';
                 ctx.beginPath();
@@ -876,6 +866,127 @@ export function initEditor() {
                 ctx.moveTo(ex + r, ey - r); ctx.lineTo(ex - r, ey + r);
                 ctx.stroke();
             }
+        }
+
+        // Ghost comparison highlights: where the last test run
+        // died (red X) and where it bogged down (amber ring +
+        // seconds). See analyzeGhost in editorTools.js.
+        if (showGhost && ghostPoints.length) {
+            for (const slow of ghostAnalysis.slowdowns) {
+                ctx.strokeStyle = 'rgba(245,158,11,0.95)';
+                ctx.lineWidth = 3 / cam.zoom;
+                ctx.beginPath();
+                ctx.arc(slow.x, slow.y, 26, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.fillStyle = '#f59e0b';
+                ctx.font = `bold ${Math.max(12, 13 / Math.min(cam.zoom, 1))}px system-ui`;
+                ctx.textAlign = 'center';
+                ctx.fillText(`${slow.seconds}s`, slow.x, slow.y - 34);
+            }
+            for (const death of ghostAnalysis.deaths) {
+                const r = 14 / cam.zoom;
+                ctx.strokeStyle = '#ef4444';
+                ctx.lineWidth = 4 / cam.zoom;
+                ctx.beginPath();
+                ctx.moveTo(death.x - r, death.y - r);
+                ctx.lineTo(death.x + r, death.y + r);
+                ctx.moveTo(death.x + r, death.y - r);
+                ctx.lineTo(death.x - r, death.y + r);
+                ctx.stroke();
+            }
+        }
+
+        // Design overlay (toggle, off by default): aggro/LOS
+        // polygons truncated by walls, reachable surfaces
+        // underlined green, surfaces no plain jump reaches
+        // crossed magenta, blind drops marked with an orange
+        // triangle. Viewport-culled; data computed on toggle /
+        // debounced edit, never per frame.
+        if (showDesign && design) {
+            for (const a of design.aggro) {
+                if (a.x + a.range < x0 * TILE || a.x - a.range > (x1 + 1) * TILE
+                    || a.y + a.range < y0 * TILE
+                    || a.y - a.range > (y1 + 1) * TILE) continue;
+                ctx.beginPath();
+                a.polygon.forEach(([px, py], i) => {
+                    if (i === 0) ctx.moveTo(px, py);
+                    else ctx.lineTo(px, py);
+                });
+                ctx.closePath();
+                ctx.fillStyle = a.boss
+                    ? 'rgba(239,68,68,0.10)' : 'rgba(249,115,22,0.10)';
+                ctx.fill();
+                ctx.strokeStyle = a.boss
+                    ? 'rgba(239,68,68,0.55)' : 'rgba(249,115,22,0.5)';
+                ctx.lineWidth = 1.5 / cam.zoom;
+                ctx.stroke();
+            }
+            ctx.strokeStyle = 'rgba(74,222,128,0.8)';
+            ctx.lineWidth = 3 / cam.zoom;
+            ctx.beginPath();
+            for (const key of design.reach) {
+                const [tx, ty] = key.split(',').map(Number);
+                if (tx < x0 || tx > x1 || ty < y0 || ty > y1) continue;
+                ctx.moveTo(tx * TILE + 2, ty * TILE - 2);
+                ctx.lineTo((tx + 1) * TILE - 2, ty * TILE - 2);
+            }
+            ctx.stroke();
+            ctx.strokeStyle = '#e879f9';
+            ctx.lineWidth = 2.5 / cam.zoom;
+            ctx.beginPath();
+            for (const srf of design.unreachable) {
+                if (srf.x < x0 || srf.x > x1 || srf.y < y0 || srf.y > y1) {
+                    continue;
+                }
+                const cx = srf.x * TILE + TILE / 2;
+                const cy = srf.y * TILE - TILE / 2;
+                const r = 9;
+                ctx.moveTo(cx - r, cy - r); ctx.lineTo(cx + r, cy + r);
+                ctx.moveTo(cx + r, cy - r); ctx.lineTo(cx - r, cy + r);
+            }
+            ctx.stroke();
+            for (const drop of design.blindDrops) {
+                if (drop.x < x0 || drop.x > x1 || drop.y < y0 || drop.y > y1) {
+                    continue;
+                }
+                const cx = drop.x * TILE + TILE / 2;
+                const cy = drop.y * TILE - TILE / 2;
+                ctx.fillStyle = 'rgba(249,115,22,0.95)';
+                ctx.beginPath();
+                ctx.moveTo(cx - 11, cy - 9);
+                ctx.lineTo(cx + 11, cy - 9);
+                ctx.lineTo(cx, cy + 11);
+                ctx.closePath();
+                ctx.fill();
+                ctx.fillStyle = '#101018';
+                ctx.font = 'bold 13px system-ui';
+                ctx.textAlign = 'center';
+                ctx.fillText('!', cx, cy - 1);
+            }
+        }
+
+        // Region selection + armed paste/stamp footprint preview.
+        const preview = pasteArmed && clipboard
+            ? { w: clipboard.w, h: clipboard.h }
+            : stampArmed ? stampSpec(stampArmed) : null;
+        if (preview && hoverTile) {
+            ctx.fillStyle = 'rgba(102,255,238,0.15)';
+            ctx.strokeStyle = '#66ffee';
+            ctx.lineWidth = 2 / cam.zoom;
+            ctx.setLineDash([8 / cam.zoom, 6 / cam.zoom]);
+            ctx.fillRect(hoverTile.x * TILE, hoverTile.y * TILE,
+                preview.w * TILE, preview.h * TILE);
+            ctx.strokeRect(hoverTile.x * TILE, hoverTile.y * TILE,
+                preview.w * TILE, preview.h * TILE);
+            ctx.setLineDash([]);
+        } else if (region) {
+            ctx.fillStyle = 'rgba(102,255,238,0.12)';
+            ctx.strokeStyle = '#66ffee';
+            ctx.lineWidth = 2 / cam.zoom;
+            ctx.fillRect(region.x * TILE, region.y * TILE,
+                region.w * TILE, region.h * TILE);
+            ctx.strokeRect(region.x * TILE, region.y * TILE,
+                region.w * TILE, region.h * TILE);
         }
 
         // Object markers.
@@ -1114,6 +1225,117 @@ export function initEditor() {
         refreshDirRow();
     }
 
+    // ----- maker's playground actions -----
+    // Every mutation snapshots undo first, exactly like paint /
+    // place / move, so stamps, paste and flip are all undoable
+    // and redoable. Race mode strips enemy/boss objects from
+    // bulk inserts (counted in the status line) instead of
+    // landing an illegal map.
+    const bulkOpts = () => ({
+        race: mapMode(map) === 'race', enemyNames: ENEMY_SPAWN_NAMES,
+    });
+    function copyRegion() {
+        if (!region) { setStatus('drag a region first (Region tool)'); return; }
+        clipboard = extractRegion(map, {
+            x0: region.x, y0: region.y,
+            x1: region.x + region.w - 1, y1: region.y + region.h - 1,
+        });
+        pasteArmed = false;
+        refreshButtons();
+        setStatus(clipboard
+            ? `copied ${clipboard.w}×${clipboard.h} (${clipboard.objects.length} objects) — Paste, then tap`
+            : 'nothing to copy');
+        requestRender();
+    }
+    function armPaste() {
+        if (!clipboard) { setStatus('copy a region first'); return; }
+        pasteArmed = true;
+        stampArmed = null;
+        refreshButtons();
+        setStatus('tap the map to paste (Esc cancels)');
+        requestRender();
+    }
+    function placeArmed(tx, ty) {
+        if (pasteArmed && clipboard) {
+            pushUndo();
+            const res = pasteRegion(map, clipboard, tx, ty, bulkOpts());
+            pasteArmed = false;
+            region = normalizeRect(map, {
+                x0: tx, y0: ty,
+                x1: tx + clipboard.w - 1, y1: ty + clipboard.h - 1,
+            });
+            afterEdit();
+            refreshButtons();
+            setStatus(`pasted ${res.added} objects`
+                + (res.stripped ? `, ${res.stripped} stripped (race/singleton)` : '')
+                + (res.movedSingleton ? ', spawn/finish moved' : ''));
+            return true;
+        }
+        if (stampArmed) {
+            const id = stampArmed;
+            pushUndo();
+            const res = applyStamp(map, id, tx, ty, bulkOpts());
+            stampArmed = null;
+            if (res) {
+                region = normalizeRect(map, {
+                    x0: tx, y0: ty, x1: tx + res.w - 1, y1: ty + res.h - 1,
+                });
+            }
+            afterEdit();
+            refreshButtons();
+            setStatus(res
+                ? `${res.label} placed (${res.added} objects`
+                    + (res.stripped ? `, ${res.stripped} stripped in race mode` : '')
+                    + ') — edit it freely, undo to remove'
+                : 'stamp failed');
+            return true;
+        }
+        return false;
+    }
+    function flipSelection(axis) {
+        // Armed paste flips the clipboard in hand; otherwise the
+        // region flips in place. Both keep link wiring intact.
+        if (pasteArmed && clipboard) {
+            flipClipboard(clipboard, axis);
+            setStatus(`clipboard flipped ${axis === 'h' ? '↔' : '↕'} — tap to paste`);
+            requestRender();
+            return;
+        }
+        if (!region) { setStatus('drag a region first (Region tool)'); return; }
+        pushUndo();
+        flipRegion(map, {
+            x0: region.x, y0: region.y,
+            x1: region.x + region.w - 1, y1: region.y + region.h - 1,
+        }, axis);
+        selected = null;
+        afterEdit();
+        refreshDirRow();
+        setStatus(`region flipped ${axis === 'h' ? '↔' : '↕'}`);
+    }
+    function toggleDesign() {
+        showDesign = !showDesign;
+        design = showDesign
+            ? computeDesignOverlay(map, ENEMY_SPAWN_NAMES) : null;
+        refreshButtons();
+        setStatus(showDesign
+            ? 'design overlay: green reach, magenta unreachable, '
+                + 'orange blind drops + aggro/LOS (boss = red ring)'
+            : 'design overlay off');
+        requestRender();
+    }
+    function generateBlueprint() {
+        const seed = prompt(
+            'Starter blueprint seed (same seed = same map):', 'starter-1');
+        if (seed === null) return;
+        if (!confirm('Replace the current map with a starter blueprint? '
+            + 'Current map stays in undo history.')) return;
+        region = null;
+        pasteArmed = false;
+        stampArmed = null;
+        replaceMap(generateStarterBlueprint(seed),
+            `starter blueprint "${seed.trim() || 'starter-1'}" — make it yours`);
+    }
+
     // ----- pointer input (paint / pan / pinch) -----
     const pointers = new Map();
     let stroke = null;   // {kind:'paint'|'erase', lastTx,lastTy, snapped}
@@ -1170,6 +1392,7 @@ export function initEditor() {
             stroke = null;
             panDrag = null;
             moveDrag = null;
+            regionDrag = null;
             const [a, b] = [...pointers.values()];
             pinch = {
                 dist: Math.hypot(a.x - b.x, a.y - b.y),
@@ -1178,6 +1401,13 @@ export function initEditor() {
             return;
         }
         const { wx, wy, tx, ty } = eventTile(e);
+        // Armed paste/stamp: a plain tap places it, whatever the
+        // current tool. Pan/space/right-click still win.
+        if ((pasteArmed || stampArmed) && e.button === 0
+            && !spaceDown && tool !== 'pan' && inBounds(tx, ty)) {
+            placeArmed(tx, ty);
+            return;
+        }
         const wantPan = tool === 'pan' || spaceDown || e.button === 1;
         if (wantPan) {
             panDrag = { sx: e.clientX, sy: e.clientY, camX: cam.x, camY: cam.y };
@@ -1201,6 +1431,11 @@ export function initEditor() {
             strokeTo(tx, ty);
         } else if (tool === 'object') {
             if (inBounds(tx, ty)) placeObject(objectType, tx, ty);
+        } else if (tool === 'region') {
+            regionDrag = { x0: tx, y0: ty };
+            region = normalizeRect(map, { x0: tx, y0: ty, x1: tx, y1: ty });
+            refreshButtons();
+            requestRender();
         } else if (tool === 'select') {
             const hit = objectAt(wx, wy);
             // Tapping the already-selected directional object rotates
@@ -1239,12 +1474,26 @@ export function initEditor() {
             requestRender();
         } else if (stroke) {
             strokeTo(tx, ty);
+        } else if (regionDrag) {
+            region = normalizeRect(map, {
+                x0: regionDrag.x0, y0: regionDrag.y0, x1: tx, y1: ty,
+            });
+            setStatus(region
+                ? `region ${region.w}×${region.h} — Copy / Flip ↔ ↕`
+                : '');
+            requestRender();
         } else if (moveDrag) {
-            if (!moveDrag.snapped) { pushUndo(); moveDrag.snapped = true; }
             // Snap to tile centres, same as placement (placeObject).
-            moveDrag.obj.x = Math.floor(wx / TILE) * TILE + TILE / 2;
-            moveDrag.obj.y = Math.floor(wy / TILE) * TILE + TILE / 2;
-            afterEdit();
+            // Undo snapshot only once the object actually moves, so
+            // a tap-select doesn't pollute the stack with a no-op.
+            const nx = Math.floor(wx / TILE) * TILE + TILE / 2;
+            const ny = Math.floor(wy / TILE) * TILE + TILE / 2;
+            if (nx !== moveDrag.obj.x || ny !== moveDrag.obj.y) {
+                if (!moveDrag.snapped) { pushUndo(); moveDrag.snapped = true; }
+                moveDrag.obj.x = nx;
+                moveDrag.obj.y = ny;
+                afterEdit();
+            }
         } else {
             setStatus();
             requestRender();
@@ -1258,6 +1507,13 @@ export function initEditor() {
             stroke = null;
             panDrag = null;
             moveDrag = null;
+            if (regionDrag) {
+                regionDrag = null;
+                refreshButtons();
+                setStatus(region
+                    ? `region ${region.w}×${region.h} selected — Copy / Flip ↔ ↕`
+                    : '');
+            }
         }
     };
     canvas.addEventListener('pointerup', endPointer);
@@ -1311,6 +1567,7 @@ export function initEditor() {
         ['paint', '🖌 Paint', 'Paint tiles (B)'],
         ['erase', '⌫ Erase', 'Erase tiles / tap object to remove (E)'],
         ['select', '✥ Move', 'Select + drag objects (V)'],
+        ['region', '⬚ Region', 'Drag-select a region to copy / flip (M)'],
         ['pan', '✋ Pan', 'Drag to pan (H, or two fingers)'],
     ]) {
         toolButtons[name] = addButton(toolsRow, label, title,
@@ -1352,6 +1609,7 @@ export function initEditor() {
     const clearGhostBtn = addButton(toolsRow, 'Clear ghost',
         'Discard the last play-test path', () => {
             ghostPoints = [];
+            ghostAnalysis = analyzeGhost(ghostPoints);
             try { localStorage.removeItem(GHOST_KEY); } catch { /* ignore */ }
             refreshButtons(); setStatus(); requestRender();
         });
@@ -1362,6 +1620,45 @@ export function initEditor() {
         'Delete the selected object (Del)', () => {
             if (selected) deleteObject(selected);
         });
+
+    // Maker row: region clipboard, design overlay, stamps,
+    // blueprint. Horizontally scrollable like the tools row so
+    // 360px keeps 44px targets; stamps arm a placement tap.
+    const makerRow = root.querySelector('[data-row="maker"]');
+    rowLabel(makerRow, 'Maker');
+    const copyBtn = addButton(makerRow, 'Copy',
+        'Copy the selected region (Ctrl+C)', copyRegion);
+    const pasteBtn = addButton(makerRow, 'Paste',
+        'Paste the copied region: tap where it lands (Ctrl+V)', armPaste);
+    const flipHBtn = addButton(makerRow, 'Flip ↔',
+        'Mirror the region (or armed clipboard) left-right (F)',
+        () => flipSelection('h'));
+    const flipVBtn = addButton(makerRow, 'Flip ↕',
+        'Mirror the region (or armed clipboard) top-bottom (Shift+F)',
+        () => flipSelection('v'));
+    const designBtn = addButton(makerRow, 'Design',
+        'Toggle design overlay: jump reach, blind drops, '
+        + 'enemy aggro/LOS cones (O)', toggleDesign);
+    const stampButtons = {};
+    for (const stamp of STAMPS) {
+        const spec = stampSpec(stamp.id);
+        stampButtons[stamp.id] = addButton(makerRow,
+            `⬚ ${stamp.label}`,
+            `Place a ${stamp.label.toLowerCase()} stamp `
+            + `(${spec.w}×${spec.h} tiles), then edit it freely`,
+            () => {
+                stampArmed = stampArmed === stamp.id ? null : stamp.id;
+                pasteArmed = false;
+                refreshButtons();
+                setStatus(stampArmed
+                    ? `tap the map to place the ${stamp.label} stamp (Esc cancels)`
+                    : 'stamp cancelled');
+                requestRender();
+            });
+    }
+    addButton(makerRow, '✦ Blueprint',
+        'Generate an editable starter blueprint (spawn, route, '
+        + 'finish, hazards, enemies) from a seed', generateBlueprint);
 
     function zoomStep(factor) {
         const r = canvas.getBoundingClientRect();
@@ -1554,6 +1851,15 @@ export function initEditor() {
         clearGhostBtn.hidden = !ghostPoints.some(Boolean);
         setActive(clearanceBtn, showClearance);
         deleteBtn.disabled = !selected;
+        copyBtn.disabled = !region;
+        pasteBtn.disabled = !clipboard;
+        setActive(pasteBtn, pasteArmed);
+        flipHBtn.disabled = !region && !pasteArmed;
+        flipVBtn.disabled = !region && !pasteArmed;
+        setActive(designBtn, showDesign);
+        for (const [id, btn] of Object.entries(stampButtons)) {
+            setActive(btn, stampArmed === id);
+        }
         root.querySelector('[data-act="undo"]').disabled = !undoStack.length;
         root.querySelector('[data-act="redo"]').disabled = !redoStack.length;
     }
@@ -1596,7 +1902,12 @@ export function initEditor() {
         pushUndo();
         map = normalized;
         selected = null;
+        region = null;
+        pasteArmed = false;
+        stampArmed = null;
+        design = null;
         ghostPoints = [];
+        ghostAnalysis = analyzeGhost(ghostPoints);
         try { localStorage.removeItem(GHOST_KEY); } catch { /* ignore */ }
         clearance = computeClearance(map);
         initialCamera();
@@ -1879,6 +2190,7 @@ export function initEditor() {
             playing = false;
             root.style.display = '';
             ghostPoints = loadGhost();
+            ghostAnalysis = analyzeGhost(ghostPoints);
             resizeCanvas();
             refreshButtons();
             refreshValidation();
@@ -1900,7 +2212,18 @@ export function initEditor() {
         }
         if (playing) return; // game owns the keyboard during a test
         if (e.target.matches?.('input, select, textarea')) return;
-        if (e.code === 'Space') { spaceDown = true; e.preventDefault(); }
+        if (e.code === 'Escape' && (pasteArmed || stampArmed || region)) {
+            pasteArmed = false;
+            stampArmed = null;
+            region = null;
+            refreshButtons();
+            setStatus('selection cleared');
+            requestRender();
+        } else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyC') {
+            if (region) { e.preventDefault(); copyRegion(); }
+        } else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyV') {
+            if (clipboard) { e.preventDefault(); armPaste(); }
+        } else if (e.code === 'Space') { spaceDown = true; e.preventDefault(); }
         else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {
             e.preventDefault();
             if (e.shiftKey) redo(); else undo();
@@ -1917,6 +2240,9 @@ export function initEditor() {
         else if (e.code === 'KeyE') setTool('erase');
         else if (e.code === 'KeyV') setTool('select');
         else if (e.code === 'KeyH') setTool('pan');
+        else if (e.code === 'KeyM') setTool('region');
+        else if (e.code === 'KeyF') flipSelection(e.shiftKey ? 'v' : 'h');
+        else if (e.code === 'KeyO') toggleDesign();
         else if (e.code === 'KeyG') { showGrid = !showGrid; refreshButtons(); requestRender(); }
         else if (e.code === 'KeyC') {
             showClearance = !showClearance;
@@ -1942,6 +2268,19 @@ export function initEditor() {
             cam: { ...cam }, tool, objectType, activeCategory,
             paletteQuery, undo: undoStack.length, redo: redoStack.length,
             ghost: ghostPoints.filter(Boolean).length, showGhost, playing,
+            region, clipboard: clipboard
+                ? { w: clipboard.w, h: clipboard.h,
+                    objects: clipboard.objects.length } : null,
+            pasteArmed, stampArmed, showDesign,
+            design: design ? {
+                reach: design.reach.size,
+                unreachable: design.unreachable.length,
+                blindDrops: design.blindDrops.length,
+                aggro: design.aggro.map((a) => a.name),
+                aggroSkipped: design.aggroSkipped,
+            } : null,
+            ghostDeaths: ghostAnalysis.deaths.length,
+            ghostSlowdowns: ghostAnalysis.slowdowns.length,
             validation: [...validationEl.children].map((c) => c.textContent),
         }),
         play,

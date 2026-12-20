@@ -18,6 +18,8 @@ globalThis.localStorage = {
 
 const { default: GameManager } = await import('../src/things/GameManager.js');
 const R = await import('../src/things/relics.js');
+const { synergyCallouts } = await import('../src/things/loadoutSynergy.js');
+const { WEAPON_DEFS } = await import('../src/weapons/weaponDefs.js');
 
 let failures = 0;
 function check(name, ok, detail = '') {
@@ -178,6 +180,25 @@ check('daily map: max HP + card luck inert',
     R.relicMaxHp(daily) === 0 && R.relicCardLuck(daily) === 0);
 check('campaign scene still active after daily check',
     R.relicDamageMult(campaign) > 1 && R.relicMaxHp(campaign) === 5);
+
+// --- synergy callouts (Pillar 1): descriptive only, cap named ---
+{
+    const lines = synergyCallouts({ left: 'prismlance',
+        right: 'chakram', relicKeys: ['sniperlens', 'floodwardenseal'] });
+    check('synergy: lance+chakram pair line first',
+        lines[0]?.includes('Lance + Chakram'), lines[0]);
+    check('synergy: cap pair named x1.21',
+        lines.some((l) => l.includes('x1.21')), lines.join(' | '));
+    check('synergy: every weapon pair yields a callout',
+        WEAPON_DEFS.every((a) => WEAPON_DEFS.every((b) =>
+            synergyCallouts({ left: a.key, right: b.key }).length >= 1)));
+    check('synergy: no relics, no cap claim',
+        !synergyCallouts({ left: 'sword', right: 'whip' })
+            .some((l) => l.includes('x1.21')));
+    check('weapon defs include prismlance + chakram',
+        WEAPON_DEFS.some((w) => w.key === 'prismlance')
+        && WEAPON_DEFS.some((w) => w.key === 'chakram'));
+}
 
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nall relic tests passed');
 process.exit(failures ? 1 : 0);

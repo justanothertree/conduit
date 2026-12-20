@@ -22,8 +22,10 @@ export const PLAYMAP_KEY = 'conduit-editor-playmap';
 // Cursor play-test start + ghost breadcrumb path, stashed by the
 // editor (duplicated constants in editor.js, same convention as
 // PLAYMAP_KEY). PLAYSTART is consumed on create: {x, y, fromCursor,
-// fresh}. GHOST is written during the run: [[x,y]|null, ...] at
-// 10Hz, null = death/teleport break, capped.
+// fresh}. GHOST is written during the run: [[x,y]|null|['d',x,y],
+// ...] at 10Hz, null = pen lift (teleport/respawn/cursor start),
+// ['d',x,y] = explicit death marker at the last sampled spot
+// before a death restart, capped.
 export const PLAYSTART_KEY = 'conduit-editor-playstart';
 export const GHOST_KEY = 'conduit-editor-ghost';
 const GHOST_CAP = 6000; // 10 minutes at 10Hz
@@ -279,6 +281,19 @@ export default class EditorLevel extends BaseGame {
             GameManager.useLastLocation = false;
             ghostPoints = [];
             persistGhost();
+        } else if (!this.communityMap && ghostPoints.length) {
+            // A create() with a live ghost and no fresh entry is a
+            // death (or manual) restart: mark where the run died
+            // so the editor's ghost comparison can highlight it,
+            // then lift the pen for the respawn.
+            const last = [...ghostPoints].reverse()
+                .find((pt) => Array.isArray(pt) && pt[0] !== 'd');
+            const tail = ghostPoints[ghostPoints.length - 1];
+            if (last && tail !== null && !(Array.isArray(tail)
+                && tail[0] === 'd')) {
+                ghostPoints.push(['d', last[0], last[1]], null);
+                persistGhost();
+            }
         }
         this._playStart = playStart;
         // Kept for start-clearance checks (spawn dispatch inside

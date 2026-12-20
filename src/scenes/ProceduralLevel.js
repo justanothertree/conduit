@@ -1,6 +1,9 @@
 import BaseGame from "./_basegame.js";
 import GameManager from "../things/GameManager.js";
-import { generateProcMap, dailyDateFromSeed } from "../things/procgen.js";
+import {
+    generateProcMap, dailyDateFromSeed, dailyThemeForSeed,
+    featuredRecognition,
+} from "../things/procgen.js";
 import {
     decideDailyEntry, finishDailyRun, dailyRunElapsed,
 } from "../things/dailyRun.js";
@@ -46,7 +49,9 @@ export default class ProceduralLevel extends BaseGame {
         const seed = procSeedFromHash() ?? 'daily';
         this.procSeed = seed;
         const dailyDate = dailyDateFromSeed(seed);
-        this.dailyMap = dailyDate ? { date: dailyDate, seed } : null;
+        this.dailyMap = dailyDate
+            ? { date: dailyDate, seed, theme: dailyThemeForSeed(seed) }
+            : null;
         let continuingRun = false;
         // Fresh daily run => spawn at the map spawn, never at a
         // checkpoint inherited from a finished/previous run.
@@ -67,7 +72,14 @@ export default class ProceduralLevel extends BaseGame {
                 (f) => [f, JSON.parse(JSON.stringify(GameManager[f]))]));
         }
         GameManager.saveSuppressed = true;
+        // Daily theme/mutators HUD chip (Pillar 4): announced
+        // in-run as well as on the Daily card; removed on
+        // shutdown so it never leaks into other scenes.
+        if (this.dailyMap?.theme) {
+            installDailyThemeHud(this.dailyMap.theme);
+        }
         this.events.once('shutdown', () => {
+            removeDailyThemeHud();
             for (const f of SNAPSHOT_FIELDS) {
                 GameManager[f] = JSON.parse(JSON.stringify(preRunSnapshot[f]));
             }
@@ -108,9 +120,17 @@ export default class ProceduralLevel extends BaseGame {
         // map spawn (decideDailyEntry also clears on re-entry).
         GameManager.checkpoint = null;
         GameManager.useLastLocation = false;
+        // Featured weapon/relic challenge: recognition only.
+        // Relics stay inert on Daily (relics.js gate); equipping
+        // the featured gear earns a mark on the finish panel and
+        // changes nothing about the run itself.
+        const featured = featuredRecognition(
+            this.dailyMap.theme, GameManager.weapons,
+            GameManager.upgrades?.relics?.equipped);
         showDailyFinishPanel({
             date: this.dailyMap.date,
             time,
+            featuredLine: featured?.line ?? null,
             onPlayAgain: () => this.restartDailyRun(),
         });
     }
@@ -137,6 +157,36 @@ export default class ProceduralLevel extends BaseGame {
         }
         super.spawnPlayer(x, y);
     }
+}
+
+// Daily theme HUD chip: non-interactive, top-right below the
+// race timer, capped width so it wraps inside a 360px phone
+// viewport instead of overflowing or covering touch controls.
+function installDailyThemeHud(theme) {
+    removeDailyThemeHud();
+    const chip = document.createElement('div');
+    chip.id = 'daily-theme-hud';
+    chip.textContent = theme.hudLine;
+    chip.style.cssText = [
+        'position:fixed',
+        'top:calc(env(safe-area-inset-top, 0px) + 48px)',
+        'right:calc(env(safe-area-inset-right, 0px) + 10px)',
+        'z-index:15', // below corner buttons/panels
+        'max-width:min(62vw, 320px)',
+        'padding:8px 10px',
+        'font:600 13px/1.4 system-ui, sans-serif',
+        'color:#d7e6f5',
+        'background:rgba(20,20,32,.82)',
+        'border:1px solid rgba(102,255,238,.5)',
+        'border-radius:10px',
+        'pointer-events:none',
+        'overflow-wrap:break-word',
+    ].join(';');
+    document.body.appendChild(chip);
+}
+
+function removeDailyThemeHud() {
+    document.getElementById('daily-theme-hud')?.remove();
 }
 
 // Daily-run exits, same shape as EditorLevel's community buttons:

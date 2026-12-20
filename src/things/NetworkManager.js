@@ -3,6 +3,7 @@ import GhostPlayer from './GhostPlayer.js';
 import GameManager from './GameManager.js';
 import VoiceChatManager from './VoiceChatManager.js';
 import Bullet from './bullet.js';
+import { isTelegraphing } from './combatFeel.js';
 import { puzzleSnapshot, applyPuzzleSnapshot, applyPuzzleInteract }
   from './puzzlePieces.js';
 
@@ -11,7 +12,7 @@ import { puzzleSnapshot, applyPuzzleSnapshot, applyPuzzleInteract }
 // else in a state packet is dropped, never spawned.
 const ENEMY_TYPES = new Set([
   'duck', 'bat', 'sunman', 'turret', 'charger', 'bomber',
-  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9', 'boss10', 'boss11', 'boss12', 'boss12b', 'boss13', 'boss14', 'percher', 'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder',
+  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9', 'boss10', 'boss11', 'boss12', 'boss12b', 'boss13', 'boss14', 'percher', 'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam',
   'swarmer', 'spitter',
   // Review fix for 77a17a23: World 2's splitter + harrier were missing
   // here, so non-hosts dropped their state packets and World 2
@@ -23,7 +24,7 @@ const ENEMY_TYPES = new Set([
 // Highest constructs-row state per boss (default 0-2). Must match
 // server.js CONSTRUCT_MAX_STATE. boss7 Duelist strike areas 0-3; Yalo
 // bosses 9-13 encode several construct kinds in the state.
-const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1 };
+const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2 };
 const ENEMY_BROADCAST_HZ_MS = 83; // ~12Hz host broadcast
 const ENEMY_MAX_ENTRIES = 48; // per-tick cap (levels hold 17–24)
 const ENEMY_FULL_EVERY_TICKS = 12; // full snapshot ~1s, deltas between
@@ -354,6 +355,35 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
           if (!isAttackPoint(data.target)) { malformed('aurazap'); return; }
           player.ghostAuraZap(data);
           break;
+        case 'prismCharge':
+          if (!isAttackPoint(data.start) || !isAttackPoint(data.direction)
+            || !Number.isFinite(data.c) || data.c < 0 || data.c > 1) { malformed('prismCharge'); return; }
+          player.ghostPrismCharge(data);
+          break;
+        case 'prismBeam': {
+          // beams: 1 main + up to 2 refraction side beams, each a
+          // wall-truncated start/end pair judged by the shooter.
+          const beamsOk = Array.isArray(data.beams)
+            && data.beams.length >= 1 && data.beams.length <= 3
+            && data.beams.every((b) => b && isAttackPoint(b.start)
+              && isAttackPoint(b.end));
+          if (!beamsOk || !Number.isFinite(data.c)
+            || data.c < 0 || data.c > 1) { malformed('prismBeam'); return; }
+          player.ghostPrismBeam(data);
+          break;
+        }
+        case 'chakram': {
+          // throws: 1, or 2 with the twin upgrade.
+          const throwsOk = Array.isArray(data.throws)
+            && data.throws.length >= 1 && data.throws.length <= 2
+            && data.throws.every((t) => t && isAttackPoint(t.direction)
+              && (t.curveSign === 1 || t.curveSign === -1));
+          if (!isAttackPoint(data.start) || !throwsOk
+            || !Number.isInteger(data.maxBounces)
+            || data.maxBounces < 0 || data.maxBounces > 6) { malformed('chakram'); return; }
+          player.ghostChakram(data);
+          break;
+        }
         default:
           console.warn('[attackUpdate] unknown kind, dropped:', data.kind);
       }
@@ -872,6 +902,19 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
     // as permanently intangible / permanently shielded.
     if (typeof enemy.solid === 'boolean') entry.solid = enemy.solid;
     if (typeof enemy.shieldDown === 'boolean') entry.shieldDown = enemy.shieldDown;
+    // Telegraph state (Pillar 5 guest fairness): the turret
+    // family's yellow windup flash, the charger/harrier windup
+    // and the signature windups were host-local — a guest saw
+    // no warning before the shot/dive/charge arrived, only the
+    // projectile. One boolean rides the wire; the puppet
+    // mirrors the flash + ground ring. Only sent when the
+    // enemy HAS a telegraph state to report.
+    if (typeof enemy.windingUp === 'boolean'
+      || enemy.state === 'windup' || enemy.mode === 'windup'
+      || enemy._teleWasSent) {
+      entry.tele = isTelegraphing(enemy);
+      enemy._teleWasSent = entry.tele;
+    }
     // Boss constructs (Architect pylons): [x, groundY, h, state]
     // rows from the enemy itself, capped — puppets reconcile the
     // same solid bodies the host has (syncRemoteConstructs).
@@ -898,6 +941,7 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       || entry.type !== prev.type
       || entry.dir !== prev.dir || entry.flip !== prev.flip
       || entry.solid !== prev.solid || entry.shieldDown !== prev.shieldDown
+      || entry.tele !== prev.tele
       || entry.surge !== prev.surge
       || JSON.stringify(entry.constructs ?? null) !== JSON.stringify(prev.constructs ?? null)
       || Math.abs(entry.x - prev.x) > 1 || Math.abs(entry.y - prev.y) > 1
@@ -1050,6 +1094,16 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       if (typeof e.shieldDown === 'boolean'
         && typeof enemy.shieldDown === 'boolean') {
         enemy.shieldDown = e.shieldDown;
+      }
+      // Telegraph mirror (see _enemyEntry): windingUp drives
+      // the puppet's yellow flash + ground ring exactly like
+      // the host's. Malformed/absent = leave as-is (older host
+      // simply never sends it; readability only).
+      if (typeof e.tele === 'boolean') {
+        const wasTele = enemy.windingUp === true;
+        enemy.windingUp = e.tele;
+        if (e.tele && !enemy.dead) enemy.setTint(0xfff176);
+        else if (wasTele && !enemy.dead) enemy.restoreTint();
       }
       // Boss constructs: validated rows only, and only handed to an
       // enemy that knows how to reconcile them.

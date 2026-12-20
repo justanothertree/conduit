@@ -20,7 +20,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import {
   generateProcMap, procMapHash, CHUNKS, BIOMES, biomeForRow,
   procDanger, dailyProcSeed, PROC_ROWS, PROC_COLS, CHUNK_H,
-  auditProcMap, procLayout,
+  auditProcMap, procLayout, PACING_STAGES, procPacingStage,
+  ELITE_ENEMIES, DAILY_ROSTER_THEMES, dailyThemeForDateKey,
 } from '../src/things/procgen.js';
 import {
   validateMapStructure, checkFinishReachable, SPAWN_ALLOWLIST,
@@ -34,6 +35,10 @@ const ok = (cond, msg) => { if (!cond) fail(msg); passed++; };
 // --- Chunk library: 40+ chunks, grouped into biomes ---------
 ok(CHUNKS.length >= 40, `40+ chunks (got ${CHUNKS.length})`);
 ok(BIOMES.length === 5, '5 biomes');
+ok(BIOMES[3].enemies.includes('spawnTick'),
+  'Tick in slate procgen pool (Clockwright signature)');
+ok(BIOMES[4].enemies.includes('spawnGloam'),
+  'Gloam in ember procgen pool (Lamplighter signature)');
 ok(new Set(CHUNKS.map((c) => c.id)).size === CHUNKS.length,
   'chunk ids unique');
 for (let b = 0; b < BIOMES.length; b++) {
@@ -90,11 +95,39 @@ ok(/^#proc=[A-Za-z0-9_-]{1,32}$/.test(`#proc=${dailyProcSeed()}`),
   'daily seed fits the #proc route');
 
 // --- 500 seeds: valid, reachable, lint clean, deterministic --
-const ENEMIES = new Set(BIOMES.flatMap((b) => b.enemies));
+const ENEMIES = new Set([
+  ...BIOMES.flatMap((b) => b.enemies),
+  ...ELITE_ENEMIES.map((e) => e.spawn),
+  ...DAILY_ROSTER_THEMES.flatMap((t) => t.enemies),
+]);
+const ELITES = new Set(ELITE_ENEMIES.map((e) => e.spawn));
+// Pacing arc shape: stages appear in flow order, never revisit
+// an earlier stage, and every stage is present on the route.
+{
+  const seq = Array.from({ length: PROC_COLS * PROC_ROWS },
+    (_, o) => procPacingStage(o).id);
+  const order = PACING_STAGES.map((s) => s.id);
+  ok(order.join() === 'warmup,mixed,gauntlet,climax,finish',
+    'pacing arc is warmup->mixed->gauntlet->climax->finish');
+  ok(seq.every((id, i) => i === 0
+    || order.indexOf(id) >= order.indexOf(seq[i - 1])),
+  'pacing stages never go backwards along the route');
+  ok(new Set(seq).size === order.length,
+    'every pacing stage present on the route');
+  for (const e of ELITE_ENEMIES) {
+    ok(SPAWN_ALLOWLIST.has(e.spawn), `${e.spawn} elite is spawnable`);
+  }
+  for (const t of DAILY_ROSTER_THEMES) {
+    for (const name of t.enemies) {
+      ok(SPAWN_ALLOWLIST.has(name), `${t.id} roster ${name} spawnable`);
+    }
+  }
+}
 let maxMs = 0;
 let topEnemies = 0, botEnemies = 0, topSpikes = 0, botSpikes = 0;
 let lasers = 0, maxObjects = 0;
 let hazardChunks = 0, totalChunks = 0, minHazardChunks = Infinity;
+let dualCells = 0, dualEligible = 0, minVariety = Infinity;
 let maxEnemies = 0;
 const gidsSeen = new Set();
 for (let seed = 1; seed <= 500; seed++) {
@@ -132,6 +165,34 @@ for (let seed = 1; seed <= 500; seed++) {
   ok(audit.checkpointsOrdered && audit.spawnAtRouteStart
     && audit.finishAtRouteEnd,
   `seed ${seed} checkpoints ordered, spawn/finish at route ends`);
+  // Flow/quality linter (Pillar 4): pacing arc content, zero
+  // dead-end cutoffs / forced backtracking, main-path hazards,
+  // enemy variety, dual-line presence.
+  ok(audit.deadEndCutoffs === 0 && audit.offRouteCells === 0,
+    `seed ${seed} zero dead-end cutoffs/off-route cells`);
+  for (const st of PACING_STAGES) {
+    ok(audit.stages[st.id].cells > 0,
+      `seed ${seed} stage ${st.id} present`);
+  }
+  ok(audit.stages.gauntlet.hazardCells
+      === audit.stages.gauntlet.cells
+    && audit.stages.climax.hazardCells
+      === audit.stages.climax.cells,
+  `seed ${seed} gauntlet+climax hazards on the flow line`);
+  ok(audit.stages.warmup.enemies <= audit.stages.warmup.cells * 1.34
+    && audit.stages.climax.enemies / audit.stages.climax.cells
+      > audit.stages.warmup.enemies / audit.stages.warmup.cells,
+  `seed ${seed} warm-up calm, climax denser`);
+  ok(audit.stages.mixed.enemies >= audit.stages.mixed.cells * 2
+    && audit.stages.mixed.distinctEnemies >= 3,
+  `seed ${seed} mixed stage: 2+/room, 3+ enemy types`);
+  ok(audit.enemyVariety >= 8 && audit.climaxElite >= 1,
+    `seed ${seed} enemy variety ${audit.enemyVariety}, climax elite`);
+  ok(audit.dualLineCells >= 3,
+    `seed ${seed} dual-line rooms ${audit.dualLineCells}`);
+  dualCells += audit.dualLineCells;
+  dualEligible += audit.dualLineEligible;
+  minVariety = Math.min(minVariety, audit.enemyVariety);
   hazardChunks += audit.chunksWithHazard;
   totalChunks += audit.chunksTotal;
   minHazardChunks = Math.min(minHazardChunks, audit.chunksWithHazard);
@@ -144,8 +205,9 @@ for (let seed = 1; seed <= 500; seed++) {
     const top = row < PROC_ROWS / 2;
     if (ENEMIES.has(o.name)) {
       // Enemy type must come from its row's biome pool.
-      ok(BIOMES[biomeForRow(row)].enemies.includes(o.name),
-        `seed ${seed} ${o.name} in biome row ${row}`);
+      ok(BIOMES[biomeForRow(row)].enemies.includes(o.name)
+        || ELITES.has(o.name),
+        `seed ${seed} ${o.name} in biome row ${row} (or elite)`);
       if (top) topEnemies++; else botEnemies++;
     } else if (o.name === 'spawnSpikes') {
       if (top) topSpikes++; else botSpikes++;
@@ -185,6 +247,10 @@ ok(minHazardChunks >= 6,
   `every map has 6+ hazard rooms (min ${minHazardChunks})`);
 ok(maxEnemies < 48, `enemy count under MP cap (max ${maxEnemies})`);
 ok(lasers > 0, 'deep biomes place lasers');
+ok(dualCells / dualEligible >= 0.65,
+  `dual-line presence rate ${(dualCells / dualEligible).toFixed(2)} `
+  + '>= 0.65 of eligible middle rooms');
+ok(minVariety >= 8, `min enemy variety per map ${minVariety} >= 8`);
 ok(maxObjects < 2000, `object count sane (max ${maxObjects})`);
 for (const b of BIOMES) {
   ok(gidsSeen.has(b.gid), `${b.id} palette gid ${b.gid} used`);
@@ -226,6 +292,18 @@ ok(!archetypeSimilarity(
     `daily ${key} forward flow + hazards on route`);
     const hash = procMapHash(map);
     ok(hash !== prevHash, `daily ${key} differs from previous day`);
+    const theme = dailyThemeForDateKey(key);
+    ok(theme && audit.theme?.hudLine === theme.hudLine
+      && theme.lines.length === 4,
+    `daily ${key} theme/mutators announced deterministically`);
+    ok(audit.finishElite >= 1 && audit.climaxElite >= 1
+      && audit.deadEndCutoffs === 0,
+    `daily ${key} mini-encounter at finish + climax elite`);
+    if (theme.hazardSurge.level >= 1) {
+      ok(audit.stages.mixed.hazardCells
+          === audit.stages.mixed.cells,
+        `daily ${key} hazard surge covers mixed rooms`);
+    }
     prevHash = hash;
     dailyHazardChunks += audit.chunksWithHazard;
     dailyChunks += audit.chunksTotal;
@@ -286,6 +364,8 @@ ok(!archetypeSimilarity(
 console.log(`test_procgen: ${passed} checks passed `
   + `(500 seeds + 365 daily dates, ${CHUNKS.length} chunks/`
   + `${BIOMES.length} biomes, hazard rooms `
-  + `${(hazardChunks / totalChunks).toFixed(2)}, enemies top `
+  + `${(hazardChunks / totalChunks).toFixed(2)}, dual-line `
+  + `${(dualCells / dualEligible).toFixed(2)} of eligible, `
+  + `min variety ${minVariety}, enemies top `
   + `${topEnemies} vs bottom ${botEnemies}, `
   + `max gen ${maxMs.toFixed(1)}ms)`);

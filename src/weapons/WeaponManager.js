@@ -3,6 +3,8 @@ import WeaponSword from './WeaponSword.js'
 import WeaponDarkOrb from './WeaponDarkOrb.js'
 import WeaponWhip from './WeaponWhip.js'
 import AuraZap from './WeaponAuraZap.js'
+import WeaponPrismLance from './WeaponPrismLance.js'
+import WeaponChakram from './WeaponChakram.js'
 import GameManager from '../things/GameManager.js'
 
 const weaponTypes = {
@@ -11,7 +13,11 @@ const weaponTypes = {
     darkorb: WeaponDarkOrb,
     whip: WeaponWhip,
     zap: AuraZap,
+    prismlance: WeaponPrismLance,
+    chakram: WeaponChakram,
 };
+
+export { WEAPON_DEFS, weaponLabel } from './weaponDefs.js';
 export function createWeapon(type, scene, player) {
     // Unknown type (stale/hand-edited save, or a bad default) must not
     // throw at player construction — Player equips GameManager.weapons
@@ -177,6 +183,102 @@ export const weaponUpgrades = [
         },
         reset: () => {
             GameManager.upgrades.swordUpgradeA = 0;
+        }
+    },
+    {
+        id: 'prismUpgradeA',
+        x: 700,
+        y: 200,
+        icon: 'auraicondesat',
+        tint: '0x22d3ee',
+        cost: 400,
+        maxRank: 1,
+        tooltip: `Prism Lance charges 35% faster`,
+        apply: () => {
+            GameManager.upgrades.prismUpgradeA = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.prismUpgradeA = 0;
+        }
+    },
+    {
+        id: 'prismUpgradeB',
+        x: 700,
+        y: 300,
+        icon: 'auraicondesat',
+        tint: '0xe879f9',
+        cost: 600,
+        maxRank: 1,
+        tooltip: `Prism Lance full charge deals +4 damage`,
+        apply: () => {
+            GameManager.upgrades.prismUpgradeB = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.prismUpgradeB = 0;
+        }
+    },
+    {
+        id: 'prismUpgradeC',
+        x: 700,
+        y: 400,
+        icon: 'auraicondesat',
+        tint: '0xe879f9',
+        cost: 1000,
+        maxRank: 1,
+        tooltip: `Prism Lance full charge refracts into side beams`,
+        apply: () => {
+            GameManager.upgrades.prismUpgradeC = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.prismUpgradeC = 0;
+        }
+    },
+    {
+        id: 'chakramUpgradeA',
+        x: 500,
+        y: 200,
+        icon: 'auraicondesat',
+        tint: '0xfbbf24',
+        cost: 300,
+        maxRank: 1,
+        tooltip: `Chakram bounces +2 more times off walls`,
+        apply: () => {
+            GameManager.upgrades.chakramUpgradeA = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.chakramUpgradeA = 0;
+        }
+    },
+    {
+        id: 'chakramUpgradeB',
+        x: 500,
+        y: 300,
+        icon: 'auraicondesat',
+        tint: '0xfbbf24',
+        cost: 500,
+        maxRank: 1,
+        tooltip: `Chakram return pass deals +50% damage`,
+        apply: () => {
+            GameManager.upgrades.chakramUpgradeB = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.chakramUpgradeB = 0;
+        }
+    },
+    {
+        id: 'chakramUpgradeC',
+        x: 500,
+        y: 400,
+        icon: 'auraicondesat',
+        tint: '0xf59e0b',
+        cost: 1000,
+        maxRank: 1,
+        tooltip: `Throw a second, mirrored Chakram`,
+        apply: () => {
+            GameManager.upgrades.chakramUpgradeC = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.chakramUpgradeC = 0;
         }
     },
 ]

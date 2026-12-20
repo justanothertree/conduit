@@ -1,0 +1,47 @@
+/* Bestiary modal: same full-screen root + backdrop shape as the
+   community / daily panels (z-index 20, above the touch overlay
+   and the minimap), so taps outside the card close it instead of
+   reaching the Hub button row / Arena button beside it. */
+#bestiary-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+#bestiary-panel .be-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(4, 4, 10, 0.72);
+}
+
+#bestiary-panel .be-panel {
+  position: relative;
+  width: min(94vw, 560px);
+  max-height: 90vh;
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 16px;
+  background: rgba(16, 16, 28, 0.97);
+  border: 2px solid #ffd76a;
+  border-radius: 14px;
+  color: #fff;
+  font: 600 15px system-ui, sans-serif;
+}
+
+/* Keyboard focus must be visible inside the modal. */
+#bestiary-panel button:focus-visible,
+#bestiary-panel input:focus-visible,
+#bestiary-panel .be-panel:focus-visible {
+  outline: 3px solid #ffd76a;
+  outline-offset: 2px;
+}

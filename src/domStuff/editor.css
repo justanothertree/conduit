@@ -331,3 +331,9 @@
   #conduit-editor .ed-bar button,
   #conduit-editor .ed-bar select { padding: 8px 7px; }
 }
+
+/* Maker row (Pillar 3): region clipboard, design overlay,
+   stamps, blueprint. Scrollable like the tools row; buttons
+   inherit the 44px minimum above. */
+#conduit-editor .ed-maker-row { align-items: center; }
+#conduit-editor .ed-maker-row button { white-space: nowrap; }
