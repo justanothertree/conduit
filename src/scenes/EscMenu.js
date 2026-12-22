@@ -75,7 +75,22 @@ export default class EscMenu extends Phaser.Scene {
         // Replace (not stack), same convention as Inventory's fitCamera.
         this.scale.off('resize', this.fitMenu, this);
         this.scale.on('resize', this.fitMenu, this);
-        this.events.once('shutdown', () => this.scale.off('resize', this.fitMenu, this));
+        this.events.once('shutdown', () => {
+            this.scale.off('resize', this.fitMenu, this);
+            // Stopped while open (editor play-test snap-back stops
+            // EscMenu outright): toggle-close/closeMenu are the only
+            // paths that un-hide the DOM chrome opening hid, so
+            // without this the key bar, Home buttons, and chat stay
+            // hidden into the next play-test until settings is
+            // opened and closed once. Don't resume the game scene
+            // here — snap-back stops it too.
+            this.visible = false;
+            const bar = document.getElementById('kb-section');
+            if (bar) bar.style.visibility = '';
+            const homeBtns = document.getElementById('home-map-buttons');
+            if (homeBtns) homeBtns.style.visibility = '';
+            document.body.classList.remove('conduit-esc-open');
+        });
 
         // Background
         this.bg = this.add.rectangle(0, 0, this.panelW, this.panelH, 0x000000, 0.8).setOrigin(0, 0);

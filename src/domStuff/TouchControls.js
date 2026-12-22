@@ -468,6 +468,13 @@ export function setupTouchControls() {
         }
         releaseAttack();
         releaseAttack2();
+        // Interact is a synthetic key hold (keydown-F/keyup-F above),
+        // not a flag: without this, holding Interact at the vault
+        // then scrolling away / a panel opening / tab-hiding left
+        // the hold running (vault kept depositing, revive kept
+        // channeling) with no finger down. stopHold is idempotent,
+        // so emitting on every release-all is safe.
+        emitGameKey('keyup-F');
         // Forget held touches too (see heldTouchSets above): their
         // touchend may never fire, and a stale id would keep the
         // next press of that button stuck on after lift-off.

@@ -476,7 +476,8 @@ export function initEditor() {
           <span class="ed-status"></span>
         </div>
       </div>
-      <div class="ed-picker" hidden>
+      <div class="ed-picker" hidden role="dialog" aria-modal="true"
+           aria-label="Tile picker">
         <div class="ed-picker-head">
           <strong>Tiles</strong><span class="ed-picker-gid"></span>
           <span class="ed-spacer"></span>
@@ -1581,7 +1582,7 @@ export function initEditor() {
         paintLayer = 'walls2'; brushGid = LAVA_GID; setTool('paint');
     });
     const tilesBtn = addButton(toolsRow, 'Tiles…', 'Pick any tile from the tilesheet',
-        () => { picker.hidden = false; drawPicker(); });
+        () => openPicker());
     rowLabel(toolsRow, 'Layer');
     const layerButtons = {};
     for (const [name, label] of [['walls', 'Walls'], ['walls2', 'Lava'], ['layer2', 'Decor']]) {
@@ -1948,8 +1949,24 @@ export function initEditor() {
             setTimeout(() => URL.revokeObjectURL(a.href), 5000);
         }
     });
+    // The picker is a full-screen overlay like the publish modal:
+    // focus moves to Done on open and back to Tiles… on close, and
+    // the keyboard handler below gates editor hotkeys while either
+    // overlay is open (P/Delete/Ctrl+Z used to fire behind them
+    // whenever focus sat on a button, since only text inputs were
+    // exempted from the hotkey handler).
+    function openPicker() {
+        spaceDown = false;
+        picker.hidden = false;
+        drawPicker();
+        picker.querySelector('[data-act="picker-close"]')?.focus();
+    }
+    function closePicker() {
+        picker.hidden = true;
+        tilesBtn.focus();
+    }
     picker.querySelector('[data-act="picker-close"]')
-        .addEventListener('click', () => { picker.hidden = true; });
+        .addEventListener('click', closePicker);
 
     root.querySelector('[data-act="load"]').addEventListener('change', async (e) => {
         const name = e.target.value;
@@ -2062,6 +2079,7 @@ export function initEditor() {
         pubResult.hidden = true;
         refreshModeUI();
         refreshPublishClear();
+        spaceDown = false;
         publishModal.hidden = false;
         if (pubSend.dataset.mode === 'done') pubSend.focus();
         else pubTitle.focus();
@@ -2202,6 +2220,30 @@ export function initEditor() {
     }
 
     // ----- keyboard -----
+    // Tab stays inside whichever overlay is open (both declare
+    // aria-modal); everything else native (typing, Ctrl+C in the
+    // title field, Space/Enter on a focused button) still works,
+    // but no editor hotkey fires behind an overlay.
+    function trapOverlayTab(e, container) {
+        const items = [...container.querySelectorAll(
+            'button:not([disabled]), input:not([disabled]), '
+            + 'select:not([disabled]), textarea:not([disabled]), '
+            + 'a[href], [tabindex]:not([tabindex="-1"])',
+        )].filter((el) => !el.hidden && el.getClientRects().length > 0
+            && !el.closest('[hidden]'));
+        if (!items.length) { e.preventDefault(); return; }
+        const first = items[0];
+        const last = items[items.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey && (active === first || !container.contains(active))) {
+            e.preventDefault();
+            last.focus({ preventScroll: true });
+        } else if (!e.shiftKey
+            && (active === last || !container.contains(active))) {
+            e.preventDefault();
+            first.focus({ preventScroll: true });
+        }
+    }
     window.addEventListener('keydown', (e) => {
         // Escape closes the publish modal even from its text
         // inputs, so it is checked before the input guard below.
@@ -2211,6 +2253,18 @@ export function initEditor() {
             return;
         }
         if (playing) return; // game owns the keyboard during a test
+        if (e.code === 'Escape' && !picker.hidden) {
+            e.preventDefault();
+            closePicker();
+            return;
+        }
+        if (!publishModal.hidden || !picker.hidden) {
+            if (e.code === 'Tab') {
+                trapOverlayTab(e,
+                    !publishModal.hidden ? publishModal : picker);
+            }
+            return;
+        }
         if (e.target.matches?.('input, select, textarea')) return;
         if (e.code === 'Escape' && (pasteArmed || stampArmed || region)) {
             pasteArmed = false;

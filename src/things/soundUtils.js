@@ -6,14 +6,21 @@ export default class SoundUtil {
     static currentMusic = null;
     static currentKey = '';
     static storedTime = 0;
+    static storedKey = '';
 
 
     static setup(scene, key, volume = 1) {
         if (!key) {
             if (this.currentMusic) {
                 this.storedTime = this.currentMusic.seek;
+                this.storedKey = this.currentKey;
                 this.currentMusic.stop();
                 this.currentMusic.destroy();
+                // Null the refs: a kept destroyed sound was re-read
+                // (.seek) and re-destroyed on the next setup, and
+                // EscMenu's music slider wrote volume into it.
+                this.currentMusic = null;
+                this.currentKey = '';
             }
             return;
         }
@@ -29,18 +36,25 @@ export default class SoundUtil {
         // If switching tracks, save position + clean up
         if (this.currentMusic) {
             this.storedTime = this.currentMusic.seek;
+            this.storedKey = this.currentKey;
             this.currentMusic.stop();
             this.currentMusic.destroy();
+            this.currentMusic = null;
         }
 
         this.currentKey = key;
         this.currentMusic = scene.game.sound.add(key, { loop: true });
         this.currentMusic.volume = volume;
 
-        // Resume from stored position if any
-        if (this.storedTime > 0) {
+        // Resume from stored position only for the same track:
+        // leaving a music level for Home (no key) then entering a
+        // different level used to start its track mid-way at the
+        // previous track's offset.
+        if (this.storedTime > 0 && this.storedKey === key) {
             this.currentMusic.setSeek(this.storedTime);
         }
+        this.storedTime = 0;
+        this.storedKey = '';
 
         this.currentMusic.play();
     }
@@ -48,6 +62,7 @@ export default class SoundUtil {
     static savePosition() {
         if (this.currentMusic && this.currentMusic.isPlaying) {
             this.storedTime = this.currentMusic.seek;
+            this.storedKey = this.currentKey;
         }
     }
 

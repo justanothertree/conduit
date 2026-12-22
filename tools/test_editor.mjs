@@ -647,6 +647,63 @@ try {
     `ghost comparison analysed (deaths=${st.ghostDeaths}, `
     + `slowdowns=${st.ghostSlowdowns})`);
 
+  // Publish modal + tile picker are keyboard-modal: editor
+  // hotkeys must not fire behind them (P/Delete/Ctrl+Z leaked
+  // when focus sat on a button), Tab stays inside, Escape
+  // closes and focus returns to the opener.
+  console.log('publish/picker overlay keyboard gate:');
+  await openEditor(seedMap([SPAWN, FINISH]));
+  await page.keyboard.press('e');
+  st = await state();
+  ok(st.tool === 'erase', 'E sets erase tool before overlays');
+  await page.locator('[data-act="publish"]').click();
+  ok(await page.evaluate(() =>
+    !document.querySelector('.ed-publish-modal').hidden),
+  'publish modal opens');
+  await page.locator('[data-act="publish-cancel"]').focus();
+  await page.keyboard.press('b');
+  await page.keyboard.press('p');
+  await page.waitForTimeout(300);
+  st = await state();
+  ok(st.tool === 'erase' && !st.playing,
+    'B/P hotkeys gated behind publish modal');
+  await page.keyboard.press('Tab');
+  ok(await page.evaluate(() =>
+    document.activeElement === document.querySelector('[data-pub="title"]')),
+  'Tab wraps from last publish control to title');
+  await page.keyboard.press('Shift+Tab');
+  ok(await page.evaluate(() =>
+    document.activeElement
+      === document.querySelector('[data-act="publish-cancel"]')),
+  'Shift+Tab wraps back to last publish control');
+  await page.keyboard.press('Escape');
+  ok(await page.evaluate(() =>
+    document.querySelector('.ed-publish-modal').hidden
+    && document.activeElement
+      === document.querySelector('[data-act="publish"]')),
+  'Escape closes publish, focus back on Publish');
+  await page.locator('[data-row="tools"] button', { hasText: 'Tiles' }).click();
+  ok(await page.evaluate(() =>
+    !document.querySelector('.ed-picker').hidden
+    && document.activeElement
+      === document.querySelector('[data-act="picker-close"]')),
+  'picker opens with focus on Done');
+  await page.keyboard.press('b');
+  await page.keyboard.press('Tab');
+  st = await state();
+  ok(st.tool === 'erase' && await page.evaluate(() =>
+    document.activeElement
+      === document.querySelector('[data-act="picker-close"]')),
+  'hotkeys gated + Tab trapped in picker');
+  await page.keyboard.press('Escape');
+  ok(await page.evaluate(() =>
+    document.querySelector('.ed-picker').hidden
+    && document.activeElement.textContent.includes('Tiles')),
+  'Escape closes picker, focus back on Tiles');
+  await page.keyboard.press('b');
+  st = await state();
+  ok(st.tool === 'paint', 'hotkeys live again after overlays close');
+
   // Cursor/spawn starts inside solid tiles: nudged to the nearest
   // clear spot (here: up onto the block), never spawned embedded.
   // Driven through the standalone #editor-play route with the same
