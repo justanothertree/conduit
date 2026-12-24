@@ -22,6 +22,10 @@ export const WEAPON_DEFS = [
       desc: 'Hold to charge a piercing beam; full charge punishes' },
     { key: 'chakram', label: 'Returning Chakram',
       desc: 'Curving throw that bounces and hits again coming back' },
+    { key: 'voltaiccoil', label: 'Voltaic Coil',
+      desc: 'Plant a lightning anchor; arcs chew the pack, hits pulse it' },
+    { key: 'echomortar', label: 'Echo Mortar',
+      desc: 'Lobbed shell; shockwave ring + echo hit behind cover' },
 ];
 export const weaponLabel = (key) =>
     WEAPON_DEFS.find((w) => w.key === key)?.label

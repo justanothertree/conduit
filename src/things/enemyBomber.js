@@ -131,7 +131,15 @@ export default class Bomber extends BaseEnemy {
         if (this.marker) {
             const near = this.player && this.distanceToPlayer() < this.dropRange;
             this.marker.setVisible(!!near);
-            if (near) this.marker.x = this.x;
+            if (near) {
+                this.marker.x = this.x;
+                // Pillar 7: the ground marker swells while the
+                // drop telegraph runs, matching the drop line
+                // guests draw from the synced windingUp flag.
+                const s = this.windingUp
+                    ? 1.25 + Math.sin(time / 60) * 0.18 : 1;
+                this.marker.setScale(s, s);
+            }
         }
         if (!this.player || this.windingUp) return;
         const now = this.scene.time.now;

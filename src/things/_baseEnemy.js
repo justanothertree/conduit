@@ -3,7 +3,15 @@ import Bullet from "./bullet.js";
 import { playSound } from "./soundUtils.js";
 import { rollBossCard } from "./cardPickup.js";
 import { grantRelicForFlag } from "./relics.js";
-import { hasLineOfSight, onEnemyHit, isTelegraphing } from "./combatFeel.js";
+import { pulseAnchorsOnHit } from "../weapons/voltaicAnchor.js";
+import { notifyWeaponHit } from "./synergyRuntime.js";
+import { wavePerkHit } from "./wavePerkRuntime.js";
+import {
+    hasLineOfSight, onEnemyHit, isTelegraphing, drawClassicTelegraph,
+    drawShieldArc, drawWeakRing, onWeakPointOpen, onCritHit,
+    spawnAggroPop, spawnSpawnRing,
+} from "./combatFeel.js";
+import { playCombatCue } from "./combatAudio.js";
 
 export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     constructor(scene, x, y, id = 'duck', health = 1) {
@@ -125,9 +133,22 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     // jumps and aura ticks (WeaponAuraZap / aura-spawned dark orbs). Only
     // direct weapon hits feed Lifesteal. projectile=true marks ranged
     // hits (thrown/projectile weapons + aura zap) — the Needler only
-    // takes damage from those (see enemyNeedler).
-    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false) {
+    // takes damage from those (see enemyNeedler). source is the weapon
+    // key that landed the hit ('sword', 'voltaiccoil', 'zap', 'chain',
+    // 'synergy', 'relic', ...; null for unattributed hits) — the Voltaic
+    // Coil anchor pulse and the synergy/relic proc engine key off it.
+    // Proc damage carries its own source so procs never chain procs.
+    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false, source = null) {
         if (this.dead || !this.canDamage) return false;
+        // Wave Draft Pick perks (Wave 2.0): crit roll + boss/
+        // executioner multipliers on direct weapon hits. Inert
+        // unless a wave run stamped scene.wavePerks; the arc
+        // fires only after the hit applies/routes (below), so
+        // a guarded hit never arcs for free. Boss subclasses
+        // that gate in their own TakeDamage override never
+        // reach here while shielded — same fairness as procs.
+        const perkHit = wavePerkHit(this.scene, this, damage, source);
+        damage = perkHit.damage;
         // Remote puppet (Part 2): never apply damage locally — route
         // the hit to the host and flash for responsiveness. The HP
         // change rides the host's next state broadcast. Returns true
@@ -143,13 +164,31 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
             // Lifesteal never heals. Same boss-only + 250ms throttle
             // as the local path below.
             this.applyLifesteal(allowLifesteal);
+            // Synergy/relic procs + anchor pulse are owner-local
+            // like lifesteal: their damage routes to the host the
+            // same way. Synergy first: Storm Barrage forces the
+            // pulse, and the normal pulse then ICD-blocks instead
+            // of double-pulsing.
+            notifyWeaponHit(this.scene, this, source, false);
+            pulseAnchorsOnHit(this.scene, this, source);
+            // Crit feedback (Pillar 7): perkHit.arc exists only
+            // when the wave-perk crit rolled — that arc IS the
+            // crit signal, no new roll or damage change.
+            if (perkHit.arc) onCritHit(this, damage);
+            perkHit.arc?.();
             return true;
         }
         if (!this.createdHealthBar) this.createHealthBar();
 
         const ok = this.applyDamage(x, y, damage, stunDuration);
 
-        if (ok) this.applyLifesteal(allowLifesteal);
+        if (ok) {
+            this.applyLifesteal(allowLifesteal);
+            notifyWeaponHit(this.scene, this, source, this.dead);
+            if (!this.dead) pulseAnchorsOnHit(this.scene, this, source);
+            if (perkHit.arc) onCritHit(this, damage);
+            perkHit.arc?.();
+        }
 
         return ok;
 
@@ -171,7 +210,7 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         if (lvl <= 0) return;
         if (this.name !== 'boss' && this.name !== 'boss2' && this.name !== 'boss3' && this.name !== 'boss4'
             && this.name !== 'boss5' && this.name !== 'boss6' && this.name !== 'boss7' && this.name !== 'boss8'
-            && this.name !== 'boss9' && this.name !== 'boss10' && this.name !== 'boss11' && this.name !== 'boss12' && this.name !== 'boss13' && this.name !== 'boss14' && this.name !== 'boss15' && this.name !== 'boss16' && this.name !== 'boss17' && this.name !== 'boss18' && this.name !== 'boss19' && this.name !== 'boss20' && this.name !== 'boss21'
+            && this.name !== 'boss9' && this.name !== 'boss10' && this.name !== 'boss11' && this.name !== 'boss12' && this.name !== 'boss13' && this.name !== 'boss14' && this.name !== 'boss15' && this.name !== 'boss16' && this.name !== 'boss17' && this.name !== 'boss18' && this.name !== 'boss19' && this.name !== 'boss20' && this.name !== 'boss21' && this.name !== 'boss22' && this.name !== 'boss23' && this.name !== 'boss24'
             && this.name !== 'miniboss') return;
         const player = this.player;
         const now = this.scene?.time?.now ?? 0;
@@ -485,6 +524,9 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
             this._teleRing.destroy();
             this._teleRing = null;
         }
+        this._prevTelegraphing = false;
+        this._prevWeakOpen = undefined;
+        this._teleGroundY = null;
         // Detach the update listener (registered in constructor) to avoid leaks.
         this.scene?.events.off('update', this.currentSpeed, this);
         if (this.healthBar) {
@@ -539,6 +581,19 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         this.lerpTimer = 0;
         this.prevPos.set(x, y);
         this.targetPos.set(x, y);
+        // Pillar 7 edge watches start clean each life: no stale
+        // telegraph/weak/aggro edge from the pooled previous
+        // life, no cached bomber floor from another spawn point.
+        this._prevTelegraphing = false;
+        this._prevWeakOpen = undefined;
+        this._prevSeesPlayer = false;
+        this._teleGroundY = null;
+        // Spawn-in ring (non-boss): pooled/wave spawns announce
+        // themselves instead of blinking in. Bosses have intro
+        // cards; their activate paths skip this.
+        if (!/^(boss|miniboss)/.test(this.netType ?? this.name ?? '')) {
+            spawnSpawnRing(this.scene, x, y);
+        }
 
         // Re-register the update listener (removed in deactivate()).
         this.scene.events.off('update', this.currentSpeed, this);
@@ -906,27 +961,107 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     // puppet's windingUp drives the same ring. Visual only:
     // no body, no damage, no AI change. Bosses are excluded —
     // their constructs are the telegraph.
+    //
+    // Pillar 7 extends the same per-frame pass (one Graphics
+    // object, redrawn only while something shows):
+    //   * classic danger shapes (aim line / charge lane / dive
+    //     line / drop line) from drawClassicTelegraph,
+    //   * the persistent frontal-shield arc (Aegis/Charger),
+    //   * the gold weak ring while a Wisp is solid,
+    //   * rising-edge cues: windup tick at telegraph start,
+    //     weak-point ping when shieldDown/solid flips open,
+    //     aggro "!" when a chaser locks on. shieldDown, solid,
+    //     windingUp and direction all sync to guests, so the
+    //     puppet edges fire on the guest too; seesPlayer is
+    //     host AI state, so the aggro pop is host/solo only.
+    // Cues only sound on screen (camera worldView + margin) so
+    // a packed off-screen room never ticks/pings at the player.
     updateTelegraphRing(time) {
         const type = this.netType ?? this.name;
-        const show = this.active && !this.dead
-            && !/^(boss|miniboss)/.test(type ?? '')
-            && isTelegraphing(this);
-        if (!show) {
+        const isBossType = /^(boss|miniboss)/.test(type ?? '');
+        const telegraphing = this.active && !this.dead
+            && !isBossType && isTelegraphing(this);
+
+        // --- rising-edge watches (visual/audio only) ---
+        if (this.active && !this.dead) {
+            const onScreen = this.isOnScreen();
+            if (telegraphing && !this._prevTelegraphing) {
+                // Bomber drop line needs the floor once per
+                // windup, not a per-frame tile scan. Host has
+                // groundTop from its marker; guests scan here.
+                if (type === 'bomber') {
+                    this._teleGroundY = this.groundTop
+                        ?? this.scanGroundBelow();
+                }
+                if (onScreen) playCombatCue(this.scene, 'windupTick');
+            }
+            // Weak-point window opened. boss12b (Decoy troupe
+            // bodies) is excluded: their shieldDown means
+            // "live", not vulnerable. First frame of a life
+            // (prev undefined) never pings — spawn state is
+            // not a window opening.
+            const weakOpen = (this.shieldDown === true && type !== 'boss12b')
+                || (type === 'wisp' && this.solid === true);
+            if (weakOpen && this._prevWeakOpen === false && onScreen) {
+                onWeakPointOpen(this);
+            }
+            this._prevWeakOpen = weakOpen;
+            if (this.seesPlayer && !this._prevSeesPlayer && !this.isRemote) {
+                spawnAggroPop(this);
+            }
+            this._prevSeesPlayer = !!this.seesPlayer;
+        }
+        this._prevTelegraphing = telegraphing;
+
+        const shieldArc = this.active && !this.dead && !isBossType
+            && (type === 'aegis'
+                || (type === 'charger' && !this.shieldDown));
+        const weakRing = this.active && !this.dead
+            && type === 'wisp' && this.solid === true;
+        if (!telegraphing && !shieldArc && !weakRing) {
             if (this._teleRing?.visible) this._teleRing.setVisible(false);
             return;
         }
         if (!this._teleRing) {
             this._teleRing = this.scene.add.graphics().setDepth(845);
         }
-        const r = Math.max(30, (this.displayWidth || 48) * 0.62);
-        const pulse = 1 + Math.sin(time / 70) * 0.12;
-        const feetY = this.y + (this.displayHeight || 48) / 2 - 4;
-        this._teleRing.clear();
-        this._teleRing.lineStyle(4, 0xfff176, 0.95);
-        this._teleRing.strokeEllipse(this.x, feetY, r * 2 * pulse, r * 0.62 * pulse);
-        this._teleRing.lineStyle(2, 0xffffff, 0.8);
-        this._teleRing.strokeEllipse(this.x, feetY, r * 1.55 * pulse, r * 0.48 * pulse);
-        this._teleRing.setVisible(true);
+        const g = this._teleRing;
+        g.clear();
+        if (telegraphing) {
+            const r = Math.max(30, (this.displayWidth || 48) * 0.62);
+            const pulse = 1 + Math.sin(time / 70) * 0.12;
+            const feetY = this.y + (this.displayHeight || 48) / 2 - 4;
+            g.lineStyle(4, 0xfff176, 0.95);
+            g.strokeEllipse(this.x, feetY, r * 2 * pulse, r * 0.62 * pulse);
+            g.lineStyle(2, 0xffffff, 0.8);
+            g.strokeEllipse(this.x, feetY, r * 1.55 * pulse, r * 0.48 * pulse);
+            drawClassicTelegraph(g, this, time);
+        }
+        if (shieldArc) drawShieldArc(g, this, time);
+        if (weakRing) drawWeakRing(g, this, time);
+        g.setVisible(true);
+    }
+
+    // Camera-view test with a margin, for cue audibility.
+    isOnScreen(margin = 120) {
+        const view = this.scene?.cameras?.main?.worldView;
+        if (!view) return true;
+        return this.x > view.x - margin && this.x < view.right + margin
+            && this.y > view.y - margin && this.y < view.bottom + margin;
+    }
+
+    // Floor top below this enemy (bomber drop line, guest side):
+    // same walls scan the bomber's marker uses, run once per
+    // windup. Null when no floor within 900px (over a pit) —
+    // the line then falls back to a fixed drop length.
+    scanGroundBelow() {
+        const walls = this.scene?.walls;
+        if (!walls) return null;
+        for (let py = this.y; py < this.y + 900; py += 8) {
+            const tile = walls.getTileAtWorldXY(this.x, py);
+            if (tile && tile.index !== -1) return tile.pixelY;
+        }
+        return null;
     }
 
     tryBossIntro(name, subtitle, inside, lockRects = []) {

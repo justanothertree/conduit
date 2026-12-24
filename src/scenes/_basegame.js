@@ -22,7 +22,7 @@ import { spawnWallSpark } from '../things/combatFeel.js';
 const SPAWN_ALLOWLIST = new Set([
   'spawnAegis', 'spawnBat', 'spawnBomber', 'spawnBooster', 'spawnBoss',
   'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5', 'spawnBoss6',
-  'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnCard', 'spawnCharger',
+  'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnCard', 'spawnCharger',
   'spawnCheckpoint', 'spawnCoin', 'spawnDashBuff', 'spawnDuck',
   'spawnFinishLine', 'spawnHarrier', 'spawnLaser', 'spawnMiniboss',
   'spawnNeedler', 'spawnPercher', 'spawnPlayer', 'spawnPortal', 'spawnSerpent', 'spawnShard',
@@ -31,6 +31,8 @@ const SPAWN_ALLOWLIST = new Set([
   // Interaction pieces (puzzlePieces.js).
   'spawnSwitch', 'spawnPressurePlate', 'spawnDoor',
   'spawnMovingPlatform', 'spawnKey', 'spawnSpikes', 'spawnCrumbleFloor',
+  // Editor Studio pieces (puzzlePieces.js).
+  'spawnSpawner', 'spawnAmbushTrigger', 'spawnEncounterZone',
 ]);
 
 // Enemy/boss spawns skipped on race maps (map mode property
@@ -41,11 +43,18 @@ const ENEMY_SPAWN_NAMES = new Set([
   'spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
   'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
   'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder',
-  'spawnTick', 'spawnGloam',
+  'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch',
   'spawnSunman', 'spawnMiniboss',
   'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
   'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
-  'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21',
+  'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24',
+]);
+
+// Editor Studio pieces that spawn/track enemies: race-banned like
+// enemy spawns (mirror of STUDIO_RACE_BANNED in editorTools.js /
+// server/mapValidation.js).
+const STUDIO_RACE_BANNED = new Set([
+  'spawnSpawner', 'spawnAmbushTrigger', 'spawnEncounterZone',
 ]);
 
 export default class BaseGame extends Phaser.Scene {
@@ -360,7 +369,8 @@ export default class BaseGame extends Phaser.Scene {
       ? modeProp.value : 'adventure';
     this.tileObjects.objects.forEach(obj => {
       if (!SPAWN_ALLOWLIST.has(obj.name)) return;
-      if (this.mapMode === 'race' && ENEMY_SPAWN_NAMES.has(obj.name)) return;
+      if (this.mapMode === 'race' && (ENEMY_SPAWN_NAMES.has(obj.name)
+        || STUDIO_RACE_BANNED.has(obj.name))) return;
       const onManager = typeof this.spawnManager[obj.name] === 'function';
       const fn = onManager ? this.spawnManager[obj.name] : this[obj.name];
       if (typeof fn === 'function') {

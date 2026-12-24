@@ -8,6 +8,7 @@ import { hasLineOfSight } from "../things/combatFeel.js";
 export default class AuraZap extends WeaponBase {
     constructor(scene, player) {
         super(scene, player, 1);
+        this.name = 'zap';
         this.maxTargets = 1;
         this.baseZapCd = 5000;
         this.upA = 0;

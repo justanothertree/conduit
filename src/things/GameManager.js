@@ -145,16 +145,35 @@ const DEFAULT_FLAGS = {
     boss20LootDropped: false,
     boss21RewardPaid: false,
     boss21LootDropped: false,
+    boss22RewardPaid: false,
+    boss22LootDropped: false,
+    boss23RewardPaid: false,
+    boss23LootDropped: false,
+    boss24RewardPaid: false,
+    boss24LootDropped: false,
     bonusCard: 0,
-    bossRushBestMs: 0, // Boss Arena gauntlet local best (ms, 9-boss roster)
+    bossRushBestMs: 0, // Boss Arena gauntlet local best (ms, 12-boss roster)
     bossRushMedal: '', // best Boss Rush medal: ''|bronze|silver|gold
     bossRushDailyBest: null, // {date:'YYYY-MM-DD', ms} today's Daily Rush best
     // Arena 2.0 roster growth (7 -> 9 bosses): the old 7-boss
     // best/medal are archived here on first arena entry, not
     // silently compared against a longer rush.
+    // Pillar 2 trigger-relic milestones (relics.js): Boss Arena /
+    // Wave Survival grants. In DEFAULT_FLAGS and sanitizeFlags
+    // both — a flag in only one list is the 7-of-9 bug class.
+    arenaWave5: false,
+    arenaWave10: false,
+    arenaRushClear: false,
+    arenaRushSilver: false,
     bossRushRoster9: false,
     bossRushBest7Ms: 0,
     bossRushMedal7: '',
+    // Roster growth 9 -> 12 (Tollkeeper/Mirrorwright/
+    // Gatewright): the 9-boss best/medal archive here on first
+    // arena entry, same treatment as the 7-boss archive above.
+    bossRushRoster12: false,
+    bossRushBest9Ms: 0,
+    bossRushMedal9: '',
     // Challenge-modifier / phase-practice PBs: key -> {ms, medal}.
     // Keys are BossArena-built (mode:boss:phase:modcombo).
     bossArenaModBests: {},
@@ -268,6 +287,9 @@ const LEGIT_SHARD_IDS = new Set([
     'glasswright-1', 'glasswright-2',
     'clockwright-1', 'clockwright-2',
     'lamplighter-1', 'lamplighter-2',
+    'tollkeeper-1', 'tollkeeper-2',
+    'mirrorwright-1', 'mirrorwright-2',
+    'gatewright-1', 'gatewright-2',
 ]);
 
 function sanitizeShardIds(v) {
@@ -426,14 +448,17 @@ function sanitizeUpgrades(v) {
 
 // Boss Arena modifier/phase PBs: plain object of
 // key -> {ms, medal}. Keys are BossArena-built
-// (mode:boss:phase:modcombo, daily carries its date); anything
+// (mode:boss:phase:modcombo, daily carries its date, custom
+// gauntlets carry their playlist signature); anything
 // malformed drops, entries capped so a hand edit cannot bloat
-// the save.
+// the save. The cap is 192: custom playlists are per-signature,
+// so a keen builder legitimately holds more entries than the
+// old practice/rush-only table did.
 function sanitizeArenaModBests(v) {
     if (!isObj(v)) return {};
     const out = {};
     for (const [k, val] of Object.entries(v)) {
-        if (Object.keys(out).length >= 96) break;
+        if (Object.keys(out).length >= 192) break;
         if (!/^[a-z0-9+:\-]{1,96}$/.test(k) || !isObj(val)) continue;
         if (!Number.isFinite(val.ms) || val.ms <= 0) continue;
         out[k] = {
@@ -506,6 +531,12 @@ function sanitizeFlags(v) {
         boss20LootDropped: v.boss20LootDropped === true,
         boss21RewardPaid: v.boss21RewardPaid === true,
         boss21LootDropped: v.boss21LootDropped === true,
+        boss22RewardPaid: v.boss22RewardPaid === true,
+        boss22LootDropped: v.boss22LootDropped === true,
+        boss23RewardPaid: v.boss23RewardPaid === true,
+        boss23LootDropped: v.boss23LootDropped === true,
+        boss24RewardPaid: v.boss24RewardPaid === true,
+        boss24LootDropped: v.boss24LootDropped === true,
         // Daily bonus card claim stamp (a midnight timestamp, Home.js
         // spawnBonusCard): without it the daily CardDaily respawned on
         // every reload and could be claimed once per boot. A finite
@@ -528,9 +559,16 @@ function sanitizeFlags(v) {
             ? { date: v.bossRushDailyBest.date,
                 ms: Math.min(Math.round(v.bossRushDailyBest.ms), 86400000) }
             : null,
+        arenaWave5: v.arenaWave5 === true,
+        arenaWave10: v.arenaWave10 === true,
+        arenaRushClear: v.arenaRushClear === true,
+        arenaRushSilver: v.arenaRushSilver === true,
         bossRushRoster9: v.bossRushRoster9 === true,
         bossRushBest7Ms: Number.isFinite(v.bossRushBest7Ms) ? Math.max(0, Math.min(v.bossRushBest7Ms, 86400000)) : 0,
         bossRushMedal7: ['bronze', 'silver', 'gold'].includes(v.bossRushMedal7) ? v.bossRushMedal7 : '',
+        bossRushRoster12: v.bossRushRoster12 === true,
+        bossRushBest9Ms: Number.isFinite(v.bossRushBest9Ms) ? Math.max(0, Math.min(v.bossRushBest9Ms, 86400000)) : 0,
+        bossRushMedal9: ['bronze', 'silver', 'gold'].includes(v.bossRushMedal9) ? v.bossRushMedal9 : '',
         bossArenaModBests: sanitizeArenaModBests(v.bossArenaModBests),
         bestiary: sanitizeBestiary(v.bestiary),
     };

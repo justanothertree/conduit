@@ -516,11 +516,11 @@ export default class Boss19 extends BaseEnemy {
 
     // ---------- damage ----------
     TakeDamage(x, y, damage = 1, stunDuration = 300,
-        allowLifesteal = true, projectile = false) {
+        allowLifesteal = true, projectile = false, source = null) {
         const open = this.isRemote ? this.shieldDown : this.mode === 'open';
         if (!open) { K.guardSpark(this, 0x34d399); return false; }
         const ok = super.TakeDamage(x, y, damage, stunDuration,
-            allowLifesteal, projectile);
+            allowLifesteal, projectile, source);
         if (ok && !this.isRemote && !this.dead) {
             const ph = Boss19.phaseFor(this.health / this.maxHealth);
             if (ph !== this.phase) {

@@ -8,6 +8,7 @@ import {
     decideDailyEntry, finishDailyRun, dailyRunElapsed,
 } from "../things/dailyRun.js";
 import { showDailyFinishPanel } from "../domStuff/communityMaps.js";
+import { loadTouchSettings } from "../domStuff/TouchControls.js";
 
 // Procedural run scene (#proc=SEED, Part 19 D3 C5). The map is
 // derived from the seed alone, so every client builds the
@@ -159,9 +160,53 @@ export default class ProceduralLevel extends BaseGame {
     }
 }
 
-// Daily theme HUD chip: non-interactive, top-right below the
-// race timer, capped width so it wraps inside a 360px phone
-// viewport instead of overflowing or covering touch controls.
+// Daily theme HUD chip: non-interactive, capped width so it
+// wraps inside a 360px phone viewport instead of overflowing
+// or covering touch controls. Placement is computed from the
+// active touch/minimap scales: the old fixed top:48/right:10
+// slot overlapped the touch pause button (top 10..88 at scale
+// 1.3) and, in landscape, the minimap (top 84) — the chip is
+// ~54px tall, so it ran 48..102 over both. Now it sits below
+// the minimap (mirroring minimap.js's size + short-landscape
+// cap and minimap.css's narrow top), shifted clear of the
+// action cluster in short landscape; minimap disabled drops
+// it below the pause button instead. Re-placed on resize
+// (rotation moves the minimap between its narrow/wide slots).
+let dailyChipResize = null;
+function placeDailyThemeHud(chip) {
+    const settings = loadTouchSettings();
+    const narrow = window.innerWidth <= 520;
+    const pauseBottom = Math.round(10 + 60 * settings.size);
+    let top;
+    if (settings.minimap === false) {
+        top = pauseBottom + 8;
+    } else {
+        let mapH = Math.round(132 * settings.minimapSize);
+        if (window.innerHeight < 520) {
+            mapH = Math.min(mapH,
+                Math.max(72, window.innerHeight - 294));
+        }
+        top = (narrow ? 184 : 84) + mapH + 8;
+    }
+    chip.style.top = `calc(env(safe-area-inset-top, 0px) + ${top}px)`;
+    // Short landscape: the action cluster (210*size wide, 12px
+    // off its edge) owns the bottom corner the chip would land
+    // in below the minimap — shift inboard of it, on whichever
+    // side the cluster sits (left-handed flips it).
+    const short = window.innerHeight < 520;
+    const inboard = short
+        ? Math.round(12 + 210 * settings.size) + 8 : 10;
+    if (short && settings.leftHanded) {
+        chip.style.left =
+            `calc(env(safe-area-inset-left, 0px) + ${inboard}px)`;
+        chip.style.right = 'auto';
+    } else {
+        chip.style.right =
+            `calc(env(safe-area-inset-right, 0px) + ${inboard}px)`;
+        chip.style.left = 'auto';
+    }
+    chip.style.maxWidth = short ? 'min(42vw, 320px)' : 'min(62vw, 320px)';
+}
 function installDailyThemeHud(theme) {
     removeDailyThemeHud();
     const chip = document.createElement('div');
@@ -169,10 +214,7 @@ function installDailyThemeHud(theme) {
     chip.textContent = theme.hudLine;
     chip.style.cssText = [
         'position:fixed',
-        'top:calc(env(safe-area-inset-top, 0px) + 48px)',
-        'right:calc(env(safe-area-inset-right, 0px) + 10px)',
         'z-index:15', // below corner buttons/panels
-        'max-width:min(62vw, 320px)',
         'padding:8px 10px',
         'font:600 13px/1.4 system-ui, sans-serif',
         'color:#d7e6f5',
@@ -183,9 +225,16 @@ function installDailyThemeHud(theme) {
         'overflow-wrap:break-word',
     ].join(';');
     document.body.appendChild(chip);
+    placeDailyThemeHud(chip);
+    dailyChipResize = () => placeDailyThemeHud(chip);
+    window.addEventListener('resize', dailyChipResize);
 }
 
 function removeDailyThemeHud() {
+    if (dailyChipResize) {
+        window.removeEventListener('resize', dailyChipResize);
+        dailyChipResize = null;
+    }
     document.getElementById('daily-theme-hud')?.remove();
 }
 

@@ -30,6 +30,10 @@ import {
     computeClearance, extractRegion, pasteRegion, flipRegion,
     flipClipboard, normalizeRect, STAMPS, stampSpec, applyStamp,
     generateStarterBlueprint, computeDesignOverlay, analyzeGhost,
+    WIRE_SOURCES, WIRE_TARGETS, STUDIO_RACE_BANNED, listWires,
+    wireObjects, unwireObject, wireColor, parseEncounterWaves,
+    isWireEnemyType, isWireBossType, BIOMES, mapBiome, applyBiome,
+    autoTrimDecor, computeFlowStats,
 } from './editorTools.js';
 
 export { computeClearance };
@@ -97,6 +101,9 @@ const OBJECT_TYPES = [
     ['spawnCinder', 'Cinder', '#fb923c', 'CI', '🔥', 'Cinder enemy (kiln imp — dashed ring ignites; step inside or outside it)'],
     ['spawnTick', 'Tick', '#38bdf8', 'TK', '⏱', 'Tick enemy (metronome imp — dashed wedge snaps in front of it; step behind it)'],
     ['spawnGloam', 'Gloam', '#a5b4fc', 'GL', '🌑', 'Gloam enemy (shadow ray — dashed shadow lane snaps on the floor; jump it)'],
+    ['spawnClapper', 'Clapper', '#f59e0b', 'CL', '🔔', 'Clapper enemy (bell imp — dashed arc band snaps in front of it; step behind, inside or outside it)'],
+    ['spawnMirrorling', 'Mirrorling', '#e879f9', 'MI', '🪞', 'Mirrorling enemy (mirror imp — dashed column strikes your spot, then its mirror image; leave both)'],
+    ['spawnLatch', 'Latch', '#fb7185', 'LA', '🔒', 'Latch enemy (padlock imp — dashed head-height bar snaps; jump over it or step beyond its ends)'],
     ['spawnSunman', 'Sunman', '#fde047', 'SU', '☀', 'Sunman enemy (homing sun sprite)'],
     ['spawnBoss', 'Boss', '#ef4444', 'B1', '👑', 'Flowline boss'],
     ['spawnBoss2', 'Warden', '#ef4444', 'B2', '🤖', 'Iron Warden boss'],
@@ -120,6 +127,9 @@ const OBJECT_TYPES = [
     ['spawnBoss19', 'Glasswright', '#34d399', 'GW', '🫙', 'Glasswright boss — ring bands ignite around the arena; stand inside or outside, hit the kiln core'],
     ['spawnBoss20', 'Clockwright', '#38bdf8', 'CK', '🕰', 'Clockwright boss — one hand sweeps the room; do not be where it points, hit it wound down'],
     ['spawnBoss21', 'Lamplighter', '#fde68a', 'LL', '🗼', 'Lamplighter boss — get in the pool of light before the dark flashes, hit the open lens'],
+    ['spawnBoss22', 'Tollkeeper', '#d97706', 'TO', '🔔', 'Tollkeeper boss — arc bands toll with a moving gap; stand in the gap, hit the bell core'],
+    ['spawnBoss23', 'Mirrorwright', '#e879f9', 'MW', '🪞', 'Mirrorwright boss — diagonal slash, then its mirrored echo; hit the mirror core'],
+    ['spawnBoss24', 'Gatewright', '#fb7185', 'GA', '🚪', 'Gatewright boss — gate bands with a moving opening; stand in the opening, hit the raised gate core'],
     ['spawnSourceBlock', 'Source block', '#cbd5e1', 'SB', '▦', 'Source block'],
     ['spawnSwitch', 'Switch', '#facc15', 'LV', '🕹', 'Lever switch — link id matches its door; duration>0 = timed'],
     ['spawnPressurePlate', 'Pressure plate', '#fb923c', 'PP', '▬', 'Plate: on while stood on — link id matches its door'],
@@ -128,6 +138,9 @@ const OBJECT_TYPES = [
     ['spawnKey', 'Key', '#fde68a', 'KY', '🗝', 'Key pickup — id matches a locked door'],
     ['spawnSpikes', 'Spikes', '#f87171', 'SK', '▲', 'Spike hazard — damages on touch'],
     ['spawnCrumbleFloor', 'Crumble floor', '#f59e0b', 'CF', '▭', 'Timed floor — falls after you stand on it, then reforms'],
+    ['spawnSpawner', 'Spawner', '#4ade80', 'EM', '▣', 'Enemy spawner — wire a switch/plate/ambush/encounter to it (Wire tool); emits on the rising edge'],
+    ['spawnAmbushTrigger', 'Ambush trigger', '#f472b6', 'AM', '◎', 'Clear-the-zone trigger — drives its wire ON when every enemy inside its zone is dead'],
+    ['spawnEncounterZone', 'Encounter zone', '#f59e0b', 'EZ', '⚔', 'Lockable arena — entering locks the gates, waves spawn in order, clearing unlocks (and drives its wire)'],
     ['spawnText', 'Sign text', '#e2e8f0', 'TX', 'T', 'Text sign'],
 ];
 const OBJECT_STYLE = Object.fromEntries(
@@ -145,13 +158,14 @@ const OBJECT_CATEGORIES = [
     ['Traversal', ['spawnBooster', 'spawnPortal', 'spawnLaser',
         'spawnMovingPlatform']],
     ['Puzzle', ['spawnSwitch', 'spawnPressurePlate', 'spawnDoor',
-        'spawnKey', 'spawnSpikes', 'spawnCrumbleFloor']],
+        'spawnKey', 'spawnSpikes', 'spawnCrumbleFloor',
+        'spawnSpawner', 'spawnAmbushTrigger', 'spawnEncounterZone']],
     ['Enemies', ['spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
         'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
-        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnSunman']],
+        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnSunman']],
     ['Bosses', ['spawnBoss', 'spawnBoss2', 'spawnMiniboss', 'spawnBoss3', 'spawnBoss4',
         'spawnBoss5', 'spawnBoss6', 'spawnBoss7', 'spawnBoss8',
-        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21']],
+        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24']],
 ];
 
 // Race mode (map property mode='race'): no enemies/bosses — the
@@ -163,11 +177,18 @@ const ENEMY_SPAWN_NAMES = new Set([
     'spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
     'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
     'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder',
-    'spawnTick', 'spawnGloam',
+    'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch',
     'spawnSunman', 'spawnMiniboss',
     'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
     'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
-    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21',
+    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24',
+]);
+
+// Studio pieces that spawn/track enemies are race-banned too
+// (STUDIO_RACE_BANNED in editorTools.js; mirrors in _basegame.js
+// and server/mapValidation.js).
+const RACE_BANNED_NAMES = new Set([
+    ...ENEMY_SPAWN_NAMES, ...STUDIO_RACE_BANNED,
 ]);
 
 // Set the Tiled mode property, preserving other map properties.
@@ -184,7 +205,7 @@ function setMapMode(map, mode) {
 
 function raceEnemyCount(map) {
     const objs = map.layers.find((l) => l.name === 'objects')?.objects ?? [];
-    return objs.filter((o) => ENEMY_SPAWN_NAMES.has(o.name)).length;
+    return objs.filter((o) => RACE_BANNED_NAMES.has(o.name)).length;
 }
 
 // Directional objects store aim in the Tiled `rotation` field,
@@ -378,7 +399,7 @@ export function validateEditorMap(map, clearance = new Map()) {
 
     const mode = mapMode(map);
     if (mode === 'race') {
-        const bad = objs.filter((o) => ENEMY_SPAWN_NAMES.has(o.name));
+        const bad = objs.filter((o) => RACE_BANNED_NAMES.has(o.name));
         if (bad.length) {
             const names = [...new Set(bad.map((o) =>
                 OBJECT_LABEL[o.name] || o.name))];
@@ -393,20 +414,74 @@ export function validateEditorMap(map, clearance = new Map()) {
     if (portals.length % 2 === 1) {
         warn(`${portals.length} portals (odd — one has no pair)`);
     }
-    // Link pairing for switch/plate/door/key.
+    // Link pairing for wire sources/targets + key doors. Sources:
+    // switch/plate/ambush/encounter; targets: door/spawner and
+    // wired spikes/laser.
     const prop = (o, n) => (o.properties || []).find((p) => p.name === n)?.value;
     const triggers = new Set(objs
-        .filter((o) => o.name === 'spawnSwitch' || o.name === 'spawnPressurePlate')
+        .filter((o) => WIRE_SOURCES.has(o.name))
         .map((o) => prop(o, 'link')).filter(Boolean));
-    const doorLinks = new Set(byName('spawnDoor')
+    const targetLinks = new Set(objs
+        .filter((o) => WIRE_TARGETS.has(o.name))
         .map((o) => prop(o, 'link')).filter(Boolean));
     const keyLinks = new Set(byName('spawnKey')
         .map((o) => prop(o, 'link')).filter(Boolean));
-    for (const link of doorLinks) {
-        if (!triggers.has(link)) warn(`Door "${link}" has no switch/plate`);
+    for (const o of byName('spawnDoor')) {
+        const link = prop(o, 'link');
+        if (!prop(o, 'key') && link && !triggers.has(link)) {
+            warn(`Door "${link}" has no switch/plate/ambush/encounter`);
+        }
+        if (!prop(o, 'key') && !link) {
+            warn('Door has no wire and no key (defaults to link "a")');
+        }
     }
     for (const link of triggers) {
-        if (!doorLinks.has(link)) warn(`Switch/plate "${link}" opens no door`);
+        if (!targetLinks.has(link)) {
+            warn(`Wire "${link}" drives nothing (wire it to a door/spawner/hazard)`);
+        }
+    }
+    for (const o of byName('spawnSpawner')) {
+        const link = prop(o, 'link');
+        if (!link || !triggers.has(link)) {
+            warn(`Spawner "${link || '?'}" has no wire source (never fires)`);
+        }
+        const enemy = prop(o, 'enemy') || 'duck';
+        if (!isWireEnemyType(enemy) && !isWireBossType(enemy)) {
+            warn(`Spawner enemy "${String(enemy).slice(0, 24)}" is not a known type`);
+        }
+    }
+    for (const o of objs.filter((q) =>
+        (q.name === 'spawnSpikes' || q.name === 'spawnLaser')
+        && prop(q, 'link'))) {
+        const link = prop(o, 'link');
+        const invert = prop(o, 'invert') === true
+            || prop(o, 'invert') === 'true' || prop(o, 'invert') === 1;
+        if (!triggers.has(link) && !invert) {
+            warn(`${OBJECT_LABEL[o.name]} wire "${link}" has no source (never live)`);
+        }
+    }
+    // Ambush zones need placed enemies inside or they never fire.
+    for (const o of byName('spawnAmbushTrigger')) {
+        const w = (Number(prop(o, 'width')) || 12) * TILE;
+        const h = (Number(prop(o, 'height')) || 8) * TILE;
+        const inside = objs.filter((q) => ENEMY_SPAWN_NAMES.has(q.name)
+            && Math.abs(q.x - o.x) < w / 2 && Math.abs(q.y - o.y) < h / 2);
+        if (!inside.length) {
+            warn(`Ambush trigger "${prop(o, 'link') || '?'}" has no enemies inside its zone`);
+        }
+    }
+    for (const o of byName('spawnEncounterZone')) {
+        const parsed = parseEncounterWaves(prop(o, 'waves'));
+        if (parsed.error) warn(`Encounter zone waves: ${parsed.error}`);
+        const hTiles = Number(prop(o, 'height')) || 10;
+        if (hTiles < 8) {
+            warn('Encounter zone is short — the player may flap over the locked gates');
+        }
+    }
+    const biomeProp = (Array.isArray(map.properties) ? map.properties : [])
+        .find((pr) => pr?.name === 'biome');
+    if (biomeProp && !BIOMES[biomeProp.value]) {
+        warn(`Unknown biome "${String(biomeProp.value).slice(0, 24)}"`);
     }
     for (const o of byName('spawnDoor')) {
         const key = prop(o, 'key');
@@ -471,6 +546,8 @@ export function initEditor() {
         <div class="ed-row ed-objects-row" data-row="objects"></div>
         <div class="ed-row ed-dir-row" data-row="direction" hidden></div>
         <div class="ed-row ed-maker-row" data-row="maker"></div>
+        <div class="ed-row ed-studio-row" data-row="studio"></div>
+        <div class="ed-row ed-flow" data-row="flow" hidden aria-live="polite"></div>
         <div class="ed-row ed-validation" data-row="validation" aria-live="polite"></div>
         <div class="ed-row">
           <span class="ed-status"></span>
@@ -580,6 +657,10 @@ export function initEditor() {
     let stampArmed = null;    // stamp id awaiting a placement tap
     let showDesign = false;   // off by default (phone perf)
     let design = null;        // computeDesignOverlay cache
+    // Editor Studio: wire tool pending endpoint + flow HUD.
+    let wirePending = null;   // first tapped wireable object
+    let showFlow = false;
+    let flowStats = null;     // computeFlowStats cache
     let playing = false;
     const undoStack = [];
     const redoStack = [];
@@ -616,6 +697,7 @@ export function initEditor() {
     function restore(json) {
         map = normalizeMap(JSON.parse(json));
         selected = null;
+        wirePending = null; // object refs die with the old map
         afterEdit();
         refreshModeUI();
     }
@@ -661,6 +743,7 @@ export function initEditor() {
             if (showDesign) {
                 design = computeDesignOverlay(map, ENEMY_SPAWN_NAMES);
             }
+            if (showFlow) updateFlowHud();
             refreshValidation();
             setStatus();
             requestRender();
@@ -990,6 +1073,86 @@ export function initEditor() {
                 region.w * TILE, region.h * TILE);
         }
 
+        // Studio zones + wires (always visible in edit mode):
+        // ambush/encounter rects, then coloured wire lines from
+        // each source to every target sharing its link, labelled
+        // at the midpoint. The pending wire endpoint pulses a
+        // line to the hover tile.
+        for (const obj of objects()) {
+            if (obj.name !== 'spawnAmbushTrigger'
+                && obj.name !== 'spawnEncounterZone') continue;
+            const prop = (n) => (obj.properties || [])
+                .find((pr) => pr.name === n)?.value;
+            const zw = (Number(prop('width'))
+                || (obj.name === 'spawnEncounterZone' ? 20 : 12)) * TILE;
+            const zh = (Number(prop('height'))
+                || (obj.name === 'spawnEncounterZone' ? 10 : 8)) * TILE;
+            const link = prop('link');
+            ctx.strokeStyle = link ? wireColor(link)
+                : (obj.name === 'spawnEncounterZone' ? '#f59e0b' : '#f472b6');
+            ctx.fillStyle = 'rgba(245,158,11,0.07)';
+            ctx.lineWidth = 2.5 / cam.zoom;
+            ctx.setLineDash([10 / cam.zoom, 7 / cam.zoom]);
+            ctx.fillRect(obj.x - zw / 2, obj.y - zh / 2, zw, zh);
+            ctx.strokeRect(obj.x - zw / 2, obj.y - zh / 2, zw, zh);
+            ctx.setLineDash([]);
+            ctx.fillStyle = ctx.strokeStyle;
+            ctx.font = `bold ${Math.max(11, 12 / Math.min(cam.zoom, 1))}px system-ui`;
+            ctx.textAlign = 'center';
+            ctx.fillText(obj.name === 'spawnEncounterZone'
+                ? `ENCOUNTER ${String(prop('waves') || '').slice(0, 28)}`
+                : `AMBUSH ${link || ''}`,
+            obj.x, obj.y - zh / 2 + 16);
+        }
+        for (const wire of listWires(map)) {
+            const color = wireColor(wire.link);
+            for (const src of wire.sources) {
+                for (const dst of wire.targets) {
+                    ctx.strokeStyle = color;
+                    ctx.lineWidth = 3 / cam.zoom;
+                    ctx.setLineDash([9 / cam.zoom, 6 / cam.zoom]);
+                    ctx.beginPath();
+                    ctx.moveTo(src.x, src.y);
+                    ctx.lineTo(dst.x, dst.y);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                    // Arrowhead at the target end (source -> target).
+                    const ang = Math.atan2(dst.y - src.y, dst.x - src.x);
+                    const ax = dst.x - Math.cos(ang) * 20;
+                    const ay = dst.y - Math.sin(ang) * 20;
+                    ctx.fillStyle = color;
+                    ctx.beginPath();
+                    ctx.moveTo(ax + Math.cos(ang) * 12, ay + Math.sin(ang) * 12);
+                    ctx.lineTo(ax + Math.cos(ang + 2.6) * 12,
+                        ay + Math.sin(ang + 2.6) * 12);
+                    ctx.lineTo(ax + Math.cos(ang - 2.6) * 12,
+                        ay + Math.sin(ang - 2.6) * 12);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.font = `bold ${Math.max(11, 12 / Math.min(cam.zoom, 1))}px system-ui`;
+                    ctx.textAlign = 'center';
+                    ctx.fillText(wire.link,
+                        (src.x + dst.x) / 2, (src.y + dst.y) / 2 - 8);
+                }
+            }
+        }
+        if (wirePending && hoverTile) {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2.5 / cam.zoom;
+            ctx.setLineDash([6 / cam.zoom, 6 / cam.zoom]);
+            ctx.beginPath();
+            ctx.moveTo(wirePending.x, wirePending.y);
+            ctx.lineTo(hoverTile.x * TILE + TILE / 2,
+                hoverTile.y * TILE + TILE / 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.strokeStyle = '#66ffee';
+            ctx.lineWidth = 3.5 / cam.zoom;
+            ctx.beginPath();
+            ctx.arc(wirePending.x, wirePending.y, 24, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+
         // Object markers.
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -1181,6 +1344,81 @@ export function initEditor() {
                 { name: 'width', type: 'int', value: 2 },
                 { name: 'damage', type: 'int', value: 5 },
             ];
+        } else if (name === 'spawnSpawner') {
+            const enemyAnswer = prompt(
+                'Spawner enemy type (duck, bat, turret, tick, gloam, '
+                + 'charger, spitter, swarmer, boss9, …):', 'duck');
+            if (enemyAnswer === null) return null;
+            const enemy = enemyAnswer.trim().toLowerCase();
+            if (!isWireEnemyType(enemy) && !isWireBossType(enemy)) {
+                setStatus(`unknown enemy type "${enemy.slice(0, 24)}" — spawner not placed`);
+                return null;
+            }
+            const maxCount = isWireBossType(enemy) ? 1 : 8;
+            const countAnswer = prompt(
+                `How many per trigger? (1-${maxCount})`, '3');
+            if (countAnswer === null) return null;
+            const count = Math.max(1, Math.min(maxCount,
+                parseInt(countAnswer, 10) || 1));
+            const sourceLinks = objs
+                .filter((o) => WIRE_SOURCES.has(o.name))
+                .map((o) => (o.properties || [])
+                    .find((pr) => pr.name === 'link')?.value)
+                .filter(Boolean);
+            const linkAnswer = prompt(
+                'Wire link id (match a switch/plate/ambush/encounter, '
+                + 'or use the Wire tool after placing):',
+                sourceLinks.at(-1) || 'a');
+            if (linkAnswer === null) return null;
+            const link = linkAnswer.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || 'a';
+            obj.properties = [
+                { name: 'link', type: 'string', value: link },
+                { name: 'enemy', type: 'string', value: enemy },
+                { name: 'count', type: 'int', value: count },
+                { name: 'interval', type: 'float', value: 0.8 },
+            ];
+        } else if (name === 'spawnAmbushTrigger'
+            || name === 'spawnEncounterZone') {
+            const isEncounter = name === 'spawnEncounterZone';
+            let waves = null;
+            if (isEncounter) {
+                const wavesAnswer = prompt(
+                    'Waves ( ; = next wave, type:count groups):',
+                    'duck:3;turret:1,duck:2');
+                if (wavesAnswer === null) return null;
+                const parsed = parseEncounterWaves(wavesAnswer.trim());
+                if (parsed.error) {
+                    setStatus(`encounter not placed: ${parsed.error}`);
+                    return null;
+                }
+                waves = wavesAnswer.trim();
+            }
+            const sizeAnswer = prompt(
+                `${isEncounter ? 'Encounter' : 'Ambush'} zone size `
+                + 'in tiles (widthxheight):',
+                isEncounter ? '20x10' : '12x8');
+            if (sizeAnswer === null) return null;
+            const sizeMatch = sizeAnswer.toLowerCase()
+                .match(/(\d+)\s*x\s*(\d+)/);
+            const maxH = isEncounter ? 20 : 24;
+            const zw = Math.max(2, Math.min(40,
+                sizeMatch ? Number(sizeMatch[1]) : (isEncounter ? 20 : 12)));
+            const zh = Math.max(2, Math.min(maxH,
+                sizeMatch ? Number(sizeMatch[2]) : (isEncounter ? 10 : 8)));
+            const linkAnswer = prompt(
+                isEncounter
+                    ? 'Wire link id driven on clear (blank = no wire out):'
+                    : 'Wire link id driven when the zone is cleared:',
+                isEncounter ? '' : 'a');
+            if (linkAnswer === null) return null;
+            const link = linkAnswer.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+            obj.properties = [
+                { name: 'link', type: 'string', value: link },
+                { name: 'width', type: 'int', value: zw },
+                { name: 'height', type: 'int', value: zh },
+                ...(isEncounter
+                    ? [{ name: 'waves', type: 'string', value: waves }] : []),
+            ];
         } else if (name === 'spawnText') {
             const text = prompt('Sign text:', 'HELLO');
             if (text === null) return null;
@@ -1190,8 +1428,9 @@ export function initEditor() {
     }
 
     function placeObject(name, tx, ty) {
-        if (mapMode(map) === 'race' && ENEMY_SPAWN_NAMES.has(name)) {
-            setStatus('race maps cannot contain enemies or bosses');
+        if (mapMode(map) === 'race' && RACE_BANNED_NAMES.has(name)) {
+            setStatus('race maps cannot contain enemies, bosses, '
+                + 'spawners, ambush triggers or encounter zones');
             return;
         }
         const objs = objects();
@@ -1233,7 +1472,7 @@ export function initEditor() {
     // bulk inserts (counted in the status line) instead of
     // landing an illegal map.
     const bulkOpts = () => ({
-        race: mapMode(map) === 'race', enemyNames: ENEMY_SPAWN_NAMES,
+        race: mapMode(map) === 'race', enemyNames: RACE_BANNED_NAMES,
     });
     function copyRegion() {
         if (!region) { setStatus('drag a region first (Region tool)'); return; }
@@ -1337,6 +1576,160 @@ export function initEditor() {
             `starter blueprint "${seed.trim() || 'starter-1'}" — make it yours`);
     }
 
+    // ----- Editor Studio actions (wiring / biome / flow) -----
+    // Wire tool: tap a source (switch/plate/ambush/encounter) and
+    // a target (door/spawner/spikes/laser), either order. Both end
+    // up sharing a link id — persisted in the map, drawn as a
+    // coloured wire, synced in MP by the puzzle snapshot.
+    function handleWireTap(wx, wy) {
+        const hit = objectAt(wx, wy);
+        if (!hit || (!WIRE_SOURCES.has(hit.name)
+            && !WIRE_TARGETS.has(hit.name))) {
+            wirePending = null;
+            setStatus('wire: tap a switch, plate, ambush trigger or '
+                + 'encounter zone, then a door, spawner, spikes or laser');
+            refreshButtons();
+            requestRender();
+            return;
+        }
+        if (!wirePending) {
+            wirePending = hit;
+            selected = hit;
+            setStatus(`wire: ${OBJECT_LABEL[hit.name] || hit.name} picked `
+                + `— now tap ${WIRE_SOURCES.has(hit.name)
+                    ? 'a door, spawner, spikes or laser'
+                    : 'a switch, plate, ambush trigger or encounter zone'} `
+                + '(Esc cancels)');
+            refreshButtons();
+            refreshDirRow();
+            requestRender();
+            return;
+        }
+        if (hit === wirePending) {
+            wirePending = null;
+            setStatus('wire cancelled');
+            refreshButtons();
+            requestRender();
+            return;
+        }
+        const [source, target] = WIRE_SOURCES.has(wirePending.name)
+            ? [wirePending, hit] : [hit, wirePending];
+        if (!WIRE_SOURCES.has(source.name) || !WIRE_TARGETS.has(target.name)) {
+            // Same-kind second tap: re-pick instead of erroring.
+            wirePending = hit;
+            selected = hit;
+            setStatus(`wire: ${OBJECT_LABEL[hit.name] || hit.name} picked `
+                + '— now tap the other end');
+            refreshButtons();
+            requestRender();
+            return;
+        }
+        pushUndo();
+        const res = wireObjects(map, source.id, target.id);
+        wirePending = null;
+        if (res.error) {
+            undoStack.pop(); // nothing changed; drop the snapshot
+            setStatus(`wire failed: ${res.error}`);
+        } else {
+            selected = target;
+            afterEdit();
+            setStatus(`wired ${OBJECT_LABEL[source.name]} -> `
+                + `${OBJECT_LABEL[target.name]} (link "${res.link}")`
+                + (res.convertedKeyDoor
+                    ? ' — key door converted to a link door' : ''));
+        }
+        refreshButtons();
+        refreshDirRow();
+        requestRender();
+    }
+    function unwireSelected() {
+        if (!selected) { setStatus('select a wired object first (Move tool)'); return; }
+        pushUndo();
+        if (unwireObject(map, selected.id)) {
+            afterEdit();
+            setStatus(`unwired ${OBJECT_LABEL[selected.name] || selected.name}`);
+        } else {
+            undoStack.pop();
+            setStatus('selected object has no wire');
+        }
+        refreshButtons();
+    }
+    function applyBiomeFromUi(withTrim) {
+        const biomeId = biomeSelect.value;
+        pushUndo();
+        const res = applyBiome(map, biomeId);
+        const trim = withTrim ? autoTrimDecor(map, biomeId) : null;
+        afterEdit();
+        refreshButtons();
+        setStatus(res
+            ? `${BIOMES[biomeId].label} biome applied `
+                + `(${res.changed} wall tiles re-skinned`
+                + (trim ? `, ${trim.changed} decor trim cells` : '')
+                + ') — undo to revert'
+            : 'biome failed');
+    }
+    function autoTrimFromUi() {
+        const biomeId = biomeSelect.value;
+        pushUndo();
+        const trim = autoTrimDecor(map, biomeId);
+        afterEdit();
+        setStatus(trim
+            ? `auto-trim (${BIOMES[biomeId].label}): `
+                + `${trim.changed} decor cells — undo to revert`
+            : 'auto-trim failed');
+    }
+    const flowRow = root.querySelector('[data-row="flow"]');
+    function updateFlowHud() {
+        flowStats = computeFlowStats(map, ENEMY_SPAWN_NAMES);
+        const f = flowStats;
+        const mins = Math.floor(f.estSeconds / 60);
+        const secs = f.estSeconds % 60;
+        const est = mins ? `${mins}m ${String(secs).padStart(2, '0')}s`
+            : `${secs}s`;
+        flowRow.textContent =
+            `Flow (plain-jump model, no flap/wall-run): est clear ~${est}`
+            + ` · route ${f.routeTiles} tiles`
+            + ` · enemies ${f.enemyCount}`
+            + (f.bossCount ? ` (${f.bossCount} boss)` : '')
+            + ` · density ${f.densityPer100Surfaces}/100 surfaces`
+            + ` · hottest window ${f.hottestWindow}`
+            + ` · blind drops ${f.blindDrops}`
+            + ` · unreachable surfaces ${f.unreachableSurfaces}`
+            + (f.warnings.length
+                ? ` · ⚠ ${f.warnings.join(' · ')}` : ' · ✓ no flow warnings');
+    }
+    function toggleFlow() {
+        showFlow = !showFlow;
+        flowRow.hidden = !showFlow;
+        if (showFlow) updateFlowHud();
+        refreshButtons();
+        setStatus(showFlow
+            ? 'flow HUD on (plain-jump model — flap/wall-run not modelled)'
+            : 'flow HUD off');
+    }
+    // Play-test an encounter immediately: start just inside its
+    // left gate (selected zone, else nearest to view centre).
+    function playEncounter() {
+        const zones = objects().filter((o) => o.name === 'spawnEncounterZone');
+        if (!zones.length) {
+            setStatus('place an encounter zone first (Puzzle palette)');
+            return;
+        }
+        const zone = (selected && selected.name === 'spawnEncounterZone')
+            ? selected
+            : zones.reduce((best, o) =>
+                Math.hypot(o.x - cam.x, o.y - cam.y)
+                    < Math.hypot(best.x - cam.x, best.y - cam.y) ? o : best);
+        const prop = (n) => (zone.properties || [])
+            .find((pr) => pr.name === n)?.value;
+        const zw = (Number(prop('width')) || 20) * TILE;
+        const zh = (Number(prop('height')) || 10) * TILE;
+        play(true, {
+            x: zone.x - zw / 2 + 80,
+            y: zone.y + zh / 2 - 64,
+        });
+    }
+
     // ----- pointer input (paint / pan / pinch) -----
     const pointers = new Map();
     let stroke = null;   // {kind:'paint'|'erase', lastTx,lastTy, snapped}
@@ -1437,6 +1830,8 @@ export function initEditor() {
             region = normalizeRect(map, { x0: tx, y0: ty, x1: tx, y1: ty });
             refreshButtons();
             requestRender();
+        } else if (tool === 'wire') {
+            handleWireTap(wx, wy);
         } else if (tool === 'select') {
             const hit = objectAt(wx, wy);
             // Tapping the already-selected directional object rotates
@@ -1569,6 +1964,7 @@ export function initEditor() {
         ['erase', '⌫ Erase', 'Erase tiles / tap object to remove (E)'],
         ['select', '✥ Move', 'Select + drag objects (V)'],
         ['region', '⬚ Region', 'Drag-select a region to copy / flip (M)'],
+        ['wire', '🔌 Wire', 'Wire a switch/plate/ambush/encounter to a door/spawner/hazard: tap both ends (W)'],
         ['pan', '✋ Pan', 'Drag to pan (H, or two fingers)'],
     ]) {
         toolButtons[name] = addButton(toolsRow, label, title,
@@ -1657,9 +2053,40 @@ export function initEditor() {
                 requestRender();
             });
     }
+    const unwireBtn = addButton(makerRow, 'Unwire',
+        'Remove the wire from the selected object', unwireSelected);
     addButton(makerRow, '✦ Blueprint',
         'Generate an editable starter blueprint (spawn, route, '
         + 'finish, hazards, enemies) from a seed', generateBlueprint);
+
+    // Studio row: biome themes, auto-trim, flow HUD, encounter
+    // play-test. Scrollable like the maker row; 44px targets.
+    const studioRow = root.querySelector('[data-row="studio"]');
+    rowLabel(studioRow, 'Studio');
+    const biomeSelect = document.createElement('select');
+    biomeSelect.setAttribute('aria-label', 'Biome theme');
+    for (const [id, biome] of Object.entries(BIOMES)) {
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = biome.label;
+        opt.title = biome.blurb;
+        biomeSelect.appendChild(opt);
+    }
+    biomeSelect.value = mapBiome(map) || 'ruins';
+    studioRow.appendChild(biomeSelect);
+    const biomeBtn = addButton(studioRow, '🎨 Apply biome',
+        'One-click theme: re-skin plain wall tiles + auto-trim decor '
+        + '(geometry unchanged, undoable)',
+        () => applyBiomeFromUi(true));
+    const trimBtn = addButton(studioRow, '✂ Auto-trim',
+        'Decor trim pass only: sparse tufts on wall surfaces '
+        + '(non-colliding layer, undoable)', autoTrimFromUi);
+    const flowBtn = addButton(studioRow, '📈 Flow',
+        'Live flow/difficulty HUD: est clear time, enemy density, '
+        + 'blind drops + reachability (plain-jump model)', toggleFlow);
+    const encounterBtn = addButton(studioRow, '▶ Encounter',
+        'Play-test the selected/nearest encounter zone from inside '
+        + 'its gate', playEncounter);
 
     function zoomStep(factor) {
         const r = canvas.getBoundingClientRect();
@@ -1734,7 +2161,7 @@ export function initEditor() {
         pushUndo();
         setMapMode(map, next);
         if (next === 'race' && tool === 'object'
-            && ENEMY_SPAWN_NAMES.has(objectType)) setTool('paint');
+            && RACE_BANNED_NAMES.has(objectType)) setTool('paint');
         afterEdit();
         refreshModeUI();
         setStatus(next === 'race'
@@ -1762,9 +2189,10 @@ export function initEditor() {
                 // Search crosses categories but never resurrects
                 // enemies/bosses in race mode.
                 btn.hidden = !hay.includes(paletteQuery)
-                    || (race && ENEMY_SPAWN_NAMES.has(name));
+                    || (race && RACE_BANNED_NAMES.has(name));
             } else {
-                btn.hidden = !inCategory.has(name);
+                btn.hidden = !inCategory.has(name)
+                    || (race && STUDIO_RACE_BANNED.has(name));
             }
         }
         for (const [category, btn] of Object.entries(categoryButtons)) {
@@ -1858,6 +2286,16 @@ export function initEditor() {
         flipHBtn.disabled = !region && !pasteArmed;
         flipVBtn.disabled = !region && !pasteArmed;
         setActive(designBtn, showDesign);
+        unwireBtn.disabled = !selected
+            || !(selected.properties || []).some((pr) => pr.name === 'link');
+        setActive(flowBtn, showFlow);
+        encounterBtn.disabled = !objects()
+            .some((o) => o.name === 'spawnEncounterZone');
+        const currentBiome = mapBiome(map);
+        if (currentBiome && biomeSelect.value !== currentBiome
+            && document.activeElement !== biomeSelect) {
+            biomeSelect.value = currentBiome;
+        }
         for (const [id, btn] of Object.entries(stampButtons)) {
             setActive(btn, stampArmed === id);
         }
@@ -1903,6 +2341,7 @@ export function initEditor() {
         pushUndo();
         map = normalized;
         selected = null;
+        wirePending = null;
         region = null;
         pasteArmed = false;
         stampArmed = null;
@@ -2176,16 +2615,16 @@ export function initEditor() {
     // tool, selection and undo stack are exactly as left, because
     // none of them ever left this closure. Falls back to the old
     // reload route if the in-page starter is unavailable.
-    function play(fromCursor) {
+    function play(fromCursor, startOverride = null) {
         if (playing) return;
         if (!fromCursor && !objects().some((o) => o.name === 'spawnPlayer')) {
             if (!confirm('No spawn placed — play anyway from the top-left?')) return;
         }
-        const start = fromCursor
+        const start = startOverride ?? (fromCursor
             ? (hoverTile && inBounds(hoverTile.x, hoverTile.y)
                 ? { x: hoverTile.x * TILE + TILE / 2, y: hoverTile.y * TILE + TILE / 2 }
                 : { x: cam.x, y: cam.y })
-            : null;
+            : null);
         try {
             localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(map));
             localStorage.setItem(PLAYMAP_KEY, JSON.stringify(map));
@@ -2266,7 +2705,12 @@ export function initEditor() {
             return;
         }
         if (e.target.matches?.('input, select, textarea')) return;
-        if (e.code === 'Escape' && (pasteArmed || stampArmed || region)) {
+        if (e.code === 'Escape' && wirePending) {
+            wirePending = null;
+            refreshButtons();
+            setStatus('wire cancelled');
+            requestRender();
+        } else if (e.code === 'Escape' && (pasteArmed || stampArmed || region)) {
             pasteArmed = false;
             stampArmed = null;
             region = null;
@@ -2295,6 +2739,7 @@ export function initEditor() {
         else if (e.code === 'KeyV') setTool('select');
         else if (e.code === 'KeyH') setTool('pan');
         else if (e.code === 'KeyM') setTool('region');
+        else if (e.code === 'KeyW') setTool('wire');
         else if (e.code === 'KeyF') flipSelection(e.shiftKey ? 'v' : 'h');
         else if (e.code === 'KeyO') toggleDesign();
         else if (e.code === 'KeyG') { showGrid = !showGrid; refreshButtons(); requestRender(); }
@@ -2332,6 +2777,23 @@ export function initEditor() {
                 blindDrops: design.blindDrops.length,
                 aggro: design.aggro.map((a) => a.name),
                 aggroSkipped: design.aggroSkipped,
+            } : null,
+            wirePending: wirePending
+                ? { name: wirePending.name, id: wirePending.id } : null,
+            wires: listWires(map).map((w) => ({
+                link: w.link,
+                sources: w.sources.map((o) => o.name),
+                targets: w.targets.map((o) => o.name),
+            })),
+            biome: mapBiome(map),
+            showFlow,
+            flow: flowStats ? {
+                estSeconds: flowStats.estSeconds,
+                enemyCount: flowStats.enemyCount,
+                blindDrops: flowStats.blindDrops,
+                unreachableSurfaces: flowStats.unreachableSurfaces,
+                warnings: flowStats.warnings,
+                text: flowRow.textContent,
             } : null,
             ghostDeaths: ghostAnalysis.deaths.length,
             ghostSlowdowns: ghostAnalysis.slowdowns.length,

@@ -35,7 +35,7 @@ export const FINISH_BOX = { w: 32, h: 192, bottom: 64 };
 export const SPAWN_ALLOWLIST = new Set([
   'spawnAegis', 'spawnBat', 'spawnBomber', 'spawnBooster', 'spawnBoss',
   'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5', 'spawnBoss6',
-  'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnCard', 'spawnCharger',
+  'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnCard', 'spawnCharger',
   'spawnCheckpoint', 'spawnCoin', 'spawnDashBuff', 'spawnDuck',
   'spawnFinishLine', 'spawnHarrier', 'spawnLaser', 'spawnMiniboss',
   'spawnNeedler', 'spawnPercher', 'spawnPlayer', 'spawnPortal', 'spawnSerpent', 'spawnShard',
@@ -43,6 +43,8 @@ export const SPAWN_ALLOWLIST = new Set([
   'spawnSwarmer', 'spawnText', 'spawnTurret', 'spawnWisp',
   'spawnSwitch', 'spawnPressurePlate', 'spawnDoor',
   'spawnMovingPlatform', 'spawnKey', 'spawnSpikes', 'spawnCrumbleFloor',
+  // Editor Studio pieces (puzzlePieces.js).
+  'spawnSpawner', 'spawnAmbushTrigger', 'spawnEncounterZone',
 ]);
 
 // Map mode (D2): Tiled custom property on the map itself,
@@ -52,6 +54,92 @@ export const SPAWN_ALLOWLIST = new Set([
 // platforms, fans, doors and portals stay legal).
 export const MAP_MODES = new Set(['adventure', 'race', 'boss']);
 
+// Editor Studio biome themes (map property biome=<id>). Mirror of
+// BIOMES in src/domStuff/editorTools.js.
+export const MAP_BIOMES = new Set([
+  'ruins', 'crystal', 'clockwork', 'ember', 'void',
+]);
+
+// Studio pieces that spawn/track enemies: race-banned like enemy
+// spawns. Mirror of STUDIO_RACE_BANNED in editorTools.js.
+export const STUDIO_RACE_BANNED = new Set([
+  'spawnSpawner', 'spawnAmbushTrigger', 'spawnEncounterZone',
+]);
+
+// Short enemy/boss types a spawner/encounter wave may name, and
+// the encounter caps. Mirrors of WIRE_ENEMY_TYPES /
+// WIRE_BOSS_TYPES / ENCOUNTER_CAPS in editorTools.js (audited by
+// tools/test_editor.mjs).
+export const WIRE_ENEMY_TYPES = new Set([
+  'duck', 'bat', 'charger', 'bomber', 'turret', 'spitter',
+  'swarmer', 'splitter', 'harrier', 'aegis', 'wisp', 'needler',
+  'percher', 'serpent', 'bellcrab', 'strider', 'spool', 'cinder',
+  'tick', 'gloam', 'clapper', 'mirrorling', 'latch', 'sunman',
+]);
+export const WIRE_BOSS_TYPES = new Set([
+  'boss', 'miniboss',
+  ...Array.from({ length: 23 }, (_, i) => `boss${i + 2}`),
+]);
+export const ENCOUNTER_CAPS = {
+  waves: 5, perWave: 12, total: 30, bosses: 2,
+  zones: 8, spawners: 32, ambushes: 16,
+};
+
+// Strict waves-spec parse ("duck:3,turret;boss9"): returns
+// {waves,total,bosses} or {error}. Same grammar/caps as
+// parseEncounterWaves in editorTools.js.
+export function parseEncounterWaves(spec) {
+  if (typeof spec !== 'string' || !spec.trim()) {
+    return { error: 'encounter waves spec is empty' };
+  }
+  if (spec.length > 128) return { error: 'encounter waves spec too long' };
+  const waveStrs = spec.split(';').map((x) => x.trim()).filter(Boolean);
+  if (!waveStrs.length) return { error: 'encounter waves spec is empty' };
+  if (waveStrs.length > ENCOUNTER_CAPS.waves) {
+    return { error: `too many encounter waves (max ${ENCOUNTER_CAPS.waves})` };
+  }
+  const waves = [];
+  let total = 0;
+  let bosses = 0;
+  for (const waveStr of waveStrs) {
+    const wave = [];
+    let waveTotal = 0;
+    for (const token of waveStr.split(',').map((x) => x.trim()).filter(Boolean)) {
+      const m = token.match(/^([a-z][a-z0-9]*)(?::(\d{1,2}))?$/);
+      if (!m) return { error: `bad encounter wave token: ${token.slice(0, 24)}` };
+      const type = m[1];
+      const boss = WIRE_BOSS_TYPES.has(type);
+      if (!boss && !WIRE_ENEMY_TYPES.has(type)) {
+        return { error: `unknown encounter enemy type: ${type.slice(0, 24)}` };
+      }
+      const count = m[2] === undefined ? 1 : Number(m[2]);
+      if (!Number.isInteger(count) || count < 1
+          || count > ENCOUNTER_CAPS.perWave) {
+        return { error: `encounter count for ${type} out of range` };
+      }
+      if (boss && count > 1) {
+        return { error: `encounter boss ${type} count must be 1` };
+      }
+      wave.push({ type, count, boss });
+      waveTotal += count;
+      total += count;
+      if (boss) bosses += count;
+    }
+    if (!wave.length) return { error: 'empty encounter wave' };
+    if (waveTotal > ENCOUNTER_CAPS.perWave) {
+      return { error: `encounter wave too big (max ${ENCOUNTER_CAPS.perWave})` };
+    }
+    waves.push(wave);
+  }
+  if (total > ENCOUNTER_CAPS.total) {
+    return { error: `too many encounter enemies (max ${ENCOUNTER_CAPS.total})` };
+  }
+  if (bosses > ENCOUNTER_CAPS.bosses) {
+    return { error: `too many encounter bosses (max ${ENCOUNTER_CAPS.bosses})` };
+  }
+  return { waves, total, bosses };
+}
+
 // Enemy/boss spawn names banned from race maps. Keep in sync with
 // the mirror in src/scenes/_basegame.js (game-side spawn gate)
 // and src/domStuff/editor.js (palette/lint).
@@ -59,11 +147,11 @@ export const ENEMY_SPAWN_NAMES = new Set([
   'spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
   'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
   'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder',
-  'spawnTick', 'spawnGloam',
+  'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch',
   'spawnSunman', 'spawnMiniboss',
   'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
   'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
-  'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21',
+  'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24',
 ]);
 
 // Read the map mode. Returns {mode} (absent = 'adventure') or
@@ -72,6 +160,11 @@ export function readMapMode(map) {
   if (map.properties === undefined) return { mode: 'adventure' };
   if (!Array.isArray(map.properties) || map.properties.length > 20) {
     return { error: 'map properties malformed' };
+  }
+  const biomeProp = map.properties.find(
+    (p) => isPlainObject(p) && p.name === 'biome');
+  if (biomeProp && !MAP_BIOMES.has(biomeProp.value)) {
+    return { error: `unknown map biome: ${String(biomeProp.value).slice(0, 40)}` };
   }
   const prop = map.properties.find(
     (p) => isPlainObject(p) && p.name === 'mode');
@@ -233,9 +326,13 @@ export function validateMapStructure(map) {
   let finish = null;
   let portalCount = 0;
   let boosterCount = 0;
-  const signalLinks = new Set(); // switch/plate links
+  let spawnerCount = 0;
+  let ambushCount = 0;
+  let encounterCount = 0;
+  const signalLinks = new Set(); // switch/plate/ambush/encounter links
   const keyLinks = new Set();
   const doors = [];
+  const wiredTargets = []; // {name, link, invert} spawner/spikes/laser
   for (const obj of objects) {
     if (!isPlainObject(obj) || typeof obj.name !== 'string'
         || !SPAWN_ALLOWLIST.has(obj.name)) {
@@ -243,6 +340,9 @@ export function validateMapStructure(map) {
     }
     if (mode === 'race' && ENEMY_SPAWN_NAMES.has(obj.name)) {
       return { error: 'race maps cannot contain enemies or bosses' };
+    }
+    if (mode === 'race' && STUDIO_RACE_BANNED.has(obj.name)) {
+      return { error: 'race maps cannot contain spawners, ambush triggers or encounter zones' };
     }
     if (!Number.isFinite(obj.x) || !Number.isFinite(obj.y)
         || obj.x < 0 || obj.x > width * TILE
@@ -281,6 +381,74 @@ export function validateMapStructure(map) {
     } else if (obj.name === 'spawnDoor') {
       doors.push(objProps(obj));
     }
+    // Editor Studio pieces: field allowlists + caps. Every new
+    // field is checked here; the runtime clamps again.
+    const props = objProps(obj);
+    const intIn = (v, lo, hi) => Number.isInteger(Number(v))
+      && Number(v) >= lo && Number(v) <= hi;
+    if (obj.name === 'spawnSpawner') {
+      spawnerCount++;
+      const enemy = String(props.enemy ?? 'duck');
+      if (!WIRE_ENEMY_TYPES.has(enemy) && !WIRE_BOSS_TYPES.has(enemy)) {
+        return { error: `spawner enemy type not allowed: ${enemy.slice(0, 24)}` };
+      }
+      const maxCount = WIRE_BOSS_TYPES.has(enemy) ? 1 : 8;
+      if (props.count !== undefined && !intIn(props.count, 1, maxCount)) {
+        return { error: `spawner count must be 1..${maxCount}` };
+      }
+      if (props.interval !== undefined
+          && !(Number.isFinite(Number(props.interval))
+            && Number(props.interval) >= 0 && Number(props.interval) <= 10)) {
+        return { error: 'spawner interval must be 0..10 seconds' };
+      }
+      wiredTargets.push({ name: obj.name, link: sanitizeLink(props.link), invert: false });
+    } else if (obj.name === 'spawnAmbushTrigger') {
+      ambushCount++;
+      if (props.width !== undefined && !intIn(props.width, 2, 40)) {
+        return { error: 'ambush trigger width must be 2..40 tiles' };
+      }
+      if (props.height !== undefined && !intIn(props.height, 2, 24)) {
+        return { error: 'ambush trigger height must be 2..24 tiles' };
+      }
+      signalLinks.add(sanitizeLink(props.link));
+    } else if (obj.name === 'spawnEncounterZone') {
+      encounterCount++;
+      if (props.width !== undefined && !intIn(props.width, 2, 40)) {
+        return { error: 'encounter zone width must be 2..40 tiles' };
+      }
+      if (props.height !== undefined && !intIn(props.height, 2, 20)) {
+        return { error: 'encounter zone height must be 2..20 tiles' };
+      }
+      const parsed = parseEncounterWaves(props.waves);
+      if (parsed.error) return { error: parsed.error };
+      // Link is optional (empty = no wire out of the zone).
+      if (props.link) signalLinks.add(sanitizeLink(props.link));
+    } else if ((obj.name === 'spawnSpikes' || obj.name === 'spawnLaser')
+        && props.link) {
+      wiredTargets.push({
+        name: obj.name,
+        link: sanitizeLink(props.link),
+        invert: props.invert === true || props.invert === 'true'
+          || props.invert === 1,
+      });
+    }
+  }
+  if (spawnerCount > ENCOUNTER_CAPS.spawners) {
+    return { error: `too many spawners (max ${ENCOUNTER_CAPS.spawners})` };
+  }
+  if (ambushCount > ENCOUNTER_CAPS.ambushes) {
+    return { error: `too many ambush triggers (max ${ENCOUNTER_CAPS.ambushes})` };
+  }
+  if (encounterCount > ENCOUNTER_CAPS.zones) {
+    return { error: `too many encounter zones (max ${ENCOUNTER_CAPS.zones})` };
+  }
+  // A wired target whose link nothing drives is dead content
+  // (spawner never fires, hazard never live) — reject, except an
+  // inverted hazard, which is live while its (absent) link is off.
+  for (const target of wiredTargets) {
+    if (!signalLinks.has(target.link) && !target.invert) {
+      return { error: `${target.name} link has no switch, plate, ambush trigger or encounter zone: ${target.link}` };
+    }
   }
   if (portalCount > MAX_PORTALS) {
     return { error: `too many portals (max ${MAX_PORTALS})` };
@@ -298,7 +466,7 @@ export function validateMapStructure(map) {
         return { error: `locked door has no matching key: ${keyId}` };
       }
     } else if (!signalLinks.has(sanitizeLink(props.link))) {
-      return { error: `door link has no switch or pressure plate: ${sanitizeLink(props.link)}` };
+      return { error: `door link has no switch, pressure plate, ambush trigger or encounter zone: ${sanitizeLink(props.link)}` };
     }
   }
   if (!spawn) return { error: 'map needs a spawn (spawnPlayer)' };

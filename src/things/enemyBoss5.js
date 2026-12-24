@@ -618,13 +618,13 @@ export default class Boss5 extends BaseEnemy {
 
     // ---------- damage ----------
 
-    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false) {
+    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false, source = null) {
         const hittable = this.isRemote ? this.shieldDown : (this.exposed || this.overloading);
         if (!hittable) {
             this.clink();
             return false;
         }
-        return super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile);
+        return super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile, source);
     }
 
     clink() {

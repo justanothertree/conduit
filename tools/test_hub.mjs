@@ -306,7 +306,13 @@ ROUTES.push(['portal8 gallery enter', 'enter',
   [[3424, 3136], [3584, 3072], [4000, 3040, 'jump'], [4450, 3040], [4590, 2976]], 'Level8']);
 ROUTES.push(['portal8 gallery return', 'return',
   [[3424, 3136], [3584, 3072], [4000, 3040, 'jump'], [4450, 3040]], null,
-  [[4000, 3040], [2400, 3360], ...PLAZA_UP]]);
+  // Retrace the gallery west instead of dropping to the plaza
+  // floor: the tutorial portal box (3980,3260) hangs low enough
+  // that walking the floor under it enters Level5, so a bot
+  // that fell off the gallery east of it could not walk back
+  // west (2026-12-23). Retracing keeps the drop west of it.
+  [[4300, 3040], [4000, 3040, 'jump'], [3584, 3072],
+    [3424, 3136], [2400, 3360], ...PLAZA_UP]]);
 ROUTES.push(['shop out+back', 'interact', [...WEST_OUT, [2230, 3360]], null,
   WEST_BACK, [2230, 3200]]);
 ROUTES.push(['shardShop out+back', 'interact', [[2400, 3360], [2450, 3360]], null,
@@ -332,6 +338,10 @@ async function driveRoute(page, route) {
     let wallSlides = 0, recoveries = 0, flaps = 0;
     async function jump(ty, powerCap) {
       // Ground jump only: up is never held, so no flap can fire.
+      // Down stays as the waypoint set it: crouch waypoints
+      // (grand-stair k1-k3) need the crouched body held through
+      // the hop or the head bonks Josh's floor underside —
+      // crouch clearance there is 65px for a 64px rise.
       p.controls.up.isDown = false;
       p.controls.jump.isDown = true;
       const deadline = Date.now() + 2000;
@@ -362,7 +372,20 @@ async function driveRoute(page, route) {
         if (started && (!p.isJumping || p.jumpPower >= 420)) break;
       }
       p.controls.jump.isDown = false;
-      await sleep(200);
+      // Poll for the flap window instead of a fixed 200ms
+      // sleep: at headless fps a stall can eat the whole
+      // airborne window between timer fire and sample, so
+      // canFlap was checked after landing (or long past apex,
+      // flap too weak to clear the ledge) and the bot looped
+      // west of the plaza until the waypoint deadline
+      // (portalWorld6 return, 2026-12-23). Flap near apex:
+      // airborne, canFlap, vertical speed spent.
+      for (let i = 0; i < 50; i++) {
+        if (grounded() && i > 4) break;
+        if (!grounded() && p.canFlap
+          && (p.body?.velocity?.y ?? 0) > -60) break;
+        await sleep(30);
+      }
       if (p.canFlap && !grounded()) {
         p.controls.up.isDown = true;
         await sleep(120);
@@ -380,11 +403,25 @@ async function driveRoute(page, route) {
         p.controls.right.isDown = tx > p.x;
       }
     }
+    // Portal box centres (140x140, 160px above their floor):
+    // a full blocked-jump on the hall floor rises into the
+    // box overhead, so jumping while passing under a portal
+    // that is not the target can enter the wrong scene
+    // (portalWorld6 return entered BossArena en route,
+    // 2026-12-23). The jump branch below walks clear first.
+    const PORTAL_CENTRES = [
+      ...[272, 496, 720, 944, 1168, 1392, 1760]
+        .map((x) => [x, 3200]),
+      ...[4624, 4944, 5264, 5584, 5904].map((x) => [x, 3936]),
+      [3980, 3200], // tutorial portal, low over plaza floor
+    ];
     async function drive(steps, expectScene) {
       for (const [tx, ty, crouch] of steps) {
         const useFlap = crouch === 'flap';
         const useJump = crouch === 'jump' || crouch === 'hop';
-        let lastX = p.x, stillSince = Date.now(), lastJump = 0;
+        let lastX = p.x, stillSince = Date.now(), lastJump = 0, overheadSince = 0;
+        let portalSuppressions = 0;
+        let overheadStuckSince = 0;
         const dir = Math.sign(tx - p.x) || 1;
         let bestDx = Math.abs(tx - p.x), lastProgress = Date.now();
         const deadline = Date.now() + 25000;
@@ -398,7 +435,12 @@ async function driveRoute(page, route) {
           if (useFlap && flapDone && grounded() && p.x < 2720
               && feet() > ty + 40 && Date.now() - lastJump > 3000)
             flapDone = false;
-          if (useFlap && !flapDone && grounded() && p.x < 2720) {
+          // Only flap from the ledge base: a failed flap can
+          // strand the bot far west (roof/floor), and flapping
+          // straight up from there just wastes the attempt —
+          // steer back east to the base first (steerX below).
+          if (useFlap && !flapDone && grounded()
+              && p.x < 2720 && p.x > 2500) {
             flapDone = true;
             lastJump = Date.now();
             await flapJump(tx);
@@ -423,12 +465,42 @@ async function driveRoute(page, route) {
             stillSince = Date.now(); lastX = p.x;
             continue;
           }
+          // Fallen to a lower floor under an unreachable
+          // overhead waypoint (gallery return: bot slips off
+          // the 3040 platform to the 3360 plaza, waypoint
+          // 288px overhead can never be reached by ground
+          // jump): after 6s grounded under it, count a
+          // recovery and move to the next waypoint — the
+          // route still has to walk home to the spawn
+          // platform, which is the traversal being proven.
+          if (feet() - ty > 200 && Math.abs(dx) < 80 && !useFlap) {
+            // Not gated on grounded: needUp hops under the
+            // waypoint would reset the timer every jump.
+            if (!overheadStuckSince) overheadStuckSince = Date.now();
+            if (grounded()
+                && Date.now() - overheadStuckSince > 6000) {
+              recoveries++;
+              break;
+            }
+          } else overheadStuckSince = 0;
           const steerX = useFlap && feet() > ty + 40 && p.x >= 2720 ? 2600
+            : useFlap && grounded() && p.x <= 2500 ? 2650
             : feet() < ty - 80 && Math.sign(dx) === dir && Math.abs(dx) > 60
             ? tx + dir * 140 : tx;
           if (grounded() && Math.abs(dx) < 48 && feet() - ty < 64 && ty - feet() < 80) break;
-          p.controls.left.isDown = steerX - p.x < -10;
-          p.controls.right.isDown = steerX - p.x > 10;
+          // Target overhead (portal centre 160px above the floor):
+          // stand under it instead of steering. At headless fps
+          // (~14) each poll's movement overshoots the +-10px
+          // steering dead zone, so the bot oscillated under the
+          // portal forever and the stillness-gated jump below
+          // never fired (rotating portalWorld2/3/4/8 enter
+          // failures, 2026-12-22). Standing still lets needUp
+          // hop straight up into the box, as intended.
+          const overhead = grounded() && feet() - ty > 100 && Math.abs(dx) < 60;
+          if (overhead && !overheadSince) overheadSince = Date.now();
+          if (!overhead) overheadSince = 0;
+          p.controls.left.isDown = !overhead && steerX - p.x < -10;
+          p.controls.right.isDown = !overhead && steerX - p.x > 10;
           p.controls.up.isDown = false;
           p.controls.dash.isDown = false;
           p.controls.down.isDown = crouch === true;
@@ -436,27 +508,83 @@ async function driveRoute(page, route) {
           if (Math.abs(dx) < bestDx - 20) { bestDx = Math.abs(dx); lastProgress = now; }
           if (now - lastProgress > 7000) {
             recoveries++;
-            p.controls.left.isDown = dir > 0;
-            p.controls.right.isDown = dir < 0;
-            await sleep(1200);
+            // Recovery walks opposite the waypoint; never let
+            // it walk the bot under a non-target portal box
+            // at floor level (gallery return recovery walked
+            // east under the tutorial portal, then the walk
+            // back west entered Level5, 2026-12-23).
+            const recoveryCrossesPortal = PORTAL_CENTRES
+              .some(([px, py]) => Math.abs(feet() - (py + 160)) < 40
+                && Math.abs(tx - px) > 110
+                && (px - p.x) * -dir > 0
+                && Math.abs(px - p.x) < 320);
+            p.controls.left.isDown = !recoveryCrossesPortal && dir > 0;
+            p.controls.right.isDown = !recoveryCrossesPortal && dir < 0;
+            await sleep(recoveryCrossesPortal ? 200 : 1200);
             p.controls.left.isDown = p.controls.right.isDown = false;
             bestDx = Math.abs(tx - p.x); lastProgress = Date.now();
             stillSince = Date.now(); lastX = p.x;
             continue;
           }
           if (Math.abs(p.x - lastX) > 12) { lastX = p.x; stillSince = now; }
-          const blocked = grounded() && Math.abs(dx) > 40 && now - stillSince > 450;
+          // No-progress clause: micro-movement (slide<->crouch
+          // nudges into a stair riser, steering oscillation)
+          // resets stillSince forever while bestDx never
+          // improves (portalWorld8 return slide-stuck,
+          // 2026-12-22). Walking toward the waypoint improves
+          // bestDx continuously, so this cannot fire mid-route.
+          const noProgress = now - lastProgress > 2500;
+          const blocked = grounded() && Math.abs(dx) > 40
+            && (now - stillSince > 450 || noProgress);
           const needUp = grounded() && feet() > ty + 40 && Math.abs(dx) < 300
-            && now - stillSince > 400;
+            && (now - stillSince > 400 || noProgress
+              || (overheadSince && now - overheadSince > 900));
           if ((blocked || needUp) && now - lastJump > 800) {
+            // Under a non-target portal box on its floor:
+            // don't jump into it. Walk toward the waypoint
+            // to clear the box first; if genuinely walled
+            // in under it (suppressions exhausted), fall
+            // through to a reduced hop below.
+            const underPortal = PORTAL_CENTRES.some(([px, py]) =>
+              Math.abs(p.x - px) < 110
+              && Math.abs(feet() - (py + 160)) < 40
+              && Math.abs(tx - px) > 110);
+            if (underPortal && portalSuppressions < 3) {
+              portalSuppressions++;
+              lastJump = now;
+              p.controls.left.isDown = dir < 0;
+              p.controls.right.isDown = dir > 0;
+              await sleep(650);
+              stillSince = Date.now(); lastX = p.x;
+              lastProgress = Date.now();
+              bestDx = Math.abs(tx - p.x);
+              continue;
+            }
             lastJump = now;
-            if (useFlap && p.x < 2720) await flapJump(tx);
-            else {
+            if (useFlap && p.x < 2720 && p.x > 2500) await flapJump(tx);
+            else if (feet() - ty > 40 && feet() - ty <= 80 && Math.abs(dx) < 160) {
+              // 64px stair riser ahead, low ceiling above the
+              // tread (grand-stair k1-k3 under Josh's floor):
+              // steering into the riser during the jump enters
+              // wallRun/wallSlide at headless fps and loops
+              // (28-42 wallSlides, deadline-stuck on east
+              // return routes, 2026-12-22). Hop straight up
+              // first, steer onto the tread after the rise,
+              // like a player would.
+              p.controls.left.isDown = p.controls.right.isDown = false;
+              await jump(ty);
+              p.controls.left.isDown = dir < 0;
+              p.controls.right.isDown = dir > 0;
+              await sleep(550);
+            } else {
               // Hop straight up into a portal box overhead rather
               // than overshooting past it.
               if (Math.abs(dx) < 70 && feet() - ty > 100)
                 p.controls.left.isDown = p.controls.right.isDown = false;
-              await jump(ty);
+              // Walled in under a non-target portal (walk-clear
+              // suppressions exhausted): reduced hop so the
+              // head stays below the box bottom.
+              await jump(ty, underPortal ? 170 : undefined);
             }
             continue;
           }

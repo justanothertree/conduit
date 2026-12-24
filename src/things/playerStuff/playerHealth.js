@@ -9,6 +9,10 @@ import { world3PickDamageTakenMult } from "../world3Picks.js";
 import { world6ModDamageTakenMult } from "../world6Mods.js";
 import { relicDamageTakenMult } from "../relics.js";
 import { arenaDamageTakenMult } from "../arenaMods.js";
+import { perkDamageTakenMult } from "../waveDraft.js";
+import { absorbWaveShield, onWavePerkPlayerHit }
+    from "../wavePerkRuntime.js";
+import { notifyPlayerDamaged } from "../synergyRuntime.js";
 
 export function playerAdjustHealth(player, amount) {
 
@@ -50,8 +54,16 @@ export function playerTakeDamage(player, x, y, damage, stunDuration, actor) {
         ? Math.max(1, Math.round(damage * world3PickDamageTakenMult()
             * world6ModDamageTakenMult(player.scene)
             * relicDamageTakenMult(player.scene)
-            * arenaDamageTakenMult(player.scene)))
+            * arenaDamageTakenMult(player.scene)
+            // Wave Draft Pick Bulwark (wave-run only; exactly 1
+            // without scene.wavePerks). Min-1 still applies.
+            * perkDamageTakenMult(player.scene)))
         : 0;
+    // Wave Draft Pick shield pool absorbs post-multiplier
+    // damage before health. Fully absorbed = 0 health damage
+    // (feedback/knockback below still run; shield is HP, not
+    // i-frames, and never touches movement).
+    if (damage > 0) damage = absorbWaveShield(player, damage);
 
     player.hitCD = true;
     player.setTint('0xFF0000');
@@ -114,6 +126,15 @@ export function playerTakeDamage(player, x, y, damage, stunDuration, actor) {
     }
 
     player.updateMoney(-damage);
+
+    // Thornplate Sigil (trigger relic): a landed damaging hit
+    // novas thorns. Budget-shared in the proc engine; inert on
+    // leaderboard maps (synergyRuntime gate).
+    if (damage > 0 && player.alive) {
+        notifyPlayerDamaged(player.scene);
+        // Wave Draft Pick Thorn Nova (wave-run only).
+        onWavePerkPlayerHit(player.scene);
+    }
 
     player.makeScreenFlash();
     playSound(player.scene, player.damageSound);

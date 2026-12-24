@@ -29,6 +29,12 @@ import Boss20 from "./enemyBoss20.js"
 import Tick from "./enemyTick.js"
 import Boss21 from "./enemyBoss21.js"
 import Gloam from "./enemyGloam.js"
+import Boss22 from "./enemyBoss22.js"
+import Clapper from "./enemyClapper.js"
+import Boss23 from "./enemyBoss23.js"
+import Mirrorling from "./enemyMirrorling.js"
+import Boss24 from "./enemyBoss24.js"
+import Latch from "./enemyLatch.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
 import Charger from "./enemyCharger.js"
@@ -53,10 +59,13 @@ import CardPickup from "./cardPickup.js";
 import Shard from "./shard.js";
 import GameManager from "./GameManager.js";
 import { BESTIARY_BY_KEY, recordBestiaryKill } from "./bestiary.js";
+import { onWavePerkKill } from "./wavePerkRuntime.js";
 import { spawnDeathBurst } from "./combatFeel.js";
+import { playCombatCue } from "./combatAudio.js";
 import {
     PuzzleSwitch, PressurePlate, PuzzleDoor, MovingPlatform,
     PuzzleKey, SpikeTrap, CrumbleFloor,
+    EnemySpawner, AmbushTrigger, EncounterZone,
 } from "./puzzlePieces.js";
 
 // The 23 physics groups, one table row each: [property, classType,
@@ -127,6 +136,18 @@ const GROUP_DEFS = [
     ['boss21Group', Boss21, { allowGravity: false }, 'enemyHit', true, false],
     // Gloam: gravity ground enemy, walls on so it plants on floors.
     ['gloamGroup', Gloam, {}, 'enemyHit', true, true],
+    // Tollkeeper floats on its chains like the Lamplighter.
+    ['boss22Group', Boss22, { allowGravity: false }, 'enemyHit', true, false],
+    // Clapper: gravity ground enemy, walls on so it plants on floors.
+    ['clapperGroup', Clapper, {}, 'enemyHit', true, true],
+    // Mirrorwright floats on its chains like the Tollkeeper.
+    ['boss23Group', Boss23, { allowGravity: false }, 'enemyHit', true, false],
+    // Mirrorling: gravity ground enemy, walls on so it plants on floors.
+    ['mirrorlingGroup', Mirrorling, {}, 'enemyHit', true, true],
+    // Gatewright floats on its chains like the Mirrorwright.
+    ['boss24Group', Boss24, { allowGravity: false }, 'enemyHit', true, false],
+    // Latch: gravity ground enemy, walls on so it plants on floors.
+    ['latchGroup', Latch, {}, 'enemyHit', true, true],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
     ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
@@ -192,6 +213,12 @@ const REMOTE_SPAWNS = [
     ['tick', 'spawnTick', true],
     ['boss21', 'spawnBoss21', false],
     ['gloam', 'spawnGloam', true],
+    ['boss22', 'spawnBoss22', false],
+    ['clapper', 'spawnClapper', true],
+    ['boss23', 'spawnBoss23', false],
+    ['mirrorling', 'spawnMirrorling', true],
+    ['boss24', 'spawnBoss24', false],
+    ['latch', 'spawnLatch', true],
     ['miniboss', 'spawnMiniboss', false],
 ];
 
@@ -269,11 +296,31 @@ export default class SpawnManager {
             const entry = BESTIARY_BY_KEY[key];
             if (entry && !this._bestiaryCounted) {
                 this._bestiaryCounted = true;
+                // Wave Draft Pick kill credit (shield-on-kill /
+                // siphon): same every-client-present policy as
+                // bestiary credit below; inert outside wave runs
+                // (scene.wavePerks gate in the runtime).
+                onWavePerkKill(scene);
                 // Death burst for every client present, editor
                 // included (visual only). Colour from the book.
+                // Splitter gets the big burst too (Pillar 7): it
+                // is the bulky classic and two swarmers pop out
+                // of the same point.
                 spawnDeathBurst(scene, this.x, this.y,
                     parseInt(entry.color.slice(1), 16),
-                    entry.kind === 'boss');
+                    entry.kind === 'boss' || key === 'splitter');
+                // Procedural death pop under the burst, and the
+                // no-hit chime when a boss dies on a clean fight
+                // clock (same took-hit tracking the bestiary
+                // badge uses; every client present judges its
+                // own player, guests included).
+                playCombatCue(scene, 'deathPop',
+                    { big: entry.kind === 'boss' });
+                if (entry.kind === 'boss'
+                    && this._bestiaryFightStartAt != null
+                    && !this._bestiaryTookHit) {
+                    playCombatCue(scene, 'noHitChime');
+                }
                 const untrusted = scene?.editorPlaytest
                     && !scene?.bossArena;
                 if (!untrusted) {
@@ -321,6 +368,24 @@ export default class SpawnManager {
         return takesHealth
             ? this[method](x, y, null, hp, true, netId)
             : this[method](x, y, null, true, netId);
+    }
+
+    // Host-side wired spawn (Editor Studio spawner/encounter):
+    // like spawnRemote but a REAL local enemy (isRemote=false)
+    // under a caller-chosen unique netId, so the host broadcast
+    // puppets it on guests. Type must be a REMOTE_SPAWNS row (or
+    // 'swarmer', whose pack spawn registers each member).
+    spawnWired(type, x, y, netId) {
+        if (type === 'swarmer') {
+            return this._spawnPooledEnemy(
+                this.swarmerGroup, Swarmer, 'swarmer', x, y, 3, false, netId);
+        }
+        const row = REMOTE_SPAWNS.find(([t]) => t === type);
+        if (!row) return null;
+        const [, method, takesHealth] = row;
+        return takesHealth
+            ? this[method](x, y, null, undefined, false, netId)
+            : this[method](x, y, null, false, netId);
     }
 
     // One swarmer pack member, for the remote path only (see
@@ -586,6 +651,21 @@ export default class SpawnManager {
         return this._spawnBoss(this.boss21Group, 'boss21', x, y, obj, Boss21.MAX_HEALTH, 'boss21RewardPaid', isRemote, id);
     }
 
+    // The Tollkeeper (Boss Arena/editor: gapped arc bands + bell window, no relic).
+    spawnBoss22(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss22Group, 'boss22', x, y, obj, Boss22.MAX_HEALTH, 'boss22RewardPaid', isRemote, id);
+    }
+
+    // The Mirrorwright (Boss Arena/editor: slash + mirrored echo + mirror window, no relic).
+    spawnBoss23(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss23Group, 'boss23', x, y, obj, Boss23.MAX_HEALTH, 'boss23RewardPaid', isRemote, id);
+    }
+
+    // The Gatewright (Boss Arena/editor: gapped gate bands + raised-gate window, no relic).
+    spawnBoss24(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss24Group, 'boss24', x, y, obj, Boss24.MAX_HEALTH, 'boss24RewardPaid', isRemote, id);
+    }
+
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —
     // bomb spreads, then aimed fans). A per-run set piece guarding the
     // antechamber before the Iron Warden — unlike regular bombers it does
@@ -796,6 +876,24 @@ export default class SpawnManager {
         return this._spawnPooledFromProps(this.gloamGroup, Gloam, 'gloam', x, y, obj, health, isRemote, id);
     }
 
+    // Tollkeeper signature enemy: dashed arc band, snap, recoil
+    // punish window (Clapper class).
+    spawnClapper(x, y, obj, health = 24, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.clapperGroup, Clapper, 'clapper', x, y, obj, health, isRemote, id);
+    }
+
+    // Mirrorwright signature enemy: dashed column + mirrored
+    // echo column, recoil punish window (Mirrorling class).
+    spawnMirrorling(x, y, obj, health = 22, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.mirrorlingGroup, Mirrorling, 'mirrorling', x, y, obj, health, isRemote, id);
+    }
+
+    // Gatewright signature enemy: dashed head-height bar, snap,
+    // recoil punish window (Latch class).
+    spawnLatch(x, y, obj, health = 24, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.latchGroup, Latch, 'latch', x, y, obj, health, isRemote, id);
+    }
+
     // One swarmer, for the splitter's death split (see Splitter.die):
     // the pack spawn makes three, the split needs exactly one per side.
     // Local (host) spawn — the remote path has spawnSwarmerMember.
@@ -914,6 +1012,10 @@ export default class SpawnManager {
     spawnKey(x, y, obj) { new PuzzleKey(this.scene, x, y, obj); }
     spawnSpikes(x, y, obj) { new SpikeTrap(this.scene, x, y, obj); }
     spawnCrumbleFloor(x, y, obj) { new CrumbleFloor(this.scene, x, y, obj); }
+    // Editor Studio pieces (puzzlePieces.js).
+    spawnSpawner(x, y, obj) { new EnemySpawner(this.scene, x, y, obj); }
+    spawnAmbushTrigger(x, y, obj) { new AmbushTrigger(this.scene, x, y, obj); }
+    spawnEncounterZone(x, y, obj) { new EncounterZone(this.scene, x, y, obj); }
 
     spawnCard(x, y, obj, type = null, value = null) {
         const props = getProperty(obj);

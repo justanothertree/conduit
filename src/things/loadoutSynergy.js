@@ -1,150 +1,390 @@
-// loadoutSynergy.js — synergy callouts for the loadout panel
-// and the Boss Arena lobby swap. Pure logic, no DOM/CSS, so
-// tools can exercise it in node.
+// loadoutSynergy.js — REAL loadout synergies (Pillar 2).
 //
-// Callouts are DESCRIPTIVE, not hidden bonuses: every effect
-// named here is the relic/mod/weapon behaviour that already
-// exists (relics.js multipliers, weapon identities). No new
-// stacking is introduced, so the worst-pair damage cap
-// (Sniper Lens + Floodwarden Seal = x1.21, tools/
-// relic_balance.mjs) is untouched by anything in this file.
-
+// Weapon+weapon and weapon+relic combos with distinct combat
+// payoffs, plus the four trigger relics' proc logic. This file
+// is pure logic (no Phaser/DOM imports) so tools can exercise
+// the engine in node; src/things/synergyRuntime.js executes the
+// proc descriptors the engine returns (damage, sparks, HUD
+// badge) against a live scene.
+//
+// ENFORCED DAMAGE BOUND (provisional numbers, Evan to tune):
+// relic pair stacking is untouched (worst pair Sniper Lens +
+// Floodwarden Seal = x1.2096, tools/relic_balance.mjs). Proc
+// damage from synergies + trigger relics is hard-bounded:
+//   * one shared damage-proc budget: at most one damage proc
+//     per PROC_BUDGET_MS (3000ms) across ALL synergies/relics,
+//   * proc damage <= 3 base (Overcharge Cell 4, count-gated),
+//   * proc damage scales with money damageScaling only — never
+//     with relic/shard multipliers, so it cannot compound the
+//     x1.2096 pair.
+// Worst sustained proc DPS is therefore 4/3s = 1.33 against the
+// 18 DPS baseline model: worst pair + synergy + trigger relic
+// <= x1.2096 + 0.074 = x1.284 effective. The sim in
+// tools/relic_balance.mjs computes and pins this bound.
+// Non-damage procs (stun/heal/refund) have their own longer
+// shared ICD and deal no damage.
+//
+// No synergy or trigger touches player movement/physics, ever.
+// Synergies and trigger relics are inert on race / community /
+// Daily maps (leaderboard fairness, same gate as relics).
 import { weaponLabel } from '../weapons/weaponDefs.js';
 
-// Weapon-pair identities: [keyA, keyB, callout]. Order-free.
-const PAIRS = [
-    ['prismlance', 'chakram',
-        'Lance + Chakram: the chakram sweeps the pack while you '
-        + 'line the full-charge beam through it.'],
-    ['prismlance', 'sword',
-        'Lance + Sword: beam the punish window from range, '
-        + 'sword it up close — same window, two distances.'],
-    ['prismlance', 'whip',
-        'Lance + Whip: grapple to a firing perch, then charge '
-        + 'the beam from safety.'],
-    ['prismlance', 'darkorb',
-        'Lance + Dark Orb: orb pressure forces movement; the '
-        + 'beam punishes the line they flee along.'],
-    ['prismlance', 'shurikan',
-        'Lance + Shurikan: shurikans clean up what the beam '
-        + 'pierced but did not finish.'],
-    ['chakram', 'shurikan',
-        'Chakram + Shurikan: two multi-target throws — chain '
-        + 'hops plus a two-pass arc cover a whole room.'],
-    ['chakram', 'sword',
-        'Chakram + Sword: throw the arc, sword the survivors '
-        + 'as the chakram comes back through them.'],
-    ['chakram', 'darkorb',
-        'Chakram + Dark Orb: both weapons keep working while '
-        + 'you reposition — throw, guide, catch.'],
-    ['chakram', 'whip',
-        'Chakram + Whip: grapple across the return line so the '
-        + 'second pass crosses fresh targets.'],
-    ['sword', 'shurikan',
-        'Sword + Shurikan: the classic pair — chain the pack, '
-        + 'sword the punish window.'],
-    ['sword', 'darkorb',
-        'Sword + Dark Orb: orb zoning buys the space to '
-        + 'sword safely.'],
-    ['sword', 'whip',
-        'Sword + Whip: grapple in, sword, grapple out.'],
-    ['shurikan', 'darkorb',
-        'Shurikan + Dark Orb: ranged pressure from two angles '
-        + 'at once.'],
-    ['shurikan', 'whip',
-        'Shurikan + Whip: throw from the perch the whip '
-        + 'reaches.'],
-    ['darkorb', 'whip',
-        'Dark Orb + Whip: guide the orb from wherever the '
-        + 'grapple leaves you.'],
+export const PROC_BUDGET_MS = 3000;   // provisional
+export const PROC_DAMAGE_CAP = 3;     // provisional base damage
+export const SUPPORT_BUDGET_MS = 4000; // provisional, non-damage
+
+// Sources that never count toward proc triggers: aura ticks,
+// chain hops, arc/pulse ticks, echo rings, and proc damage
+// itself (procs never chain procs).
+export const NON_TRIGGER_SOURCES = new Set([
+    'zap', 'chain', 'voltaicarc', 'echoring', 'synergy', 'relic',
+]);
+
+// Pair synergies. trigger 'alternate': hit the same enemy with
+// the other slot's weapon within windowMs of the first hit.
+// trigger 'anchored': hit an enemy carrying a coil anchor with
+// the non-coil weapon. effect kinds are executed by the runtime:
+// damage (to the enemy), nova (around the enemy, ring rules),
+// arc (nearest other enemy, LOS), stun, heal, refund (other
+// slot cooldown), anchorPulse (force a coil pulse).
+export const PAIR_SYNERGIES = [
+    { id: 'stormbarrage', name: 'Storm Barrage',
+      pair: ['voltaiccoil', 'echomortar'], trigger: 'anchored',
+      effect: 'anchorPulse', damage: 3,
+      desc: 'Mortar hits on an anchored enemy force an immediate coil pulse, ignoring its cooldown.' },
+    { id: 'groundingrod', name: 'Grounding Rod',
+      pair: ['voltaiccoil', 'sword'], trigger: 'anchored',
+      effect: 'stun', damage: 0,
+      desc: 'Sword hits on an anchored enemy ground the charge: long stun.' },
+    { id: 'ionizedbeam', name: 'Ionized Beam',
+      pair: ['voltaiccoil', 'prismlance'], trigger: 'anchored',
+      effect: 'nova', damage: 3,
+      desc: 'Lance hits on an anchored enemy ionize the air: shock nova around it.' },
+    { id: 'teslaloop', name: 'Tesla Loop',
+      pair: ['voltaiccoil', 'chakram'], trigger: 'alternate',
+      effect: 'arc', damage: 3,
+      desc: 'Alternating coil/chakram hits arc lightning to the nearest other enemy.' },
+    { id: 'staticchain', name: 'Static Chain',
+      pair: ['voltaiccoil', 'shurikan'], trigger: 'alternate',
+      effect: 'arc', damage: 3,
+      desc: 'Alternating coil/shurikan hits arc lightning to the nearest other enemy.' },
+    { id: 'plasmawell', name: 'Plasma Well',
+      pair: ['voltaiccoil', 'darkorb'], trigger: 'alternate',
+      effect: 'damage', damage: 3,
+      desc: 'Alternating coil/orb hits collapse plasma on the target for bonus damage.' },
+    { id: 'livewire', name: 'Live Wire',
+      pair: ['voltaiccoil', 'whip'], trigger: 'alternate',
+      effect: 'refund', damage: 0,
+      desc: "Alternating coil/whip hits refund the other slot's cooldown." },
+    { id: 'breachcharge', name: 'Breach Charge',
+      pair: ['echomortar', 'sword'], trigger: 'alternate',
+      effect: 'damage', damage: 3,
+      desc: 'Swording a mortar-rattled enemy (or vice versa) breaches for bonus damage.' },
+    { id: 'clusterecho', name: 'Cluster Echo',
+      pair: ['echomortar', 'chakram'], trigger: 'alternate',
+      effect: 'nova', damage: 3,
+      desc: 'Alternating mortar/chakram hits burst a shrapnel nova around the target.' },
+    { id: 'siegeline', name: 'Siege Line',
+      pair: ['echomortar', 'prismlance'], trigger: 'alternate',
+      effect: 'damage', damage: 3,
+      desc: 'Alternating mortar/lance hits crack the target for bonus damage.' },
+    { id: 'shrapnelrain', name: 'Shrapnel Rain',
+      pair: ['echomortar', 'shurikan'], trigger: 'alternate',
+      effect: 'arc', damage: 3,
+      desc: 'Alternating mortar/shurikan hits fling shrapnel at the nearest other enemy.' },
+    { id: 'voidmortar', name: 'Void Mortar',
+      pair: ['echomortar', 'darkorb'], trigger: 'alternate',
+      effect: 'stun', damage: 0,
+      desc: 'Alternating mortar/orb hits concuss the target: long stun.' },
+    { id: 'grapplebomb', name: 'Grapple Bomb',
+      pair: ['echomortar', 'whip'], trigger: 'alternate',
+      effect: 'refund', damage: 0,
+      desc: "Alternating mortar/whip hits refund the other slot's cooldown." },
+    { id: 'prismaticreturn', name: 'Prismatic Return',
+      pair: ['prismlance', 'chakram'], trigger: 'alternate',
+      effect: 'damage', damage: 3,
+      desc: 'Alternating lance/chakram hits refract for bonus damage.' },
+    { id: 'classiccross', name: 'Classic Cross',
+      pair: ['sword', 'shurikan'], trigger: 'alternate',
+      effect: 'arc', damage: 3,
+      desc: 'Alternating sword/shurikan hits cross-cut the nearest other enemy.' },
+    { id: 'duelist', name: 'Duelist',
+      pair: ['sword', 'whip'], trigger: 'alternate',
+      effect: 'refund', damage: 0,
+      desc: "Alternating sword/whip hits refund the other slot's cooldown." },
+    { id: 'orbitgrapple', name: 'Orbit Grapple',
+      pair: ['darkorb', 'whip'], trigger: 'alternate',
+      effect: 'heal', damage: 0,
+      desc: 'Alternating orb/whip hits siphon 1 HP.' },
+    { id: 'twinthrows', name: 'Twin Throws',
+      pair: ['chakram', 'shurikan'], trigger: 'alternate',
+      effect: 'nova', damage: 3,
+      desc: 'Alternating chakram/shurikan hits burst a nova around the target.' },
+    { id: 'punishline', name: 'Punish Line',
+      pair: ['prismlance', 'sword'], trigger: 'alternate',
+      effect: 'damage', damage: 3,
+      desc: 'Alternating lance/sword hits punish for bonus damage.' },
 ];
 
-// Relic x weapon callouts, keyed by relic then weapon slot keys
-// it especially feeds. Generic relic lines cover the rest.
-const RELIC_WEAPON = {
-    sniperlens: {
-        prismlance: 'Sniper Lens (+12% damage) lands hardest on '
-            + 'the Lance: one full-charge beam, fully multiplied.',
-        chakram: 'Sniper Lens (+12% damage) pays on both '
-            + 'chakram passes.',
-        sword: 'Sniper Lens (+12% damage) deepens every sword '
-            + 'punish window.',
-    },
-    sentinelgear: {
-        prismlance: 'Sentinel Gear (−10% cooldowns) shortens '
-            + 'the Lance cycle between beams.',
-        chakram: 'Sentinel Gear (−10% cooldowns) lets the next '
-            + 'chakram fly before the last one is caught.',
-    },
-    floodwardenseal: {
-        prismlance: 'Floodwarden Seal (+8% damage, −8% '
-            + 'cooldowns) feeds both halves of the Lance cycle.',
-        chakram: 'Floodwarden Seal (+8% damage, −8% cooldowns) '
-            + 'speeds the throw and fattens both passes.',
-    },
-    wardenplate: {
-        prismlance: 'Warden Plate (−10% damage taken) covers '
-            + 'the stand-and-charge moment.',
-    },
-    counterweightcore: {
-        prismlance: 'Counterweight Core (+5 max HP) buys '
-            + 'room to hold a charge under pressure.',
-    },
-    loomshuttle: {
-        chakram: 'Loom Shuttle (−5% cooldowns) keeps chakrams '
-            + 'in the air.',
-        prismlance: 'Loom Shuttle (−5% cooldowns) trims the '
-            + 'Lance recovery.',
-    },
+// Fallback for any other distinct pair, and for double-slotting
+// one weapon: every pair is a real synergy, curated pairs just
+// pay better / differently.
+export const FALLBACK_SYNERGY = {
+    id: 'alternatingrhythm', name: 'Alternating Rhythm',
+    trigger: 'alternate', effect: 'damage', damage: 2,
+    desc: 'Alternating slots on the same enemy builds rhythm for bonus damage.',
+};
+export const DOUBLE_SYNERGY = {
+    id: 'doublerhythm', name: 'Double Rhythm',
+    trigger: 'count', count: 6, effect: 'damage', damage: 2,
+    desc: 'Every 6th hit with the doubled weapon strikes for bonus damage.',
 };
 
+// Weapon+relic synergies. trigger 'count': every Nth direct hit
+// with a listed weapon. trigger 'alternate' as above (the
+// listed weapon must be one of the two alternating hits).
+// trigger 'kill': a listed weapon lands a kill.
+export const RELIC_SYNERGIES = [
+    { id: 'lensfocus', name: 'Lens Focus', relic: 'sniperlens',
+      weapons: ['prismlance', 'voltaiccoil', 'echomortar'],
+      trigger: 'count', count: 4, effect: 'damage', damage: 3,
+      desc: 'Sniper Lens: every 4th Lance/Coil/Mortar hit focuses for bonus damage.' },
+    { id: 'gearcycle', name: 'Gear Cycle', relic: 'sentinelgear',
+      weapons: ['chakram', 'voltaiccoil', 'echomortar'],
+      trigger: 'count', count: 5, effect: 'refund', damage: 0,
+      desc: "Sentinel Gear: every 5th Chakram/Coil/Mortar hit refunds the other slot's cooldown." },
+    { id: 'floodcurrent', name: 'Flood Current',
+      relic: 'floodwardenseal',
+      weapons: ['voltaiccoil', 'echomortar'],
+      trigger: 'alternate', effect: 'nova', damage: 2,
+      desc: 'Floodwarden Seal: alternating Coil/Mortar hits surge a nova around the target.' },
+    { id: 'wardensstand', name: "Warden's Stand",
+      relic: 'wardenplate', weapons: ['sword'],
+      trigger: 'count', count: 4, effect: 'heal', damage: 0,
+      desc: 'Warden Plate: every 4th sword hit restores 1 HP.' },
+    { id: 'loomreturn', name: 'Loom Return', relic: 'loomshuttle',
+      weapons: ['chakram'], trigger: 'count', count: 4,
+      effect: 'refund', damage: 0,
+      desc: "Loom Shuttle: every 4th chakram hit refunds the other slot's cooldown." },
+    { id: 'heartofstorm', name: 'Heart of the Storm',
+      relic: 'galvanicheart', weapons: ['voltaiccoil'],
+      trigger: 'kill', effect: 'arc', damage: 3,
+      desc: 'Galvanic Heart: coil kills arc to a second enemy as well.' },
+    { id: 'belltollstwice', name: 'Bell Tolls Twice',
+      relic: 'echobell', weapons: ['echomortar'],
+      trigger: 'count', count: 3, effect: 'nova', damage: 2,
+      desc: 'Echo Bell: every 3rd mortar hit tolls a nova around the target.' },
+];
+
+// Trigger relics (defs in relics.js; proc logic here so the
+// shared budget covers them). trigger 'count' / 'kill' /
+// 'playerHit' (evaluatePlayerHit).
+export const RELIC_TRIGGERS = [
+    { id: 'echobell', name: 'Echo Bell', relic: 'echobell',
+      trigger: 'count', count: 5, effect: 'nova', damage: 3,
+      desc: 'Every 5th direct weapon hit rings a shockwave around the target.' },
+    { id: 'galvanicheart', name: 'Galvanic Heart',
+      relic: 'galvanicheart', trigger: 'kill',
+      effect: 'arc', damage: 3,
+      desc: 'Kills arc lightning to the nearest other enemy.' },
+    { id: 'overchargecell', name: 'Overcharge Cell',
+      relic: 'overchargecell', trigger: 'count', count: 10,
+      effect: 'damage', damage: 4,
+      desc: 'Every 10th direct weapon hit discharges bonus damage.' },
+    { id: 'thornplatesigil', name: 'Thornplate Sigil',
+      relic: 'thornplatesigil', trigger: 'playerHit',
+      effect: 'novaSelf', damage: 3,
+      desc: 'Taking a hit novas thorns around you and stuns nearby enemies.' },
+];
+
+const pairKey = (a, b) => [a, b].sort().join('+');
+
+export function pairSynergyFor(left, right) {
+    if (!left || !right) return null;
+    if (left === right) {
+        return { ...DOUBLE_SYNERGY, pair: [left, right] };
+    }
+    const found = PAIR_SYNERGIES.find(
+        (s) => pairKey(s.pair[0], s.pair[1]) === pairKey(left, right));
+    return found ?? { ...FALLBACK_SYNERGY, pair: [left, right] };
+}
+
+// All synergies active for a loadout: the pair synergy plus
+// weapon+relic synergies whose relic is equipped and weapon is
+// slotted. Trigger relics are listed separately (they are the
+// relic itself, not a combo).
+export function activeSynergies({ left, right, relicKeys = [] } = {}) {
+    const out = [];
+    const pair = pairSynergyFor(left, right);
+    if (pair) out.push(pair);
+    for (const s of RELIC_SYNERGIES) {
+        if (!relicKeys.includes(s.relic)) continue;
+        if (s.weapons.includes(left) || s.weapons.includes(right)) {
+            out.push(s);
+        }
+    }
+    return out;
+}
+
+export function activeRelicTriggers(relicKeys = []) {
+    return RELIC_TRIGGERS.filter((t) => relicKeys.includes(t.relic));
+}
+
+// --- Proc engine (pure state machine) ---
+export function createProcEngine() {
+    return {
+        lastDamageProcAt: -1e9,
+        lastSupportProcAt: -1e9,
+        counters: new Map(),   // synergy/trigger id -> hit count
+        lastHitByEnemy: new Map(), // enemy ref -> {source, at}
+        signature: '',
+    };
+}
+
+function budgetOk(state, def, now) {
+    if (def.damage > 0) {
+        return now - state.lastDamageProcAt >= PROC_BUDGET_MS;
+    }
+    return now - state.lastSupportProcAt >= SUPPORT_BUDGET_MS;
+}
+
+function spendBudget(state, def, now) {
+    if (def.damage > 0) state.lastDamageProcAt = now;
+    else state.lastSupportProcAt = now;
+}
+
+// evaluateHit(state, ctx) -> proc descriptors[]
+// ctx: { now, source, enemy, killed, anchored, left, right,
+//        relicKeys } — enemy is an opaque ref (object or id).
+// A proc descriptor: { id, name, effect, damage, sourceWeapon }.
+// Counters only advance on trigger-eligible direct hits; a
+// count proc whose budget is not ready stays armed (counter
+// holds at threshold) until a later hit can spend it.
+export function evaluateHit(state, ctx) {
+    const { now, source, enemy } = ctx;
+    if (!source || NON_TRIGGER_SOURCES.has(source)) return [];
+    const procs = [];
+    const synergies = activeSynergies(ctx);
+    const triggers = activeRelicTriggers(ctx.relicKeys ?? []);
+    const prev = state.lastHitByEnemy.get(enemy);
+    const windowMs = 3000;
+
+    const tryProc = (def) => {
+        if (!budgetOk(state, def, now)) return false;
+        spendBudget(state, def, now);
+        procs.push({
+            id: def.id, name: def.name, effect: def.effect,
+            damage: Math.min(def.damage, def.id === 'overchargecell'
+                ? 4 : PROC_DAMAGE_CAP),
+            sourceWeapon: source,
+        });
+        return true;
+    };
+
+    const countHit = (def, eligible) => {
+        if (!eligible) return;
+        const n = (state.counters.get(def.id) ?? 0) + 1;
+        if (n >= def.count) {
+            if (tryProc(def)) state.counters.set(def.id, 0);
+            else state.counters.set(def.id, def.count); // stays armed
+        } else {
+            state.counters.set(def.id, n);
+        }
+    };
+
+    for (const def of [...synergies, ...triggers]) {
+        if (def.trigger === 'alternate') {
+            const pair = def.pair ?? [ctx.left, ctx.right];
+            const inPair = pair.includes(source);
+            const other = pair.find((w) => w !== source);
+            const eligible = inPair && other && prev
+                && prev.source === other
+                && now - prev.at <= windowMs
+                && (!def.weapons || def.weapons.includes(source)
+                    || def.weapons.includes(other));
+            if (eligible) tryProc(def);
+        } else if (def.trigger === 'anchored') {
+            if (ctx.anchored && def.pair.includes(source)
+                && source !== 'voltaiccoil') {
+                tryProc(def);
+            }
+        } else if (def.trigger === 'count') {
+            const eligible = !def.weapons
+                || def.weapons.includes(source);
+            const doubleOk = def.id !== 'doublerhythm'
+                || source === ctx.left;
+            countHit(def, eligible && doubleOk);
+        } else if (def.trigger === 'kill') {
+            const eligible = ctx.killed
+                && (!def.weapons || def.weapons.includes(source));
+            if (eligible) tryProc(def);
+        }
+    }
+
+    state.lastHitByEnemy.set(enemy, { source, at: now });
+    if (state.lastHitByEnemy.size > 64) {
+        for (const [k, v] of state.lastHitByEnemy) {
+            if (now - v.at > windowMs) state.lastHitByEnemy.delete(k);
+        }
+    }
+    return procs;
+}
+
+// Thornplate: player took a hit. Shares the damage budget.
+export function evaluatePlayerHit(state, { now, relicKeys = [] }) {
+    const def = RELIC_TRIGGERS.find(
+        (t) => t.trigger === 'playerHit'
+            && relicKeys.includes(t.relic));
+    if (!def) return [];
+    if (now - state.lastDamageProcAt < PROC_BUDGET_MS) return [];
+    state.lastDamageProcAt = now;
+    return [{
+        id: def.id, name: def.name, effect: def.effect,
+        damage: def.damage, sourceWeapon: null,
+    }];
+}
+
+// --- Loadout callouts (panel + arena lobby) ---
 const RELIC_GENERIC = {
-    flowfeather: 'Flowline Feather: +15% Source — economy, '
-        + 'no combat change.',
-    wardenplate: 'Warden Plate: −10% damage taken on every hit.',
+    flowfeather: 'Flowline Feather: +15% money gained.',
+    wardenplate: 'Warden Plate: −10% damage taken.',
     sentinelgear: 'Sentinel Gear: −10% weapon cooldowns.',
     sniperlens: 'Sniper Lens: +12% weapon damage.',
-    reshufflerdie: 'Reshuffler Die: boss cards roll 1 rarity '
-        + 'tier higher.',
+    reshufflerdie: 'Reshuffler Die: boss cards roll 1 rarity tier higher.',
     counterweightcore: 'Counterweight Core: +5 max HP.',
-    floodwardenseal: 'Floodwarden Seal: +8% damage, '
-        + '−8% cooldowns.',
-    bellwrightchime: 'Bellwright Chime: +4 max HP, '
-        + '+10% Source.',
-    orreryring: 'Orrery Ring: −6% damage taken, boss cards '
-        + 'roll 1 rarity tier higher.',
-    loomshuttle: 'Loom Shuttle: −5% cooldowns, +8% Source.',
+    floodwardenseal: 'Floodwarden Seal: +8% damage, −8% cooldowns.',
+    bellwrightchime: 'Bellwright Chime: +4 max HP, +10% money gained.',
+    orreryring: 'Orrery Ring: −6% damage taken, boss cards roll 1 rarity tier higher.',
+    loomshuttle: 'Loom Shuttle: −5% cooldowns, +8% money gained.',
+    echobell: 'Echo Bell: every 5th direct hit rings a shockwave.',
+    galvanicheart: 'Galvanic Heart: kills arc to the nearest enemy.',
+    overchargecell: 'Overcharge Cell: every 10th direct hit discharges bonus damage.',
+    thornplatesigil: 'Thornplate Sigil: taking a hit novas thorns around you.',
 };
 
 // synergyCallouts({ left, right, relicKeys }) -> string[]
-// Always returns at least the weapon-pair line (or a same-weapon
-// / single-weapon note), then one line per equipped relic, then
-// the damage-cap note when the worst pair is equipped.
+// Real synergy lines first (pair + weapon/relic combos), then a
+// line per equipped relic, then the damage-cap note when the
+// worst pair is equipped.
 export function synergyCallouts({ left, right, relicKeys = [] } = {}) {
     const out = [];
-    if (left && right && left === right) {
-        out.push(`Double ${weaponLabel(left)}: two slots, one `
-            + 'rhythm — cooldowns stagger, coverage does not widen.');
-    } else if (left && right) {
-        const pair = PAIRS.find(([a, b]) =>
-            (a === left && b === right) || (a === right && b === left));
-        out.push(pair ? pair[2]
-            : `${weaponLabel(left)} + ${weaponLabel(right)}: `
-                + 'cover two ranges so no punish window is wasted.');
+    if (left && right) {
+        for (const s of activeSynergies({ left, right, relicKeys })) {
+            out.push(`✦ ${s.name}: ${s.desc}`);
+        }
     } else if (left || right) {
         out.push(`${weaponLabel(left ?? right)} solo: equip a `
-            + 'second weapon to cover its blind range.');
+            + 'second weapon to unlock a pair synergy.');
     }
     for (const key of relicKeys) {
-        const specific = RELIC_WEAPON[key]?.[left]
-            ?? RELIC_WEAPON[key]?.[right];
-        const line = specific ?? RELIC_GENERIC[key];
+        const line = RELIC_GENERIC[key];
         if (line && !out.includes(line)) out.push(line);
     }
     if (relicKeys.includes('sniperlens')
         && relicKeys.includes('floodwardenseal')) {
         out.push('Sniper Lens + Floodwarden Seal is the maximum '
-            + 'damage pair: x1.21, the stacking cap.');
+            + 'damage pair: x1.21, the stacking cap. Synergy procs '
+            + 'are budget-capped and do not compound it.');
     }
     return out;
 }

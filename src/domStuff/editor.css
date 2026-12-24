@@ -337,3 +337,22 @@
    inherit the 44px minimum above. */
 #conduit-editor .ed-maker-row { align-items: center; }
 #conduit-editor .ed-maker-row button { white-space: nowrap; }
+
+/* Studio row + flow HUD (Pillar 5): scrollable row like Maker;
+   flow HUD wraps (never a sideways hunt) at 360px. */
+#conduit-editor .ed-studio-row { align-items: center; }
+#conduit-editor .ed-studio-row button { white-space: nowrap; }
+#conduit-editor .ed-flow {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  overflow-y: visible;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #cde;
+  background: #23233a;
+  border: 1px solid #44445e;
+  border-radius: 8px;
+  padding: 6px 8px;
+  box-sizing: border-box;
+}
+#conduit-editor .ed-flow[hidden] { display: none; }

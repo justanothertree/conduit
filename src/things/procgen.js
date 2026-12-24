@@ -26,6 +26,27 @@
 // fans: nothing skips danger, and the only slab gaps are the
 // bend drop shafts.
 //
+// Pillar 6 Master Architect: four archetypes with distinct
+// grid topology rotate across seeds (Daily: by UTC day number,
+// so consecutive days always change archetype and each returns
+// every 4 days; ordinary seeds: by seed hash). Vertical Spire
+// 2x10 (short halls, constant drops), Gauntlet Run 4x5 (the
+// Dec 20 serpentine, hazard-dense), Arena Citadel 5x4 (wide
+// arena halls, brute ecosystem, extra ambush), Split-Path
+// Labyrinth 3x7 (every middle room splits into a risk/reward
+// upper loop). Each archetype carries its own biome-band
+// palette sequence, platform accent gid and enemy ecosystem
+// overlay. Authored set-piece rooms (switch-gate puzzle,
+// pressure-plate ambush, timed hazard corridor) and stair-
+// accessed bonus loops (shard/coins behind walkway spikes and
+// a guard, rejoining the floor route ahead — never a dead end)
+// are placed deterministically by route order. solveProcMap
+// proves every map: finish + shard + switches/plates reachable
+// in a walk/fall/ground-jump (rise <= 2) tile graph with door
+// links as state, zero trap/dead-end cells, 3-tile headroom.
+// Daily maps changed with this pillar (archetype rotation +
+// set-pieces/loops); all numbers provisional for Evan.
+//
 // Pillar 4 pacing graph: route order is banded into a flow arc
 // (warm-up -> mixed-enemy combat -> hazard/platforming gauntlet
 // -> climax encounter -> finish; procPacingStage). Stage rules
@@ -57,13 +78,14 @@ export const BIOMES = [
     enemies: ['spawnSwarmer', 'spawnCharger', 'spawnBat'] },
   { id: 'rust', name: 'RUST BELT', gid: 212,
     enemies: ['spawnSpitter', 'spawnSplitter', 'spawnBomber',
-      'spawnTurret'] },
+      'spawnTurret', 'spawnLatch'] },
   { id: 'slate', name: 'SLATE PRESSURE', gid: 282,
     enemies: ['spawnHarrier', 'spawnAegis', 'spawnSpitter',
-      'spawnTurret', 'spawnTick'] },
+      'spawnTurret', 'spawnTick', 'spawnClapper'] },
   { id: 'ember', name: 'EMBER CROWN', gid: 186,
     enemies: ['spawnNeedler', 'spawnWisp', 'spawnAegis',
-      'spawnHarrier', 'spawnSunman', 'spawnGloam'] },
+      'spawnHarrier', 'spawnSunman', 'spawnGloam',
+      'spawnMirrorling'] },
 ];
 
 // Which biome a chunk row belongs to: rows band evenly across
@@ -72,6 +94,73 @@ export const BIOMES = [
 export function biomeForRow(row, rows = PROC_ROWS) {
   return Math.min(BIOMES.length - 1,
     Math.floor(BIOMES.length * row / rows));
+}
+
+// --- Archetypes (Pillar 6) -----------------------------------
+// Distinct topology first (grid aspect + bend cadence + split
+// density), palette/ecosystem matched to it. biomeBands is the
+// per-row palette sequence (floor gid + biome enemy pool);
+// accentGid trims platforms/authored geometry in a second
+// biome's tile so the archetype reads at a glance. ecosystem
+// overlays the biome pool on ecosystemChance of spawns (Daily
+// roster themes still take precedence when they claim a spawn).
+// loops/ambushes/gates/timed are authored-room counts per map
+// (loops: 'all' = every remaining middle room). Provisional.
+export const PROC_ARCHETYPES = [
+  { id: 'spire', name: 'Vertical Spire', cols: 2, rows: 10,
+    biomeBands: [0, 0, 1, 1, 2, 2, 3, 3, 4, 4], accentGid: 282,
+    ecosystem: ['spawnBat', 'spawnHarrier', 'spawnWisp',
+      'spawnPercher', 'spawnNeedler'],
+    ecosystemChance: 0.35, loops: 2, ambushes: 1, gates: 1,
+    timed: 1, dualChance: 0.95,
+    desc: 'Narrow 2-wide spire, ten short halls and constant '
+      + 'drops; flyers and perchers own the shafts.' },
+  { id: 'gauntlet', name: 'Gauntlet Run', cols: 4, rows: 5,
+    biomeBands: [0, 1, 2, 3, 4], accentGid: null,
+    ecosystem: ['spawnCharger', 'spawnSpitter', 'spawnTurret',
+      'spawnLatch', 'spawnClapper'],
+    ecosystemChance: 0.3, loops: 2, ambushes: 1, gates: 1,
+    timed: 2, dualChance: 0.95,
+    desc: 'Long serpentine halls, lane-pressure enemies and '
+      + 'two timed hazard corridors.' },
+  { id: 'citadel', name: 'Arena Citadel', cols: 5, rows: 4,
+    biomeBands: [1, 2, 3, 4], accentGid: 157,
+    ecosystem: ['spawnAegis', 'spawnBellcrab', 'spawnStrider',
+      'spawnCharger', 'spawnClapper'],
+    ecosystemChance: 0.4, loops: 2, ambushes: 2, gates: 1,
+    timed: 1, dualChance: 0.95,
+    desc: 'Wide arena halls in stone trim, brute ecosystem, '
+      + 'two pressure-plate ambushes.' },
+  { id: 'labyrinth', name: 'Split-Path Labyrinth', cols: 3,
+    rows: 7, biomeBands: [0, 0, 1, 2, 3, 3, 4], accentGid: 212,
+    ecosystem: ['spawnSplitter', 'spawnBomber', 'spawnSpool',
+      'spawnMirrorling', 'spawnGloam', 'spawnSwarmer'],
+    ecosystemChance: 0.35, loops: 'all', ambushes: 1, gates: 2,
+    timed: 1, dualChance: 0.95,
+    desc: 'Every middle room splits: safe floor line or a '
+      + 'risk/reward upper loop; two switch-gates.' },
+];
+
+// Archetype for a seed. Daily seeds rotate by UTC day number
+// (consecutive days always differ, period 4); ordinary seeds
+// hash into the same rotation. Own namespace: selecting the
+// archetype never perturbs the map RNG stream.
+export function procArchetypeForSeed(seed) {
+  const date = dailyDateFromSeed(seed);
+  if (date) {
+    const [y, m, d] = date.split('-').map(Number);
+    const day = Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+    return PROC_ARCHETYPES[
+      ((day % PROC_ARCHETYPES.length) + PROC_ARCHETYPES.length)
+      % PROC_ARCHETYPES.length];
+  }
+  return PROC_ARCHETYPES[
+    hashSeed(`archetype-${String(seed)}`) % PROC_ARCHETYPES.length];
+}
+
+export function procArchetypeForDateKey(key) {
+  return parseDailyDateKey(key)
+    ? procArchetypeForSeed(`daily-${key}`) : null;
 }
 
 // Danger scaling by depth (0 = top row, 1 = bottom row):
@@ -185,6 +274,9 @@ export const ELITE_ENEMIES = [
   { spawn: 'spawnCinder', name: 'Cinder' },
   { spawn: 'spawnTick', name: 'Tick' },
   { spawn: 'spawnGloam', name: 'Gloam' },
+  { spawn: 'spawnClapper', name: 'Clapper' },
+  { spawn: 'spawnMirrorling', name: 'Mirrorling' },
+  { spawn: 'spawnLatch', name: 'Latch' },
   { spawn: 'spawnBellcrab', name: 'Bellcrab' },
   { spawn: 'spawnStrider', name: 'Strider' },
   { spawn: 'spawnSpool', name: 'Spool' },
@@ -209,16 +301,16 @@ export const DAILY_ROSTER_THEMES = [
     desc: 'Most rooms roll swarmers, bats, ticks and ducks.' },
   { id: 'marksmen', name: 'Marksmen Day',
     enemies: ['spawnTurret', 'spawnSpitter', 'spawnNeedler',
-      'spawnPercher'],
-    desc: 'Most rooms roll turrets, spitters, needlers, perchers.' },
+      'spawnPercher', 'spawnLatch'],
+    desc: 'Most rooms roll turrets, spitters, needlers, perchers, latches.' },
   { id: 'brutes', name: 'Brutes Day',
     enemies: ['spawnCharger', 'spawnAegis', 'spawnBellcrab',
-      'spawnStrider'],
-    desc: 'Most rooms roll chargers, aegis, bellcrabs, striders.' },
+      'spawnStrider', 'spawnClapper'],
+    desc: 'Most rooms roll chargers, aegis, bellcrabs, striders, clappers.' },
   { id: 'tricksters', name: 'Tricksters Day',
     enemies: ['spawnSplitter', 'spawnBomber', 'spawnWisp',
-      'spawnGloam', 'spawnSpool'],
-    desc: 'Most rooms roll splitters, bombers, wisps, gloam, spools.' },
+      'spawnGloam', 'spawnSpool', 'spawnMirrorling'],
+    desc: 'Most rooms roll splitters, bombers, wisps, gloam, spools, mirrorlings.' },
 ];
 
 export const DAILY_HAZARD_SURGES = [
@@ -246,6 +338,10 @@ export const DAILY_FEATURED_RELICS = [
   { key: 'bellwrightchime', label: 'Bellwright Chime' },
   { key: 'orreryring', label: 'Orrery Ring' },
   { key: 'loomshuttle', label: 'Loom Shuttle' },
+  { key: 'galvanicheart', label: 'Galvanic Heart' },
+  { key: 'echobell', label: 'Echo Bell' },
+  { key: 'overchargecell', label: 'Overcharge Cell' },
+  { key: 'thornplatesigil', label: 'Thornplate Sigil' },
 ];
 
 export function dailyThemeForDateKey(key) {
@@ -260,7 +356,9 @@ export function dailyThemeForDateKey(key) {
   const miniBoss = pick(ELITE_ENEMIES);
   const featuredWeapon = pick(WEAPON_DEFS);
   const featuredRelic = pick(DAILY_FEATURED_RELICS);
+  const archetype = procArchetypeForDateKey(key);
   const lines = [
+    `Archetype: ${archetype.name} — ${archetype.desc}`,
     `Roster: ${roster.name} — ${roster.desc}`,
     `${hazardSurge.name} — ${hazardSurge.desc}`,
     `Mini-encounter: a ${miniBoss.name} guards the finish gate.`,
@@ -270,11 +368,13 @@ export function dailyThemeForDateKey(key) {
   ];
   return {
     date: key, roster, hazardSurge, miniBoss,
+    archetype: { id: archetype.id, name: archetype.name },
     featuredWeapon: { key: featuredWeapon.key,
       label: featuredWeapon.label },
     featuredRelic, lines,
-    hudLine: `${roster.name} · ${hazardSurge.name} `
-      + `· Mini: ${miniBoss.name} · Featured: ${featuredWeapon.label}`,
+    hudLine: `${archetype.name} · ${roster.name} `
+      + `· ${hazardSurge.name} · Mini: ${miniBoss.name} `
+      + `· Featured: ${featuredWeapon.label}`,
   };
 }
 
@@ -432,7 +532,9 @@ export function layoutGrid(rng, cols = PROC_COLS, rows = PROC_ROWS) {
 // first consumer of the seeded RNG in generateProcMap, so this
 // reproduces the exact route a generated map was built on).
 export function procLayout(seed) {
-  return layoutGrid(seedRng(seed));
+  const archetype = procArchetypeForSeed(seed);
+  return { ...layoutGrid(seedRng(seed),
+    archetype.cols, archetype.rows), archetype };
 }
 
 const prop = (name, type, value) => ({ name, type, value });
@@ -479,12 +581,201 @@ function trimPlatforms(platforms, blockedSpans) {
   return out;
 }
 
+// --- Authored set-pieces + risk/reward loops (Pillar 6) -----
+// Templates are authored in travel coordinates (u: 0 entry side
+// -> 23 exit side) per room type (1 middle, 3 entry/landing,
+// 2 exit/drop-shaft) and mirrored with the chunk. Stairs are
+// filled steps: tread 3, rise 2 (floor -> step top row13 ->
+// walkway row11), so every required detour is walk/fall/
+// ground-jump only. Gates are 10-high doors (top row5): a jump
+// from the walkway (feet row10, apex ~row5.5) cannot clear
+// them, so the switch/plate is genuinely required — and always
+// reachable before the door, with a checkpoint on the entry
+// side, so no state soft-locks (timed/hold budgets are
+// generous: ~15 tiles to cover in 12s / 6s at ~7.8 tiles/s).
+// Slot kinds beyond the chunk set: S switch, D door, P plate,
+// G shard; H/L carry sy + extras (walkway spikes, laser phase).
+const stepAt = (u) => [[u, 13, 3], [u, 14, 3]];
+function authoredRoom(kind, type, n, biomeIdx, shardId) {
+  const link = `proc-${kind}-${n}`;
+  const reward = shardId
+    ? ['G', 0, 9, { id: shardId }] : ['T', 0, 9];
+  const at = (slot, u) => [slot[0], u, slot[2], slot[3]];
+  if (kind === 'loop') {
+    // Split path: stairs -> upper walkway (guard + spike bed +
+    // shard/coins) -> drop rejoining the floor route ahead.
+    // The floor line stays open under the walkway (3-tile
+    // corridor); taking the loop is the risk/reward choice.
+    if (type === 3) return { // entry: stairs past the landing
+      platforms: [...stepAt(8), [12, 11, 11]],
+      slots: [['C', 6, 13], ['E', 14, 11], ['E', 16, 14],
+        ['H', 18, 10, { width: 3 }], ['T', 13, 9],
+        at(reward, 21)],
+    };
+    if (type === 2) return { // exit: walkway drops into shaft
+      platforms: [...stepAt(2), [6, 11, 13]],
+      slots: [['E', 9, 11], ['E', 10, 14],
+        ['H', 12, 10, { width: 3 }], ['T', 7, 9],
+        at(reward, 16)],
+    };
+    return {
+      platforms: [...stepAt(2), [6, 11, 13]],
+      slots: [['E', 9, 11], ['E', 10, 14],
+        ['H', 13, 10, { width: 3 }], ['T', 7, 9],
+        at(reward, 17)],
+    };
+  }
+  if (kind === 'gate') {
+    // Switch on the upper walkway, gate on the floor route:
+    // climb, flip, drop, jump the spike bed, through the gate.
+    if (type === 3) return {
+      platforms: [...stepAt(8), [12, 11, 4]],
+      slots: [['C', 6, 13], ['E', 13, 11],
+        ['S', 15, 10, { link, duration: 0 }],
+        ['H', 18, 14], ['D', 20, 14, { link, height: 10 }],
+        ['E', 22, 14]],
+    };
+    if (type === 2) return {
+      platforms: [...stepAt(2), [6, 11, 4]],
+      slots: [['C', 5, 13], ['E', 7, 11],
+        ['S', 8, 10, { link, duration: 0 }],
+        ['H', 12, 14], ['D', 14, 14, { link, height: 10 }],
+        ['E', 15, 14]],
+    };
+    return {
+      platforms: [...stepAt(2), [6, 11, 7]],
+      slots: [['C', 5, 13], ['E', 8, 11], ['E', 9, 14],
+        ['S', 11, 10, { link, duration: 0 }],
+        ['H', 15, 14], ['D', 18, 14, { link, height: 10 }]],
+    };
+  }
+  if (kind === 'ambush') {
+    // Enemy-lock ambush: the exit door only opens while the
+    // arena plate is held (6s hold after stepping off), with
+    // the guard pack converging on the plate and a spike bed
+    // between plate and door. Checkpoint on the entry side.
+    if (type === 3) return {
+      platforms: [[10, 11, 8]],
+      slots: [['C', 6, 13], ['E', 12, 14], ['E', 16, 14],
+        ['E', 19, 14], ['P', 14, 14, { link, hold: 6 }],
+        ['H', 20, 14], ['D', 22, 14, { link, height: 10 }]],
+    };
+    if (type === 2) return {
+      platforms: [[3, 11, 8]],
+      slots: [['C', 3, 13], ['E', 6, 14], ['E', 10, 14],
+        ['E', 12, 14], ['P', 8, 14, { link, hold: 6 }],
+        ['H', 13, 14], ['D', 15, 14, { link, height: 10 }]],
+    };
+    return {
+      platforms: [[4, 11, 12]],
+      slots: [['C', 3, 13], ['E', 8, 14], ['E', 14, 14],
+        ['E', 17, 14], ['P', 11, 14, { link, hold: 6 }],
+        ['H', 18, 14], ['D', 20, 14, { link, height: 10 }]],
+    };
+  }
+  // timed: switch at the entry opens the exit gate for 12s;
+  // flicker lasers (deep biomes) or spike beds between, phases
+  // staggered so the corridor always has an opening rhythm.
+  const hazard = (u, i) => biomeIdx >= 3
+    ? ['L', u, 10, { start: i * 900 }] : ['H', u, 14];
+  if (type === 3) return {
+    platforms: [],
+    slots: [['C', 6, 13],
+      ['S', 9, 14, { link, duration: 12 }],
+      ['E', 11, 14], hazard(13, 0), ['E', 15, 14],
+      hazard(17, 1), hazard(20, 2),
+      ['D', 22, 14, { link, height: 10 }]],
+  };
+  if (type === 2) return {
+    platforms: [],
+    slots: [['C', 3, 13],
+      ['S', 4, 14, { link, duration: 12 }],
+      hazard(6, 0), ['E', 8, 14], hazard(9, 1),
+      ['E', 11, 14], hazard(12, 2),
+      ['D', 14, 14, { link, height: 10 }]],
+  };
+  return {
+    platforms: [],
+    slots: [['C', 3, 13],
+      ['S', 5, 14, { link, duration: 12 }],
+      hazard(9, 0), ['E', 11, 14], hazard(13, 1),
+      ['E', 15, 14], hazard(17, 2),
+      ['D', 20, 14, { link, height: 10 }]],
+  };
+}
+
+// Deterministic authored-room plan by route order: set-pieces
+// claim rooms by stage preference first (gate in mixed, ambush
+// in climax, timed in gauntlet/climax deep rooms), loops take
+// what remains (spread out; Labyrinth loops every remaining
+// middle room and parks its set-pieces in entry/exit rooms so
+// the split-path middles survive). Spawn, finish, warm-up and
+// the climax-elite room (order len-2) are never authored.
+function planAuthoredRooms(archetype, route) {
+  const plan = new Map();
+  const candidates = route.filter((c) => c.order > 0
+    && c.order < route.length - 2
+    && procPacingStage(c.order, route.length).id !== 'warmup');
+  const stageOf = (c) =>
+    procPacingStage(c.order, route.length).id;
+  const preferMiddle = archetype.loops !== 'all';
+  const claim = (kind, count, score) => {
+    for (let n = 1; n <= count; n++) {
+      const pool = candidates.filter((c) => !plan.has(c.order));
+      if (!pool.length) return;
+      pool.sort((a, b) => score(b) - score(a)
+        || a.order - b.order);
+      plan.set(pool[0].order, { kind, n });
+    }
+  };
+  const typeScore = (c) => preferMiddle
+    ? (c.type === 1 ? 4 : 0) : (c.type === 1 ? 0 : 4);
+  claim('gate', archetype.gates, (c) => typeScore(c)
+    + (stageOf(c) === 'mixed' ? 8
+      : stageOf(c) === 'gauntlet' ? 4 : 0));
+  claim('ambush', archetype.ambushes, (c) => typeScore(c)
+    + (stageOf(c) === 'climax' ? 8
+      : stageOf(c) === 'gauntlet' ? 4 : 0));
+  claim('timed', archetype.timed, (c) => typeScore(c)
+    + (archetype.biomeBands[c.row] >= 3 ? 6 : 0)
+    + (stageOf(c) === 'gauntlet' ? 8
+      : stageOf(c) === 'climax' ? 4 : 0));
+  const rest = candidates.filter((c) => !plan.has(c.order));
+  let loopCells;
+  if (archetype.loops === 'all') {
+    loopCells = rest.filter((c) => c.type === 1);
+    if (!loopCells.length) loopCells = rest.slice(0, 2);
+  } else {
+    // Spread loops along the route (early + late), preferring
+    // middle rooms where the archetype has them.
+    const sorted = [...rest].sort((a, b) =>
+      (b.type === 1) - (a.type === 1) || a.order - b.order);
+    const middles = sorted.filter((c) => c.type === 1);
+    const pool = middles.length >= archetype.loops
+      ? middles : sorted;
+    loopCells = [];
+    for (let i = 0; i < archetype.loops && pool.length; i++) {
+      const idx = Math.floor((i + 0.5) * pool.length
+        / archetype.loops);
+      loopCells.push(pool.splice(
+        Math.min(idx, pool.length - 1), 1)[0]);
+    }
+  }
+  loopCells.sort((a, b) => a.order - b.order)
+    .forEach((c, i) => plan.set(c.order,
+      { kind: 'loop', n: i + 1, shard: i === 0 }));
+  return plan;
+}
+
 export function generateProcMap(seed) {
   const rng = seedRng(seed);
-  const cols = PROC_COLS, rows = PROC_ROWS;
+  const archetype = procArchetypeForSeed(seed);
+  const cols = archetype.cols, rows = archetype.rows;
   const W = cols * CHUNK_W, H = rows * CHUNK_H + 6;
   const { types, dirs, route, startCol, finishCol } =
     layoutGrid(rng, cols, rows);
+  const authored = planAuthoredRooms(archetype, route);
+  const shardId = `proc-${hashSeed(String(seed)).toString(16)}-loop`;
   // Daily mutators derive from their own RNG namespace; the
   // climax elite rolls here (after layout, so procLayout still
   // reproduces the route from the seed alone).
@@ -535,7 +826,7 @@ export function generateProcMap(seed) {
 
   for (const cell of route) {
     const { row, col, dir, type } = cell;
-    const biomeIdx = biomeForRow(row, rows);
+    const biomeIdx = archetype.biomeBands[row];
     const biome = BIOMES[biomeIdx];
     const danger = procDanger(row, rows);
     const pool = type === 1
@@ -554,6 +845,22 @@ export function generateProcMap(seed) {
       dir > 0 ? [px, py, pw] : [CHUNK_W - px - pw, py, pw]);
     let slots = chunk.slots.map(([kind, sx, sy]) =>
       [kind, ux(sx, dir), sy]);
+    // Authored set-piece/loop room: template geometry replaces
+    // the chunk's (chunk pick above still consumes its RNG roll,
+    // so the stream shape is unchanged). Pressure/density/dual/
+    // elite additions and hazard trimming are skipped below —
+    // the template already carries its guarantees, and trimming
+    // would sever the walkway over its own spike bed / shaft.
+    const authoredCell = authored.get(cell.order) ?? null;
+    if (authoredCell) {
+      const room = authoredRoom(authoredCell.kind, type,
+        authoredCell.n, biomeIdx,
+        authoredCell.shard ? shardId : null);
+      platforms = room.platforms.map(([px, py, pw]) =>
+        dir > 0 ? [px, py, pw] : [CHUNK_W - px - pw, py, pw]);
+      slots = room.slots.map(([kind, u, sy, extra]) =>
+        [kind, ux(u, dir), sy, extra]);
+    }
 
     // Protected pocket: spawn / finish / landing columns stay
     // free of threats so entry is never unavoidable damage.
@@ -563,7 +870,7 @@ export function generateProcMap(seed) {
       : isFinishCell ? spanX([16, 22], dir)
       : isEntryCell ? spanX(LAND_U, dir)
       : null;
-    if (pocket) {
+    if (pocket && !authoredCell) {
       slots = slots.filter(([kind, sx]) =>
         !(kind === 'E' || kind === 'H' || kind === 'L')
         || !inSpan(sx, pocket));
@@ -572,9 +879,21 @@ export function generateProcMap(seed) {
     // checkpoint slot in the gap would fall into the landing
     // below (unavoidable damage / respawn over the shaft).
     const dropSpan = isExitCell ? spanX(DROP_U, dir) : null;
-    if (dropSpan) {
+    if (dropSpan && !authoredCell) {
       slots = slots.filter(([kind, sx]) =>
         kind === 'T' || !inSpan(sx, dropSpan));
+    }
+
+    // Warm-up stays calm even in denser starting biomes
+    // (Citadel opens in brick): at most one enemy per room.
+    if (!authoredCell && stage.id === 'warmup') {
+      let seenEnemy = false;
+      slots = slots.filter(([kind]) => {
+        if (kind !== 'E') return true;
+        if (seenEnemy) return false;
+        seenEnemy = true;
+        return true;
+      });
     }
 
     // Route pressure guarantee: every room fights back. A room
@@ -610,7 +929,7 @@ export function generateProcMap(seed) {
       .sort((a, b) => Math.min(...floorSlotXs().map((t) => Math.abs(t - b)), 99)
         - Math.min(...floorSlotXs().map((t) => Math.abs(t - a)), 99))[0]
       ?? null;
-    if (!slots.some(([kind]) => kind === 'E')) {
+    if (!authoredCell && !slots.some(([kind]) => kind === 'E')) {
       const x = centreSpot();
       if (x !== null) slots.push(['E', x, 14]);
     }
@@ -618,7 +937,8 @@ export function generateProcMap(seed) {
     // (variety enforced at spawn pick below); gauntlet/climax
     // rooms always carry a hazard on the flow line, and a Daily
     // hazard surge extends that guarantee to mixed rooms too.
-    if ((stage.id === 'mixed' || stage.id === 'climax')
+    if (!authoredCell
+        && (stage.id === 'mixed' || stage.id === 'climax')
         && slots.filter(([k]) => k === 'E').length < 2) {
       const x = guaranteedSpot();
       if (x !== null) slots.push(['E', x, 14]);
@@ -630,7 +950,7 @@ export function generateProcMap(seed) {
       || stage.id === 'climax'
       || (theme && theme.hazardSurge.level >= 1
         && stage.id === 'mixed');
-    if (!hasHazard
+    if (!authoredCell && !hasHazard
         && (hazardGuaranteed || !hasFloorThreat
           || rng() < 0.25 + 0.45 * danger.depth)) {
       const x = hazardGuaranteed ? guaranteedSpot() : centreSpot();
@@ -661,15 +981,16 @@ export function generateProcMap(seed) {
       : danger.extraSpikeChance
         + (stage.id === 'gauntlet' ? 0.25 : 0)
         + 0.15 * surge;
-    if (!isSpawnCell && !isFinishCell
+    if (!authoredCell && !isSpawnCell && !isFinishCell
         && rng() < extraEnemyChance) {
       const x = takeSpot(); if (x !== null) slots.push(['E', x, 14]);
     }
-    if (!isSpawnCell && !isFinishCell && stage.id !== 'warmup'
+    if (!authoredCell && !isSpawnCell && !isFinishCell
+        && stage.id !== 'warmup'
         && rng() < danger.secondEnemyChance) {
       const x = takeSpot(); if (x !== null) slots.push(['E', x, 14]);
     }
-    if (!isSpawnCell && !isFinishCell
+    if (!authoredCell && !isSpawnCell && !isFinishCell
         && rng() < extraSpikeChance) {
       const x = takeSpot(); if (x !== null) slots.push(['H', x, 14]);
     }
@@ -690,7 +1011,7 @@ export function generateProcMap(seed) {
       }
       return ux(candidates[0], dir);
     };
-    if (cell.order === route.length - 2) {
+    if (!authoredCell && cell.order === route.length - 2) {
       slots.push(['X', eliteSpot([12, 9, 15, 7]), 14,
         climaxElite.spawn]);
     }
@@ -706,8 +1027,9 @@ export function generateProcMap(seed) {
     // below so it never becomes a safe bypass: the gap over a
     // spike bed/laser is the risk. Entry/exit rooms are
     // excluded (landing/drop shafts own those columns).
-    const dualEligible = type === 1 && !isSpawnCell && !isFinishCell;
-    if (dualEligible && rng() < 0.9) {
+    const dualEligible = !authoredCell
+      && !isSpawnCell && !isFinishCell;
+    if (dualEligible && rng() < archetype.dualChance) {
       for (const [u, py, pw] of [[1, 11, 5], [7, 10, 6],
           [14, 10, 6], [20, 11, 3]]) {
         platforms.push(dir > 0 ? [u, py, pw]
@@ -725,15 +1047,17 @@ export function generateProcMap(seed) {
     }
     if (isEntryCell) blocked.push(spanX(LAND_U, dir));
     if (dropSpan) blocked.push(dropSpan);
-    platforms = trimPlatforms(platforms, blocked);
+    if (!authoredCell) platforms = trimPlatforms(platforms, blocked);
     // An enemy whose perch was trimmed away drops to the floor
     // route instead of floating (turrets included: a floor
     // turret still covers the hall, LOS rules apply as usual).
     const supported = (sx, sy) => platforms.some(([px, py, pw]) =>
       py === sy + 1 && sx >= px && sx < px + pw);
-    slots = slots.map(([kind, sx, sy, ...rest]) =>
-      kind === 'E' && sy < 14 && !supported(sx, sy)
-        ? [kind, sx, 14, ...rest] : [kind, sx, sy, ...rest]);
+    if (!authoredCell) {
+      slots = slots.map(([kind, sx, sy, ...rest]) =>
+        kind === 'E' && sy < 14 && !supported(sx, sy)
+          ? [kind, sx, 14, ...rest] : [kind, sx, sy, ...rest]);
+    }
 
     // Floor slab (drop-shaft gap in exit rooms), platforms.
     for (let x = 0; x < CHUNK_W; x++) {
@@ -741,7 +1065,9 @@ export function generateProcMap(seed) {
       set(ox + x, oy + 15, biome.gid);
     }
     for (const [px, py, pw] of platforms) {
-      for (let x = px; x < px + pw; x++) set(ox + x, oy + py, biome.gid);
+      for (let x = px; x < px + pw; x++) {
+        set(ox + x, oy + py, archetype.accentGid ?? biome.gid);
+      }
     }
 
     const usedInCell = new Set();
@@ -751,6 +1077,10 @@ export function generateProcMap(seed) {
       let pool2 = biome.enemies;
       if (theme && theme.roster.enemies.length && rng() < 0.65) {
         pool2 = theme.roster.enemies;
+      } else if (rng() < archetype.ecosystemChance) {
+        // Archetype ecosystem overlay (Pillar 6): the spire's
+        // flyers, the citadel's brutes, etc., over biome natives.
+        pool2 = archetype.ecosystem;
       }
       // Variety: prefer a type unused in this room, then unused
       // in this pacing stage (mixed rooms read as mixed).
@@ -767,21 +1097,40 @@ export function generateProcMap(seed) {
       stageUsed.add(name);
       add(name, ox + sx, oy + sy - 1);
     };
-    const spawnSpikes = (sx) => add('spawnSpikes', ox + sx, oy + 14,
-      [prop('width', 'int', danger.spikeWidth),
-       prop('damage', 'int', danger.spikeDamage)], true);
-    for (const [kind, sx, sy, eliteSpawn] of slots) {
+    const spawnSpikes = (sx, sy = 14, width = danger.spikeWidth) =>
+      add('spawnSpikes', ox + sx, oy + sy,
+        [prop('width', 'int', width),
+         prop('damage', 'int', danger.spikeDamage)], true);
+    for (const [kind, sx, sy, extra] of slots) {
       if (kind === 'E') {
         spawnEnemy(sx, sy);
       } else if (kind === 'X') {
-        add(eliteSpawn, ox + sx, oy + sy - 1);
+        add(extra, ox + sx, oy + sy - 1);
       } else if (kind === 'T') {
         for (let i = 0; i < 3; i++) {
           add('spawnCoin', ox + sx + dir * i * 2, oy + sy,
             [prop('float', 'bool', true)]);
         }
       } else if (kind === 'H') {
-        spawnSpikes(sx);
+        spawnSpikes(sx, sy, extra?.width ?? danger.spikeWidth);
+      } else if (kind === 'S') {
+        add('spawnSwitch', ox + sx, oy + sy, [
+          prop('link', 'string', extra.link),
+          prop('duration', 'int', extra.duration)], true);
+      } else if (kind === 'D') {
+        add('spawnDoor', ox + sx, oy + sy, [
+          prop('link', 'string', extra.link),
+          prop('height', 'int', extra.height)], true);
+      } else if (kind === 'P') {
+        add('spawnPressurePlate', ox + sx, oy + sy, [
+          prop('link', 'string', extra.link),
+          prop('hold', 'int', extra.hold)], true);
+      } else if (kind === 'G') {
+        // Bonus loop shard. ProceduralLevel is editorPlaytest,
+        // so it never persists to the save; it respawns each
+        // entry and pays like a shard pickup (provisional).
+        add('spawnShard', ox + sx, oy + sy,
+          [prop('id', 'string', extra.id)], true);
       } else if (kind === 'L') {
         // Flicker laser firing down to the floor across the
         // route; off-time shrinks with depth but the beam
@@ -790,11 +1139,12 @@ export function generateProcMap(seed) {
           prop('length', 'int', 128),
           prop('index', 'int', ++laserIdx),
           prop('doesFlicker', 'bool', true),
-          prop('start', 'int', Math.floor(rng() * 1500)),
+          prop('start', 'int', extra?.start
+            ?? Math.floor(rng() * 1500)),
           prop('onTime', 'int', 2600),
           prop('offTime', 'int', Math.round(1500 - 500 * danger.depth)),
         ], false, 90);
-      } else if (kind === 'C' && row > 0) {
+      } else if (kind === 'C' && (row > 0 || authoredCell)) {
         add('spawnCheckpoint', ox + sx, oy + 13,
           [prop('index', 'int', 0)]); // renumbered by route below
       }
@@ -818,10 +1168,23 @@ export function generateProcMap(seed) {
     // Biome sign where a new band starts, at the entry room so
     // it is read on arrival, facing the direction of travel.
     if ((isEntryCell || isSpawnCell) && row > 0
-        && biomeForRow(row, rows) !== biomeForRow(row - 1, rows)) {
+        && archetype.biomeBands[row]
+          !== archetype.biomeBands[row - 1]) {
       const sign = add('spawnText', ox + ux(4, dir), oy + 4);
       sign.text = { text: biome.name, wrap: true };
     }
+  }
+
+  // Anti-wall-run baffles: narrow archetypes are taller than
+  // wide, so the open shell column beside the side wall would
+  // read as a wall-run shaft past multiple slabs (map lint).
+  // A baffle tile at each slab row on both shell columns
+  // breaks that column; the drop shaft stays 5 tiles wide.
+  for (let row = 0; row < rows - 1; row++) {
+    const slabY = 2 + row * CHUNK_H + 15;
+    const gid = BIOMES[archetype.biomeBands[row]].gid;
+    set(2, slabY, gid);
+    set(W - 3, slabY, gid);
   }
 
   const startDir = dirs[0];
@@ -844,7 +1207,8 @@ export function generateProcMap(seed) {
     [prop('index', 'int', 0)]);
   add('spawnFinishLine', finishTx, 2 + (rows - 1) * CHUNK_H + 13);
   const sign = add('spawnText', startCol * CHUNK_W + ux(3, startDir), 2 + 4);
-  sign.text = { text: `PROC ${String(seed).slice(0, 24)}`, wrap: true };
+  sign.text = { text: `${archetype.name.toUpperCase()} — `
+    + `PROC ${String(seed).slice(0, 24)}`, wrap: true };
 
   // Checkpoint indices must increase along the route (the
   // checkpoint class is monotonic: a later index can never be
@@ -898,6 +1262,258 @@ export function generateProcMap(seed) {
   };
 }
 
+// --- Flow solver (Pillar 6) ----------------------------------
+// Tile-graph proof over the shipped geometry (not generator
+// internals): standable cells (open feet tile, solid below,
+// 2 open above = 3-tile corridor, body + headroom) with walk /
+// fall / ground-jump edges (rise <= 2, jump reach <= 3 — no
+// flap, no wall-run, conservative vs the 144.5px jump). Door
+// links are BFS state: a switch/plate cell sets its link bit
+// (timed/hold sources only if the door is inside their time
+// budget at a conservative 7 tiles/s), door columns block
+// edges that cross them below the door top until the bit is
+// set. Proves finish/shard/switch/plate reachability, that
+// every gate on the route opens, and zero trap/dead-end cells
+// (every spawn-reachable cell can still reach the finish with
+// doors open — side loops rejoin, nothing is a one-way pocket).
+export function solveProcMap(map) {
+  const W = map.width, H = map.height;
+  const walls = map.layers.find((l) => l.name === 'walls').data;
+  const objects = map.layers.find((l) => l.objects).objects;
+  const solid = (x, y) => x < 0 || x >= W || y < 0 || y >= H
+    ? 1 : (walls[y * W + x] ? 1 : 0);
+  const standable = new Uint8Array(W * H);
+  for (let y = 2; y < H - 1; y++) {
+    for (let x = 0; x < W; x++) {
+      if (!solid(x, y) && solid(x, y + 1)
+          && !solid(x, y - 1) && !solid(x, y - 2)) {
+        standable[y * W + x] = 1;
+      }
+    }
+  }
+  const propsOf = (o) => Object.fromEntries(
+    (o.properties || []).map((p) => [p.name, p.value]));
+  const tileOf = (o) => [Math.floor(o.x / 32), Math.floor(o.y / 32)];
+  const doors = [], sources = [];
+  const linkBit = new Map();
+  const bitFor = (link) => {
+    if (!linkBit.has(link)) linkBit.set(link, 1 << linkBit.size);
+    return linkBit.get(link);
+  };
+  for (const o of objects) {
+    const [tx, ty] = tileOf(o);
+    const props = propsOf(o);
+    if (o.name === 'spawnDoor') {
+      doors.push({ tx, ty, height: props.height ?? 4,
+        link: props.link, bit: bitFor(props.link) });
+    } else if (o.name === 'spawnSwitch'
+        || o.name === 'spawnPressurePlate') {
+      sources.push({ tx, ty, link: props.link,
+        bit: bitFor(props.link), name: o.name,
+        budget: o.name === 'spawnSwitch'
+          ? (props.duration > 0 ? props.duration : Infinity)
+          : (props.hold ?? 0) });
+    }
+  }
+  // A timed/hold source only counts if its door is reachable
+  // inside the budget (Manhattan tiles at 7 tiles/s, well under
+  // the 250px/s run speed — generous templates pass easily).
+  for (const s of sources) {
+    s.active = doors.filter((d) => d.link === s.link)
+      .every((d) => Math.abs(d.tx - s.tx) + Math.abs(d.ty - s.ty)
+        <= s.budget * 7);
+  }
+  const cellBits = new Map(); // cell idx -> bits set by standing
+  for (const s of sources) {
+    if (!s.active) continue;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const x = s.tx + dx, y = s.ty + dy;
+        if (x >= 0 && x < W && y >= 0 && y < H
+            && standable[y * W + x]) {
+          cellBits.set(y * W + x,
+            (cellBits.get(y * W + x) ?? 0) | s.bit);
+        }
+      }
+    }
+  }
+  const doorReq = (x, y, nx, ny) => {
+    let req = 0;
+    for (const d of doors) {
+      const crosses = (x < d.tx && nx >= d.tx)
+        || (x > d.tx && nx <= d.tx);
+      const inside = nx === d.tx && ny > d.ty - d.height
+        && ny <= d.ty;
+      if ((crosses && Math.min(y, ny) > d.ty - d.height)
+          || inside) req |= d.bit;
+    }
+    return req;
+  };
+  // Adjacency: cell idx -> flat [to, reqMask, rise, ...].
+  const adj = new Map();
+  const radj = new Map();
+  const addEdge = (from, to, req, rise) => {
+    if (!adj.has(from)) adj.set(from, []);
+    adj.get(from).push(to, req, rise);
+    if (!radj.has(to)) radj.set(to, []);
+    radj.get(to).push(from);
+  };
+  for (let y = 2; y < H - 1; y++) {
+    for (let x = 0; x < W; x++) {
+      if (!standable[y * W + x]) continue;
+      const from = y * W + x;
+      const edge = (nx, ny, rise) => {
+        if (nx < 0 || nx >= W || ny < 2 || ny >= H - 1) return;
+        if (!standable[ny * W + nx]) return;
+        addEdge(from, ny * W + nx, doorReq(x, y, nx, ny), rise);
+      };
+      for (const dx of [-1, 1]) {
+        if (standable[y * W + x + dx]) edge(x + dx, y, 0);
+        else {
+          // Step off and fall: first standable below in the
+          // next column, body column clear on the way down.
+          for (let yy = y + 1; yy < H - 1; yy++) {
+            if (solid(x + dx, yy)) break;
+            if (standable[yy * W + x + dx]) {
+              edge(x + dx, yy, 0);
+              break;
+            }
+          }
+        }
+      }
+      // Ground jumps: rise <= 2 (stair rule), reach <= 3.
+      if (!solid(x, y - 3)) {
+        for (let rise = 1; rise <= 2; rise++) {
+          for (let dx = -3; dx <= 3; dx++) {
+            if (dx) edge(x + dx, y - rise, rise);
+          }
+        }
+        for (const dx of [-3, -2, 2, 3]) edge(x + dx, y, 0);
+      }
+    }
+  }
+  const spawn = objects.find((o) => o.name === 'spawnPlayer');
+  const finish = objects.find((o) => o.name === 'spawnFinishLine');
+  const [sx, sy] = tileOf(spawn);
+  const [fx, fy] = tileOf(finish);
+  let start = -1;
+  outer: for (let y = Math.max(2, sy); y < H - 1; y++) {
+    for (let x = Math.max(0, sx - 2); x <= Math.min(W - 1, sx + 2);
+         x++) {
+      if (standable[y * W + x]) { start = y * W + x; break outer; }
+    }
+  }
+  const nearFinish = (idx) => {
+    const x = idx % W, y = Math.floor(idx / W);
+    return Math.abs(x - fx) <= 1 && y >= fy - 3 && y <= fy + 1;
+  };
+  // State BFS over (cell, opened-link mask).
+  const nMasks = 1 << linkBit.size;
+  const visited = new Uint8Array(W * H * nMasks);
+  const stateCell = [], stateMask = [], stateParent = [],
+    stateRise = [];
+  const queue = [];
+  const pushState = (cell, mask, parent, rise) => {
+    const key = cell * nMasks + mask;
+    if (visited[key]) return -1;
+    visited[key] = 1;
+    const id = stateCell.length;
+    stateCell.push(cell); stateMask.push(mask);
+    stateParent.push(parent); stateRise.push(rise);
+    queue.push(id);
+    return id;
+  };
+  if (start >= 0) pushState(start, 0, -1, 0);
+  const visitedCells = new Set();
+  let finishState = -1;
+  for (let qi = 0; qi < queue.length; qi++) {
+    const id = queue[qi];
+    const cell = stateCell[id], mask = stateMask[id];
+    visitedCells.add(cell);
+    if (finishState < 0 && nearFinish(cell)) finishState = id;
+    const bits = cellBits.get(cell) ?? 0;
+    if (bits & ~mask) pushState(cell, mask | bits, id, 0);
+    const edges = adj.get(cell) ?? [];
+    for (let i = 0; i < edges.length; i += 3) {
+      const req = edges[i + 1];
+      if (req & ~mask) continue;
+      pushState(edges[i], mask, id, edges[i + 2]);
+    }
+  }
+  // Trap/dead-end audit with all doors open: forward-reachable
+  // cells that cannot reach the finish region in reverse.
+  const forward = new Set();
+  if (start >= 0) {
+    const q = [start]; forward.add(start);
+    for (let qi = 0; qi < q.length; qi++) {
+      const edges = adj.get(q[qi]) ?? [];
+      for (let i = 0; i < edges.length; i += 3) {
+        if (!forward.has(edges[i])) {
+          forward.add(edges[i]); q.push(edges[i]);
+        }
+      }
+    }
+  }
+  const canFinish = new Set();
+  {
+    const q = [];
+    for (const idx of forward) {
+      if (nearFinish(idx)) { canFinish.add(idx); q.push(idx); }
+    }
+    for (let qi = 0; qi < q.length; qi++) {
+      for (const from of radj.get(q[qi]) ?? []) {
+        if (!canFinish.has(from)) {
+          canFinish.add(from); q.push(from);
+        }
+      }
+    }
+  }
+  let trapCells = 0;
+  for (const idx of forward) if (!canFinish.has(idx)) trapCells++;
+  const objectReachable = (name) => objects
+    .filter((o) => o.name === name)
+    .every((o) => {
+      const [tx, ty] = tileOf(o);
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if (visitedCells.has((ty + dy) * W + tx + dx)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    });
+  let maxRise = 0, pathCells = 0, minHeadroom = 99;
+  if (finishState >= 0) {
+    for (let id = finishState; id >= 0; id = stateParent[id]) {
+      maxRise = Math.max(maxRise, stateRise[id]);
+      pathCells++;
+      const cell = stateCell[id];
+      const x = cell % W, y = Math.floor(cell / W);
+      let head = 0;
+      while (head < 4 && !solid(x, y - head)) head++;
+      minHeadroom = Math.min(minHeadroom, head);
+    }
+  }
+  const finishMask = finishState >= 0 ? stateMask[finishState] : 0;
+  return {
+    finishReachable: finishState >= 0,
+    shardReachable: objectReachable('spawnShard'),
+    switchesReachable: objectReachable('spawnSwitch'),
+    platesReachable: objectReachable('spawnPressurePlate'),
+    doors: doors.length,
+    links: linkBit.size,
+    gatesOpened: [...linkBit.values()]
+      .filter((b) => finishMask & b).length,
+    trapCells,
+    deadEndCells: trapCells,
+    reachableCells: forward.size,
+    maxRise,
+    minHeadroom: finishState >= 0 ? minHeadroom : 0,
+    pathCells,
+  };
+}
+
 // Forward-flow / hazard-on-route audit of a generated map,
 // computed from the map + its seed's route (not from generator
 // internals), so tests pin the shipped geometry: route steps
@@ -912,8 +1528,8 @@ export function generateProcMap(seed) {
 // construction — the audit pins that enemies present are the
 // biome pools those systems drive.
 export function auditProcMap(map, seed) {
-  const { route, dirs } = procLayout(seed);
-  const cols = PROC_COLS, rows = PROC_ROWS;
+  const { route, dirs, archetype } = procLayout(seed);
+  const cols = archetype.cols, rows = archetype.rows;
   const W = map.width;
   const walls = map.layers.find((l) => l.name === 'walls').data;
   const objects = map.layers.find((l) => l.objects).objects;
@@ -965,7 +1581,10 @@ export function auditProcMap(map, seed) {
     }
     const expected = [];
     for (let x = exit.col * CHUNK_W + a;
-         x <= exit.col * CHUNK_W + b; x++) expected.push(x);
+         x <= exit.col * CHUNK_W + b; x++) {
+      // Shell-column baffles narrow the shaft by one tile.
+      if (x !== 2 && x !== W - 3) expected.push(x);
+    }
     if (JSON.stringify(gapCols) === JSON.stringify(expected)) {
       dropAlignments++;
     } else {
@@ -975,6 +1594,7 @@ export function auditProcMap(map, seed) {
 
   const enemyNames = new Set([
     ...BIOMES.flatMap((b) => b.enemies),
+    ...PROC_ARCHETYPES.flatMap((a) => a.ecosystem),
     ...ELITE_ENEMIES.map((e) => e.spawn),
     ...DAILY_ROSTER_THEMES.flatMap((t) => t.enemies),
   ]);
@@ -1015,14 +1635,16 @@ export function auditProcMap(map, seed) {
       const props = Object.fromEntries(
         (o.properties || []).map((p) => [p.name, p.value]));
       const onRoute = o.name === 'spawnSpikes'
-        ? ty === oy + 14
+        ? ty === oy + 14 || solid(tx, ty + 1)
         : ty + Math.round((props.length ?? 0) / 32) >= oy + 14;
       if (onRoute) hazardsOnRoute++;
       // Platform bypass: solid tiles in the chunk interior over
       // the hazard span (spikes +-2, laser +-1).
       const half = o.name === 'spawnSpikes' ? 2 : 1;
+      const bypassTop = o.name === 'spawnSpikes'
+        ? Math.min(oy + 12, ty - 3) : oy + 12;
       for (let x = tx - half; x <= tx + half; x++) {
-        for (let y = oy + 5; y <= oy + 12; y++) {
+        for (let y = oy + 5; y <= bypassTop; y++) {
           if (x >= col * CHUNK_W && x < (col + 1) * CHUNK_W
               && solid(x, y)) platformOverHazard++;
         }
@@ -1033,14 +1655,28 @@ export function auditProcMap(map, seed) {
   // Route corridor: rows oy+12..oy+14 (body + headroom over the
   // floor) must be open across every room except the shell.
   let corridorBlocked = 0;
+  let stairMinTread = Infinity;
   for (const c of route) {
     const oy = 2 + c.row * CHUNK_H;
+    let tread = 0;
     for (let x = c.col * CHUNK_W; x < (c.col + 1) * CHUNK_W; x++) {
       if (x < 2 || x >= W - 2) continue;
+      // Authored stair step: filled rows 13-14 with 3 open
+      // rows above — a rise-2 step you stand on, not a blocked
+      // corridor. Its tread run is pinned >= 3 by the audit.
+      const stepCol = solid(x, oy + 13) && solid(x, oy + 14)
+        && !solid(x, oy + 12) && !solid(x, oy + 11)
+        && !solid(x, oy + 10);
+      if (stepCol) { tread++; continue; }
+      if (tread) {
+        stairMinTread = Math.min(stairMinTread, tread);
+        tread = 0;
+      }
       for (let y = oy + 12; y <= oy + 14; y++) {
         if (solid(x, y)) corridorBlocked++;
       }
     }
+    if (tread) stairMinTread = Math.min(stairMinTread, tread);
   }
   const checkpoints = objects
     .filter((o) => o.name === 'spawnCheckpoint')
@@ -1076,7 +1712,7 @@ export function auditProcMap(map, seed) {
     agg.hazards += cell.hazard;
     if (cell.hazard > 0) agg.hazardCells++;
     for (const t of cell.types) { agg.types.add(t); allTypes.add(t); }
-    const eligible = c.type === 1 && c.order > 0
+    const eligible = c.order > 0
       && c.order < route.length - 1;
     if (!eligible) continue;
     dualLineEligible++;
@@ -1095,8 +1731,9 @@ export function auditProcMap(map, seed) {
     for (let i = 1; i < covered.length; i++) {
       maxGap = Math.max(maxGap, covered[i] - covered[i - 1] - 1);
     }
-    const dual = covered.length >= 10
-      && covered[0] <= 6 && covered[covered.length - 1] >= 17
+    const dual = covered.length >= 8
+      && (covered[covered.length - 1] >= 14
+        || (c.type === 2 && covered[covered.length - 1] >= 10))
       && maxGap <= 8;
     if (dual) { dualLineCells++; agg.dualLineCells++; }
   }
@@ -1111,7 +1748,41 @@ export function auditProcMap(map, seed) {
   const finish = objects.find((o) => o.name === 'spawnFinishLine');
   const spawnCell = spawn ? cellOf(spawn) : null;
   const finishCell = finish ? cellOf(finish) : null;
+  // Pillar 6 metrics: set-piece wiring + solver proof + loops
+  // (a loop room carries walkway spikes above the floor line).
+  const countName = (name) =>
+    objects.filter((o) => o.name === name).length;
+  const linkOf = (o) => (o.properties || [])
+    .find((pr) => pr.name === 'link')?.value;
+  const sourceLinks = new Set(objects
+    .filter((o) => o.name === 'spawnSwitch'
+      || o.name === 'spawnPressurePlate').map(linkOf));
+  const loopRoomKeys = new Set();
+  for (const o of objects) {
+    if (o.name !== 'spawnSpikes') continue;
+    const { ty, col, row } = cellOf(o);
+    if (ty < 2 + row * CHUNK_H + 14) loopRoomKeys.add(`${row},${col}`);
+  }
+  const solver = solveProcMap(map);
   return {
+    archetype: { id: archetype.id, name: archetype.name,
+      cols, rows },
+    setPieces: {
+      switches: countName('spawnSwitch'),
+      doors: countName('spawnDoor'),
+      plates: countName('spawnPressurePlate'),
+      shards: countName('spawnShard'),
+      timedSwitches: objects.filter((o) =>
+        o.name === 'spawnSwitch'
+        && (o.properties || []).find((pr) =>
+          pr.name === 'duration')?.value > 0).length,
+      linksMatched: objects.filter((o) =>
+        o.name === 'spawnDoor')
+        .every((o) => sourceLinks.has(linkOf(o))),
+    },
+    loopRooms: loopRoomKeys.size,
+    stairMinTread: stairMinTread === Infinity ? 0 : stairMinTread,
+    solver,
     routeCells: route.length,
     revisits,
     backtrackSegments,

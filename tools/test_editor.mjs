@@ -19,7 +19,16 @@ import {
   computeClearance, extractRegion, pasteRegion, flipRegion,
   flipClipboard, STAMPS, applyStamp, generateStarterBlueprint,
   computeDesignOverlay, analyzeGhost, AGGRO_RANGES,
+  WIRE_ENEMY_TYPES, WIRE_BOSS_TYPES, wireObjects, unwireObject,
+  listWires, wireColor, parseEncounterWaves, formatEncounterWaves,
+  BIOMES, mapBiome, applyBiome, autoTrimDecor, computeFlowStats,
 } from '../src/domStuff/editorTools.js';
+import {
+  validateMapStructure,
+  parseEncounterWaves as serverParseWaves,
+  WIRE_ENEMY_TYPES as serverWireEnemies,
+  WIRE_BOSS_TYPES as serverWireBosses,
+} from '../server/mapValidation.js';
 
 const REPO = new URL('..', import.meta.url).pathname;
 let passed = 0;
@@ -53,7 +62,9 @@ for (const name of paletteNames) {
     `${name} in client+server registries`);
 }
 for (const label of ['Bellcrab', 'Strider', 'Spool', 'Cinder', 'Tick', 'Gloam',
-  'Glasswright', 'Clockwright', 'Lamplighter', 'Loomweaver',
+  'Clapper', 'Mirrorling', 'Latch',
+  'Glasswright', 'Clockwright', 'Lamplighter', 'Tollkeeper',
+  'Mirrorwright', 'Gatewright', 'Loomweaver',
   'Floodwarden', 'Bellwright', 'Orrery', 'Counterweight', 'Sniper',
   'Sunman']) {
   ok(palette.some((p) => p.label === label), `${label} browsable by label`);
@@ -80,6 +91,10 @@ ok(enemySet.has('spawnBoss15'), 'Floodwarden (spawnBoss15) banned in race maps')
 ok(enemySet.has('spawnBoss20') && enemySet.has('spawnBoss21')
   && enemySet.has('spawnTick') && enemySet.has('spawnGloam'),
   'Clockwright/Lamplighter/Tick/Gloam banned in race maps');
+ok(enemySet.has('spawnBoss22') && enemySet.has('spawnBoss23')
+  && enemySet.has('spawnBoss24') && enemySet.has('spawnClapper')
+  && enemySet.has('spawnMirrorling') && enemySet.has('spawnLatch'),
+  'Tollkeeper/Mirrorwright/Gatewright + signatures banned in race maps');
 
 // Start clearance wiring: cursor and spawn starts in EditorLevel
 // must go through the clearance helper (the browser loop below
@@ -281,6 +296,251 @@ for (const stamp of STAMPS) {
   ok(analysis.slowdowns.length >= 1
     && analysis.slowdowns[0].seconds >= 2,
     'ghost analysis highlights the slowdown');
+}
+
+
+// ---------- Editor Studio (Pillar 5, pure + server) ----------
+console.log('editor studio (wiring/encounter/biome/flow):');
+{
+  // Mirror audit: enemy/boss type lists agree across editorTools,
+  // puzzlePieces runtime and server validation.
+  const puzzleSrc = readFileSync(
+    join(REPO, 'src/things/puzzlePieces.js'), 'utf8');
+  const typeList = (src, name) => new Set(
+    [...src.match(new RegExp(`${name} = (?:new Set\\()?\\[([\\s\\S]*?)\\]`))[1]
+      .matchAll(/'([a-z][a-z0-9]*)'/g)].map((m) => m[1]));
+  assert.deepEqual([...typeList(puzzleSrc, 'WIRE_ENEMY_TYPES')].sort(),
+    [...WIRE_ENEMY_TYPES].sort());
+  passed++; console.log('  ok wire enemy types mirror editorTools<->puzzlePieces');
+  assert.deepEqual([...serverWireEnemies].sort(), [...WIRE_ENEMY_TYPES].sort());
+  passed++; console.log('  ok wire enemy types mirror editorTools<->server');
+  assert.deepEqual([...serverWireBosses].sort(), [...WIRE_BOSS_TYPES].sort());
+  passed++; console.log('  ok wire boss types mirror editorTools<->server');
+  ok(categories.Puzzle.includes('spawnSpawner')
+    && categories.Puzzle.includes('spawnAmbushTrigger')
+    && categories.Puzzle.includes('spawnEncounterZone'),
+  'studio pieces in Puzzle palette category');
+  ok(!enemySet.has('spawnSpawner'),
+    'studio pieces not in enemy set (separate race ban)');
+}
+{
+  const P = (name, type, value) => ({ name, type, value });
+  const m = blankMap();
+  const put = (name, tx, ty, props = null) => {
+    const o = { height: 32, id: m.nextobjectid++, name, rotation: 0,
+      type: '', visible: true, width: 32,
+      x: tx * 32 + 16, y: ty * 32 + 16 };
+    if (props) o.properties = props;
+    objsOf(m).push(o);
+    return o;
+  };
+  const sw = put('spawnSwitch', 5, 5, [P('link', 'string', 'a')]);
+  const door = put('spawnDoor', 8, 5, [P('key', 'string', 'gold')]);
+  const spawner = put('spawnSpawner', 11, 5,
+    [P('enemy', 'string', 'tick'), P('count', 'int', 3)]);
+  const spikes = put('spawnSpikes', 14, 5, [P('width', 'int', 2)]);
+  const res = wireObjects(m, sw.id, spawner.id);
+  ok(res.link === 'a' && propVal(spawner, 'link') === 'a',
+    'wire switch->spawner shares the source link');
+  const res2 = wireObjects(m, sw.id, door.id);
+  ok(res2.convertedKeyDoor && propVal(door, 'link') === 'a'
+    && propVal(door, 'key') === undefined,
+  'wiring a key door converts it to a link door');
+  const ambush = put('spawnAmbushTrigger', 20, 5,
+    [P('width', 'int', 12), P('height', 'int', 8)]);
+  const res3 = wireObjects(m, ambush.id, spikes.id);
+  ok(/^wire-\d+$/.test(res3.link)
+    && propVal(ambush, 'link') === propVal(spikes, 'link'),
+  'wire ambush->spikes mints a fresh shared link');
+  ok(wireObjects(m, spawner.id, door.id).error,
+    'target cannot drive a wire');
+  ok(wireObjects(m, sw.id, sw.id).error, 'cannot wire to itself');
+  const wires = listWires(m);
+  ok(wires.length === 2
+    && wires.find((w) => w.link === 'a').targets.length === 2,
+  'listWires groups sources/targets by link');
+  ok(wireColor('a') === wireColor('a') && wireColor('a').startsWith('#'),
+    'wire colour deterministic');
+  ok(unwireObject(m, spawner.id) && !propVal(spawner, 'link')
+    && !unwireObject(m, spawner.id),
+  'unwire removes the link exactly once');
+}
+{
+  const parsed = parseEncounterWaves('duck:3,turret;boss9;tick:2');
+  ok(!parsed.error && parsed.waves.length === 3
+    && parsed.total === 7 && parsed.bosses === 1,
+  'waves spec parses groups/waves/boss');
+  ok(formatEncounterWaves(parsed.waves) === 'duck:3,turret;boss9;tick:2',
+    'waves spec round-trips');
+  for (const [spec, why] of [
+    ['', 'empty'], ['nope:2', 'unknown type'], ['duck:13', 'count cap'],
+    ['duck:12,bat:1', 'per-wave cap'],
+    ['duck:12;duck:12;duck:12', 'total cap'],
+    ['boss9:2', 'boss count'], ['boss9;boss10;boss11', 'boss total cap'],
+    ['duck;duck;duck;duck;duck;duck', 'wave cap'],
+    ['duck<script>', 'junk token'],
+  ]) {
+    ok(!!parseEncounterWaves(spec).error, `waves spec rejects ${why}`);
+    ok(!!serverParseWaves(spec).error, `server waves parser rejects ${why}`);
+  }
+  ok(!serverParseWaves('duck:3;boss20').error,
+    'server waves parser accepts a valid spec');
+}
+{
+  // Biome: geometry preserved, flip flags kept, idempotent,
+  // trim only on decor layer, user decor survives, re-trim on
+  // biome switch.
+  const m = blankMap(40, 24);
+  const walls = m.layers.find((l) => l.name === 'walls').data;
+  const decor = m.layers.find((l) => l.name === 'layer2').data;
+  for (let x = 0; x < 40; x++) walls[20 * 40 + x] = 157;
+  walls[19 * 40 + 5] = 157 | 0x80000000; // flipped wall
+  walls[18 * 40 + 8] = 219;              // grass-top art: keep
+  decor[19 * 40 + 10] = 533;             // user decor: keep
+  const solidBefore = walls.map((g) => (g ? 1 : 0)).join('');
+  const res = applyBiome(m, 'crystal');
+  ok(res.changed > 0 && mapBiome(m) === 'crystal',
+    'biome applies + records on map');
+  ok(walls.map((g) => (g ? 1 : 0)).join('') === solidBefore,
+    'biome preserves solid geometry exactly');
+  ok((walls[19 * 40 + 5] & 0x80000000) !== 0
+    && BIOMES.crystal.walls.includes(walls[19 * 40 + 5] & 0x1fffffff),
+  'biome re-skin keeps Tiled flip flags');
+  ok(walls[18 * 40 + 8] === 219, 'biome leaves non-plain wall art alone');
+  const again = applyBiome(m, 'crystal');
+  ok(again.changed === 0, 'biome re-apply is idempotent');
+  ok(applyBiome(m, 'nope') === null, 'unknown biome rejected');
+  const trim = autoTrimDecor(m, 'crystal');
+  ok(trim.changed > 0 && decor[19 * 40 + 10] === 533,
+    'auto-trim adds decor, preserves user decor');
+  ok(walls.map((g) => (g ? 1 : 0)).join('') === solidBefore,
+    'auto-trim preserves geometry');
+  const trimGids = new Set(Object.values(BIOMES).map((b) => b.trim));
+  ok(decor.some((g) => g === BIOMES.crystal.trim),
+    'trim uses the biome trim gid');
+  autoTrimDecor(m, 'ember');
+  ok(decor.some((g) => g === BIOMES.ember.trim)
+    && !decor.some((g) => g === BIOMES.crystal.trim),
+  'switching biome re-trims old trim cells');
+  ok(decor.every((g) => !g || g === 533 || trimGids.has(g)),
+    'trim writes only trim gids');
+}
+{
+  // Flow stats: estimate, density, warnings, plain-jump label.
+  const m = blankMap(60, 40);
+  const walls = m.layers.find((l) => l.name === 'walls').data;
+  for (let x = 0; x < 30; x++) walls[20 * 60 + x] = 157;
+  for (let x = 40; x < 46; x++) walls[38 * 60 + x] = 157;
+  for (let x = 5; x < 9; x++) walls[10 * 60 + x] = 157;
+  const put = (name, tx, ty, props = null) => {
+    const o = { height: 32, id: m.nextobjectid++, name, rotation: 0,
+      type: '', visible: true, width: 32,
+      x: tx * 32 + 16, y: ty * 32 + 16 };
+    if (props) o.properties = props;
+    objsOf(m).push(o);
+    return o;
+  };
+  put('spawnPlayer', 2, 19);
+  put('spawnFinishLine', 28, 19);
+  for (let i = 0; i < 9; i++) put('spawnDuck', 6 + i, 19);
+  put('spawnSpawner', 24, 19,
+    [{ name: 'link', type: 'string', value: 'orphan' }]);
+  const flow = computeFlowStats(m, ENEMIES);
+  ok(flow.estSeconds > 10, `flow est clear time (${flow.estSeconds}s)`);
+  ok(flow.enemyCount === 9 && flow.hottestWindow === 9,
+    'flow counts enemies + hottest window');
+  ok(flow.densityPer100Surfaces > 0, 'flow density computed');
+  ok(flow.blindDrops >= 1 && flow.unreachableSurfaces >= 1,
+    'flow flags blind drops + unreachable surfaces');
+  ok(flow.warnings.some((w) => w.includes('plain jump'))
+    && flow.warnings.some((w) => w.includes('enemy spike'))
+    && flow.warnings.some((w) => w.includes('orphan')),
+  'flow warnings cover reachability, spike, orphan wire');
+  ok(flow.model.includes('plain-jump'), 'flow model labelled plain-jump');
+}
+{
+  // Server structure validation for studio content.
+  const studioMap = (objects, mode = null, biome = null) => {
+    const m = blankMap(60, 30);
+    const walls = m.layers.find((l) => l.name === 'walls').data;
+    for (let x = 0; x < 60; x++) walls[28 * 60 + x] = 157;
+    m.tilewidth = 32; m.tileheight = 32; m.orientation = 'orthogonal';
+    for (const layer of m.layers) {
+      layer.opacity = 1; layer.visible = true; layer.x = 0; layer.y = 0;
+      if (layer.type === 'tilelayer') { layer.width = 60; layer.height = 30; }
+    }
+    objsOf(m).push(...objects);
+    const props = [];
+    if (mode) props.push({ name: 'mode', type: 'string', value: mode });
+    if (biome) props.push({ name: 'biome', type: 'string', value: biome });
+    if (props.length) m.properties = props;
+    return m;
+  };
+  const P = (name, type, value) => ({ name, type, value });
+  const O = (id, name, tx, ty, props = null) => {
+    const o = { height: 32, id, name, rotation: 0, type: '',
+      visible: true, width: 32, x: tx * 32 + 16, y: ty * 32 + 16 };
+    if (props) o.properties = props;
+    return o;
+  };
+  const base = [O(1, 'spawnPlayer', 3, 27), O(2, 'spawnFinishLine', 55, 27)];
+  const good = studioMap([...base,
+    O(3, 'spawnSwitch', 8, 27, [P('link', 'string', 'a')]),
+    O(4, 'spawnSpawner', 12, 27,
+      [P('link', 'string', 'a'), P('enemy', 'string', 'tick'),
+        P('count', 'int', 3), P('interval', 'float', 0.8)]),
+    O(5, 'spawnAmbushTrigger', 20, 24,
+      [P('link', 'string', 'amb'), P('width', 'int', 12),
+        P('height', 'int', 8)]),
+    O(6, 'spawnDoor', 28, 27, [P('link', 'string', 'amb')]),
+    O(7, 'spawnEncounterZone', 42, 22,
+      [P('link', 'string', 'ez'), P('width', 'int', 16),
+        P('height', 'int', 10), P('waves', 'string', 'duck:3;boss9')]),
+    O(8, 'spawnSpikes', 50, 27,
+      [P('link', 'string', 'ez'), P('width', 'int', 2)]),
+  ], null, 'crystal');
+  ok(!validateMapStructure(good).error,
+    'server accepts wired studio map + biome');
+  const bad = (objects, mode, biome, why) => {
+    const res = validateMapStructure(studioMap(objects, mode, biome));
+    ok(!!res.error, `server rejects ${why} (${res.error})`);
+  };
+  bad([...base, O(3, 'spawnSpawner', 8, 27,
+    [P('link', 'string', 'x'), P('enemy', 'string', 'duck')])],
+  null, null, 'spawner with no wire source');
+  bad([...base,
+    O(3, 'spawnSwitch', 8, 27, [P('link', 'string', 'a')]),
+    O(4, 'spawnSpawner', 12, 27,
+      [P('link', 'string', 'a'), P('enemy', 'string', 'dragon')])],
+  null, null, 'spawner unknown enemy');
+  bad([...base,
+    O(3, 'spawnSwitch', 8, 27, [P('link', 'string', 'a')]),
+    O(4, 'spawnSpawner', 12, 27,
+      [P('link', 'string', 'a'), P('enemy', 'string', 'boss9'),
+        P('count', 'int', 4)])],
+  null, null, 'boss spawner count > 1');
+  bad([...base, O(3, 'spawnEncounterZone', 20, 22,
+    [P('waves', 'string', 'duck:99')])], null, null, 'bad waves spec');
+  bad([...base, O(3, 'spawnEncounterZone', 20, 22,
+    [P('waves', 'string', 'duck:2'), P('width', 'int', 99)])],
+  null, null, 'encounter width over cap');
+  bad([...base, ...Array.from({ length: 9 }, (_, i) =>
+    O(10 + i, 'spawnEncounterZone', 10 + i * 4, 22,
+      [P('waves', 'string', 'duck')]))],
+  null, null, 'too many encounter zones');
+  bad([...base, O(3, 'spawnSpawner', 8, 27,
+    [P('link', 'string', 'a'), P('enemy', 'string', 'duck')])],
+  'race', null, 'spawner in race map');
+  bad([...base, O(3, 'spawnEncounterZone', 20, 22,
+    [P('waves', 'string', 'duck')])], 'race', null,
+  'encounter zone in race map');
+  bad(base, null, 'lava-world', 'unknown biome');
+  // Inverted wired hazard with no source is legal (live while off).
+  const inverted = studioMap([...base,
+    O(3, 'spawnSpikes', 20, 27,
+      [P('link', 'string', 'safe'), P('invert', 'bool', true)])]);
+  ok(!validateMapStructure(inverted).error,
+    'server accepts inverted wired spikes without source');
 }
 
 // ---------- browser loop ----------
@@ -619,8 +879,10 @@ try {
   });
   await page.locator('[data-row="maker"] button',
     { hasText: 'Blueprint' }).click();
+  // Blueprint size is procgen's business (was 96 wide, changed
+  // under Master Architect); assert it replaced the 60-wide seed.
   await page.waitForFunction(
-    () => window.__conduitEditor.state().map.width === 96,
+    () => window.__conduitEditor.state().map.width !== 60,
     null, { timeout: 10000 });
   st = await state();
   const bpNames = st.map.layers.find((l) => l.name === 'objects')
@@ -646,6 +908,198 @@ try {
   ok(st.ghostDeaths >= 1 && st.ghostSlowdowns >= 1,
     `ghost comparison analysed (deaths=${st.ghostDeaths}, `
     + `slowdowns=${st.ghostSlowdowns})`);
+
+  // Editor Studio UI: wire tool, flow HUD, biome, encounter
+  // play-test (lock -> waves -> clear -> snap-back).
+  console.log('editor studio UI:');
+  {
+    const P = (name, type, value) => ({ name, type, value });
+    const studioObjs = [
+      SPAWN, FINISH,
+      { ...obj(3, 'spawnSwitch', 10 * 32 + 16, 27 * 32 + 16),
+        properties: [P('link', 'string', 'a'), P('duration', 'int', 0)] },
+      { ...obj(4, 'spawnDoor', 20 * 32 + 16, 27 * 32 + 16),
+        properties: [P('link', 'string', 'amb'), P('height', 'int', 4)] },
+      { ...obj(5, 'spawnSpawner', 25 * 32 + 16, 27 * 32 + 16),
+        properties: [P('link', 'string', 'orphan'),
+          P('enemy', 'string', 'duck'), P('count', 'int', 2),
+          P('interval', 'float', 0.5)] },
+      { ...obj(6, 'spawnAmbushTrigger', 14 * 32 + 16, 24 * 32 + 16),
+        properties: [P('link', 'string', 'amb'), P('width', 'int', 10),
+          P('height', 'int', 6)] },
+      obj(7, 'spawnDuck', 14 * 32 + 16, 27 * 32 + 16),
+      { ...obj(8, 'spawnEncounterZone', 42 * 32 + 16, 22 * 32 + 16),
+        properties: [P('link', 'string', 'ez'), P('width', 'int', 16),
+          P('height', 'int', 10),
+          P('waves', 'string', 'duck:2;duck:1')] },
+    ];
+    await openEditor(seedMap(studioObjs));
+    st = await state();
+    ok(st.validation.some((v) => v.includes('Spawner')
+      && v.includes('no wire source')),
+    'unwired spawner warned inline');
+    ok(await page.evaluate(() =>
+      document.documentElement.scrollWidth <= 360),
+    'no horizontal overflow with studio row at 360px');
+    const studioBtn = await page.locator('[data-row="studio"] button',
+      { hasText: 'Apply biome' }).boundingBox();
+    ok(studioBtn && studioBtn.height >= 44,
+      'studio row buttons 44px+ at 360px');
+    // Wire switch -> spawner by tapping both ends.
+    await page.locator('[data-row="tools"] button',
+      { hasText: 'Fit' }).click();
+    await page.locator('[data-row="tools"] button',
+      { hasText: 'Wire' }).click();
+    await clickTile(10, 27);
+    st = await state();
+    ok(st.wirePending?.name === 'spawnSwitch',
+      'wire tool picks the switch first');
+    await clickTile(25, 27);
+    st = await state();
+    const spawner = st.map.layers.find((l) => l.name === 'objects')
+      .objects.find((o) => o.name === 'spawnSpawner');
+    ok(!st.wirePending
+      && spawner.properties.find((pr) => pr.name === 'link').value === 'a',
+    'wire tap pair links spawner to switch circuit');
+    ok(st.wires.some((w) => w.link === 'a'
+      && w.targets.includes('spawnSpawner'))
+      && st.wires.some((w) => w.link === 'amb'
+        && w.sources.includes('spawnAmbushTrigger')
+        && w.targets.includes('spawnDoor')),
+    'wire state lists switch->spawner and ambush->door');
+    await page.waitForFunction(() =>
+      !window.__conduitEditor.state().validation
+        .some((v) => v.includes('Spawner')),
+    null, { timeout: 5000 });
+    ok(true, 'spawner warning clears once wired');
+    await page.keyboard.press('Control+z');
+    st = await state();
+    ok(st.map.layers.find((l) => l.name === 'objects').objects
+      .find((o) => o.name === 'spawnSpawner')
+      .properties.find((pr) => pr.name === 'link').value === 'orphan',
+    'wiring is undoable');
+    await page.keyboard.press('Control+Shift+z');
+    // Flow HUD.
+    await page.locator('[data-row="studio"] button',
+      { hasText: 'Flow' }).click();
+    st = await state();
+    ok(st.showFlow && st.flow && st.flow.text.includes('plain-jump')
+      && st.flow.text.includes('est clear')
+      && st.flow.text.includes('density'),
+    `flow HUD shows estimate+density (${st.flow?.text.slice(0, 80)}…)`);
+    const flowBox = await page.locator('[data-row="flow"]').boundingBox();
+    ok(flowBox && flowBox.x >= 0 && flowBox.x + flowBox.width <= 361,
+      'flow HUD fits 360px');
+    // Biome apply + undo.
+    const wallsBefore = JSON.stringify(st.map.layers
+      .find((l) => l.name === 'walls').data);
+    await page.locator('[data-row="studio"] select')
+      .selectOption('crystal');
+    await page.locator('[data-row="studio"] button',
+      { hasText: 'Apply biome' }).click();
+    st = await state();
+    ok(st.biome === 'crystal', 'biome recorded on map');
+    const wallsAfter = st.map.layers.find((l) => l.name === 'walls').data;
+    ok(JSON.stringify(wallsAfter) !== wallsBefore
+      && wallsAfter.every((g, i) =>
+        (!g) === (!JSON.parse(wallsBefore)[i])),
+    'biome re-skins walls, geometry unchanged');
+    await page.keyboard.press('Control+z');
+    st = await state();
+    ok(st.biome === null
+      && JSON.stringify(st.map.layers.find((l) => l.name === 'walls').data)
+        === wallsBefore,
+    'biome apply is undoable');
+    await page.keyboard.press('Control+Shift+z');
+    // Encounter play-test from the Studio button: locks, waves,
+    // clears, unlocks, snap-back.
+    await page.locator('[data-row="studio"] button',
+      { hasText: 'Encounter' }).click();
+    await page.waitForFunction(() => {
+      const g = window.__conduitGame;
+      return g?.scene.isActive('EditorLevel')
+        && g.scene.getScene('EditorLevel').playerSpawned;
+    }, null, { timeout: 30000 });
+    await page.waitForFunction(() => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      const piece = (s.puzzleBus?.pieces ?? [])
+        .find((q) => q.netKind === 'encounter');
+      return piece && piece.state === 'active' && piece.locked;
+    }, null, { timeout: 15000 });
+    ok(true, 'encounter starts locked on entry');
+    const wave1 = await page.evaluate(() => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      return [...s.spawnManager.netEnemies.keys()]
+        .filter((id) => id.startsWith('encounter:')).length;
+    });
+    ok(wave1 === 2, `encounter wave 1 spawned (${wave1} ducks)`);
+    const killWave = () => page.evaluate(() => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      for (const [id, e] of s.spawnManager.netEnemies) {
+        if (id.startsWith('encounter:') && e.active && !e.dead) e.die(s.player);
+      }
+    });
+    await killWave();
+    await page.waitForFunction(() => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      const piece = (s.puzzleBus?.pieces ?? [])
+        .find((q) => q.netKind === 'encounter');
+      return piece && piece.waveIndex === 1
+        && [...s.spawnManager.netEnemies.values()]
+          .some((e) => e.netId?.includes(':w1:') && e.active && !e.dead);
+    }, null, { timeout: 15000 });
+    ok(true, 'encounter wave 2 spawns after wave 1 clears');
+    await killWave();
+    await page.waitForFunction(() => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      const piece = (s.puzzleBus?.pieces ?? [])
+        .find((q) => q.netKind === 'encounter');
+      return piece && piece.state === 'cleared' && !piece.locked;
+    }, null, { timeout: 15000 });
+    ok(true, 'encounter clears and unlocks');
+    await page.keyboard.press('p');
+    await page.waitForFunction(() =>
+      !window.__conduitEditor.state().playing, null, { timeout: 10000 });
+    ok(true, 'snap-back after encounter test');
+    // Runtime wiring: switch -> spawner emits, ambush clear ->
+    // door opens. Play from spawn, teleport onto the switch,
+    // then kill the duck inside the ambush zone.
+    await page.locator('[data-act="play"]').click();
+    await page.waitForFunction(() => {
+      const g = window.__conduitGame;
+      return g?.scene.isActive('EditorLevel')
+        && g.scene.getScene('EditorLevel').playerSpawned;
+    }, null, { timeout: 30000 });
+    await page.evaluate(() => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      s.player.setPosition(10 * 32 + 16, 27 * 32);
+    });
+    await page.waitForFunction(() => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      return [...s.spawnManager.netEnemies.keys()]
+        .some((id) => id.startsWith('spawner:'));
+    }, null, { timeout: 15000 });
+    ok(true, 'switch touch fires the wired spawner');
+    await page.evaluate(() => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      const duck = s.spawnManager.netEnemies
+        .get(`duck:${14 * 32 + 16}:${27 * 32 + 16}`);
+      duck?.die(s.player);
+    });
+    await page.waitForFunction(() => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      const door = (s.puzzleBus?.pieces ?? [])
+        .find((q) => q.netKind === 'door');
+      const ambush = (s.puzzleBus?.pieces ?? [])
+        .find((q) => q.netKind === 'ambush');
+      return ambush?.cleared && door?.wantOpen;
+    }, null, { timeout: 15000 });
+    ok(true, 'ambush zone clear opens the wired door');
+    await page.keyboard.press('p');
+    await page.waitForFunction(() =>
+      !window.__conduitEditor.state().playing, null, { timeout: 10000 });
+    ok(true, 'snap-back after wiring runtime test');
+  }
 
   // Publish modal + tile picker are keyboard-modal: editor
   // hotkeys must not fire behind them (P/Delete/Ctrl+Z leaked
@@ -761,6 +1215,16 @@ try {
     + `y=${Math.round(pos.y)})`);
   ok(pos.banner.includes('Spawn was inside solid'),
     'spawn nudge banner shown');
+  // A clean spawn start drops a stale banner from the previous
+  // attempt (cursor-start warning) instead of leaving it up.
+  const staleGone = await page.evaluate(() => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s._showEditorBanner('Cursor spot was inside solid tiles — moved '
+      + 'to the nearest clear spot.', '#fbbf24', 60000);
+    s.spawnPlayer(528, 600); // clear spot above the block
+    return !document.getElementById('editor-clear-banner');
+  });
+  ok(staleGone, 'clean play-test start removes stale banner');
 
   ok(errors.length === 0, `no page errors (${errors.join('; ') || 'clean'})`);
 } catch (e) {

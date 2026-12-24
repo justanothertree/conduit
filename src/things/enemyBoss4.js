@@ -744,9 +744,9 @@ export default class Boss4 extends BaseEnemy {
     }
 
     // Vented = punish window: 1.5x damage.
-    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false) {
+    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false, source = null) {
         const dmg = this.vented ? Math.ceil(damage * 1.5) : damage;
-        return super.TakeDamage(x, y, dmg, stunDuration, allowLifesteal, projectile);
+        return super.TakeDamage(x, y, dmg, stunDuration, allowLifesteal, projectile, source);
     }
 
     // The Architect never gets knocked around or stunned out of its

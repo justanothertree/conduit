@@ -19,6 +19,22 @@
 //   spawnSpikes        width:tiles, damage (default 5)
 //   spawnCrumbleFloor  width:tiles, delay:sec stood-on before it
 //                      falls (default 0.9), respawn:sec (default 3)
+// Editor Studio (Pillar 5) extends the same link bus:
+//   spawnSpawner       link:str, enemy:short type, count:1..8,
+//                      interval:sec between spawns — emits on the
+//                      link's rising edge (host only; the enemies
+//                      broadcast like any host spawn)
+//   spawnAmbushTrigger link:str, width/height:tiles — drives its
+//                      link ON once every enemy placed inside its
+//                      zone is dead (clear-the-zone trigger)
+//   spawnEncounterZone link:str (may be empty), width/height:tiles,
+//                      waves:"duck:3,turret;boss9" — entering locks
+//                      visible side barriers, waves spawn in order,
+//                      clearing unlocks and drives the link ON
+//   spawnSpikes/spawnLaser gain optional link + invert: a wired
+//                      hazard is live only while its link is ON
+//                      (invert: live while OFF). No link = legacy
+//                      always-live hazard.
 //
 // Object x/y is the centre of the placement tile (editor) — for a
 // door that is the bottom tile, for a platform the top surface is
@@ -109,6 +125,12 @@ function onSignal(scene, link, fn) {
     fn(signalOn(scene, link));
 }
 
+// Exported for wired hazards outside this module (laserSprite.js):
+// subscribe to a link (fires immediately with the current state).
+export function onPuzzleSignal(scene, link, fn) {
+    onSignal(scene, linkId(link), fn);
+}
+
 function refreshKeyHud(scene) {
     const bus = getBus(scene);
     const keys = [...bus.keys];
@@ -180,11 +202,21 @@ export function puzzleSnapshot(scene) {
         } else if (piece.netKind === 'crumble') {
             state = piece.state === 'gone' ? 2
                 : piece.state === 'shaking' ? 1 : 0;
+        } else if (piece.netKind === 'spawner') {
+            state = piece.lit ? 1 : 0;
+        } else if (piece.netKind === 'ambush') {
+            state = piece.cleared ? 1 : 0;
+        } else if (piece.netKind === 'encounter') {
+            state = piece.state === 'cleared' ? 2
+                : piece.state === 'active' ? 1 : 0;
         }
         if (state === null) continue;
         const row = { id: piece.netId, kind: piece.netKind, state };
         if (piece.netKind === 'switch' && piece.on && piece.offAt) {
             row.t = Math.max(0, Math.round(piece.offAt - scene.time.now));
+        }
+        if (piece.netKind === 'encounter') {
+            row.t = piece.waveIndex; // wave number rides in t
         }
         rows.push(row);
     }
@@ -260,6 +292,8 @@ export function applyPuzzleInteract(scene, data) {
         piece.tryUnlock();
     } else if (data.kind === 'crumble' && data.action === 'stand') {
         piece.remoteStoodUntil = now + 450;
+    } else if (data.kind === 'encounter' && data.action === 'enter') {
+        piece.startEncounter();
     }
 }
 
@@ -762,37 +796,68 @@ export class PuzzleKey {
 }
 
 // --- spikes -----------------------------------------------------------------
+// Optional Studio wiring: with a `link` prop the spikes are live
+// only while the link is ON (`invert` = live while OFF, e.g. a
+// switch that makes a spike pit safe). Retracted spikes draw as
+// low stubs with the link label — the hazard state is always
+// readable, never invisible. No link = legacy always-live.
 export class SpikeTrap {
     constructor(scene, x, y, obj) {
         const props = getProperty(obj) ?? {};
         this.scene = scene;
         this.damage = Math.round(clampNum(props.damage, 1, 20, 5));
+        this.link = props.link ? linkId(props.link, '') : '';
+        this.invert = props.invert === true || props.invert === 'true'
+            || props.invert === 1;
+        this.live = !this.link || this.invert;
         register(scene, this);
         const widthTiles = Math.round(clampNum(props.width, 1, 8, 1));
-        const w = widthTiles * TILE;
+        this.w = widthTiles * TILE;
         const floorY = y + TILE / 2;
         this.gfx = scene.add.graphics().setDepth(4);
-        const g = this.gfx;
-        g.fillStyle(0x475569, 1).fillRect(-w / 2, -4, w, 4);
-        g.fillStyle(0xcbd5e1, 1);
-        for (let sx = -w / 2; sx < w / 2; sx += 16) {
-            g.fillTriangle(sx, -4, sx + 16, -4, sx + 8, -26);
-        }
-        g.fillStyle(0xef4444, 0.9);
-        for (let sx = -w / 2 + 4; sx < w / 2; sx += 32) {
-            g.fillCircle(sx, -6, 2.5);
-        }
+        this.draw();
         this.gfx.setPosition(x, floorY);
-        this.zone = scene.add.zone(x, floorY - 12, w, 24);
+        this.label = this.link
+            ? linkLabel(scene, x, floorY - 40, this.link) : null;
+        this.zone = scene.add.zone(x, floorY - 12, this.w, 24);
         scene.physics.add.existing(this.zone, true);
         this.overlap = scene.physics.add.overlap(scene.player, this.zone,
             (player) => {
+                if (!this.live) return;
                 const dir = player.x < x ? -1 : 1;
                 player.TakeDamage?.(dir * 350, -550, this.damage, 600);
             });
+        if (this.link) {
+            onSignal(scene, this.link, (on) => {
+                this.live = this.invert ? !on : on;
+                this.draw();
+            });
+        }
         scene.events.once('shutdown', () => {
-            this.gfx.destroy(); this.zone.destroy(); this.overlap.destroy();
+            this.gfx.destroy(); this.label?.destroy();
+            this.zone.destroy(); this.overlap.destroy();
         });
+    }
+
+    draw() {
+        const g = this.gfx;
+        const w = this.w;
+        g.clear();
+        g.fillStyle(0x475569, 1).fillRect(-w / 2, -4, w, 4);
+        if (this.link) {
+            g.fillStyle(linkColor(this.link), 1).fillRect(-w / 2, -7, w, 3);
+        }
+        const spikeH = this.live ? 26 : 8; // retracted stubs when safe
+        g.fillStyle(this.live ? 0xcbd5e1 : 0x64748b, 1);
+        for (let sx = -w / 2; sx < w / 2; sx += 16) {
+            g.fillTriangle(sx, -4, sx + 16, -4, sx + 8, -spikeH);
+        }
+        if (this.live) {
+            g.fillStyle(0xef4444, 0.9);
+            for (let sx = -w / 2 + 4; sx < w / 2; sx += 32) {
+                g.fillCircle(sx, -6, 2.5);
+            }
+        }
     }
 }
 
@@ -918,5 +983,428 @@ export class CrumbleFloor {
         }
         this.draw(k);
         this.gfx.setX(this.zone.x + Math.sin(time / 28) * 2 * k);
+    }
+}
+
+// --- Editor Studio pieces (Pillar 5) -------------------------------------
+// Spawner / ambush trigger / encounter zone. All three ride the
+// existing puzzle bus + host-authoritative snapshot (kinds
+// spawner/ambush/encounter). Enemies they spawn go through
+// SpawnManager.spawnWired with unique netIds, so the host's normal
+// enemy broadcast puppets them on guests — no new enemy sync path.
+// Guests never spawn/track locally; they apply snapshot state
+// (lit emitter, cleared ambush, locked/cleared encounter) and the
+// signal that state implies, so wired doors/hazards agree.
+
+// Short enemy/boss type names. Mirror of WIRE_ENEMY_TYPES /
+// WIRE_BOSS_TYPES in src/domStuff/editorTools.js and the server
+// allowlist in server/mapValidation.js — keep in sync (audited by
+// tools/test_editor.mjs).
+export const WIRE_ENEMY_TYPES = new Set([
+    'duck', 'bat', 'charger', 'bomber', 'turret', 'spitter',
+    'swarmer', 'splitter', 'harrier', 'aegis', 'wisp', 'needler',
+    'percher', 'serpent', 'bellcrab', 'strider', 'spool', 'cinder',
+    'tick', 'gloam', 'clapper', 'mirrorling', 'latch', 'sunman',
+]);
+export const WIRE_BOSS_TYPES = new Set([
+    'boss', 'miniboss',
+    ...Array.from({ length: 23 }, (_, i) => `boss${i + 2}`),
+]);
+
+// Runtime waves parser: same grammar + caps as
+// parseEncounterWaves in editorTools.js, but forgiving — a map
+// that slipped past validation degrades to the valid groups
+// instead of crashing the scene (maps are untrusted input).
+export function parseWavesRuntime(spec) {
+    const waves = [];
+    let total = 0;
+    let bosses = 0;
+    for (const waveStr of String(spec ?? '').split(';').slice(0, 5)) {
+        const wave = [];
+        let waveTotal = 0;
+        for (const token of waveStr.split(',')) {
+            const m = token.trim().match(/^([a-z][a-z0-9]*)(?::(\d{1,2}))?$/);
+            if (!m) continue;
+            const type = m[1];
+            const boss = WIRE_BOSS_TYPES.has(type);
+            if (!boss && !WIRE_ENEMY_TYPES.has(type)) continue;
+            let count = m[2] === undefined ? 1 : Number(m[2]);
+            count = Math.max(1, Math.min(12, count));
+            if (boss) count = 1;
+            if (waveTotal + count > 12 || total + count > 30) continue;
+            if (boss && bosses + count > 2) continue;
+            wave.push({ type, count, boss });
+            waveTotal += count;
+            total += count;
+            if (boss) bosses += count;
+        }
+        if (wave.length) waves.push(wave);
+    }
+    return waves;
+}
+
+// A tracked enemy counts alive only while it is the same pooled
+// object under the same netId, active and not dead. (Pooled reuse
+// at a new spawn point changes netId, so a respawned duck can't
+// un-clear an ambush.)
+const trackedAlive = ({ enemy, netId }) =>
+    !!enemy && enemy.active && !enemy.dead && enemy.netId === netId;
+
+function zoneRect(x, y, props, defW, defH, maxW, maxH) {
+    const wTiles = Math.round(clampNum(props.width, 2, maxW, defW));
+    const hTiles = Math.round(clampNum(props.height, 2, maxH, defH));
+    return {
+        w: wTiles * TILE, h: hTiles * TILE,
+        x0: x - wTiles * TILE / 2, x1: x + wTiles * TILE / 2,
+        y0: y - hTiles * TILE / 2, y1: y + hTiles * TILE / 2,
+    };
+}
+const playerInRect = (scene, r, pad = 0) => {
+    const p = scene.player;
+    return !!p && p.x > r.x0 - pad && p.x < r.x1 + pad
+        && p.y > r.y0 - pad && p.y < r.y1 + pad;
+};
+
+// --- enemy spawner (wire target) -----------------------------------------
+export class EnemySpawner {
+    constructor(scene, x, y, obj) {
+        const props = getProperty(obj) ?? {};
+        this.scene = scene;
+        this.link = linkId(props.link);
+        this.enemyType = WIRE_ENEMY_TYPES.has(props.enemy)
+            || WIRE_BOSS_TYPES.has(props.enemy) ? props.enemy : 'duck';
+        this.count = Math.round(clampNum(props.count, 1,
+            WIRE_BOSS_TYPES.has(this.enemyType) ? 1 : 8, 3));
+        this.interval = clampNum(props.interval, 0, 10, 0.8) * 1000;
+        this.lit = false;
+        this.fireSeq = 0;
+        this.timers = [];
+        register(scene, this, 'spawner', x, y);
+        this.cx = x;
+        this.cy = y;
+        this.gfx = scene.add.graphics().setDepth(5);
+        this.draw();
+        this.gfx.setPosition(x, y);
+        this.label = linkLabel(scene, x, y - 40,
+            `${this.link} ${this.enemyType}x${this.count}`);
+        // Rising edge fires (host only). Guests see the lit state
+        // via the snapshot row and the enemies via enemy sync.
+        onSignal(scene, this.link, (on) => {
+            const was = this.lit;
+            this.lit = on;
+            this.draw();
+            if (on && !was && isAuthority(scene)) this.fire();
+        });
+        scene.events.once('shutdown', () => {
+            for (const t of this.timers) t.remove();
+            this.gfx.destroy(); this.label.destroy();
+        });
+    }
+
+    draw() {
+        const g = this.gfx;
+        const color = linkColor(this.link);
+        g.clear();
+        // Emitter crate with a mouth; mouth glows while lit.
+        g.fillStyle(0x1e293b, 1).fillRect(-18, -18, 36, 36);
+        g.lineStyle(3, color, 1).strokeRect(-18, -18, 36, 36);
+        g.fillStyle(this.lit ? 0x4ade80 : 0x475569, 1)
+            .fillCircle(0, 0, this.lit ? 10 : 7);
+        g.fillStyle(color, 1).fillRect(-18, -24, 36, 5);
+    }
+
+    fire() {
+        const seq = this.fireSeq++;
+        playSound(this.scene, 'energysound', { volume: 0.4 });
+        for (let i = 0; i < this.count; i++) {
+            const spawnOne = () => {
+                const dx = (i - (this.count - 1) / 2) * 56;
+                this.scene.spawnManager?.spawnWired(
+                    this.enemyType, this.cx + dx, this.cy - 8,
+                    `spawner:${Math.round(this.cx)}:${Math.round(this.cy)}`
+                    + `:${seq}:${i}`);
+            };
+            if (i === 0 || this.interval === 0) spawnOne();
+            else {
+                this.timers.push(this.scene.time.delayedCall(
+                    this.interval * i, spawnOne));
+            }
+        }
+    }
+
+    applyNetState(state) {
+        const lit = state === 1;
+        if (lit !== this.lit) { this.lit = lit; this.draw(); }
+    }
+}
+
+// --- ambush trigger (wire source: clear enemies in zone) ------------------
+export class AmbushTrigger {
+    constructor(scene, x, y, obj) {
+        const props = getProperty(obj) ?? {};
+        this.scene = scene;
+        this.link = linkId(props.link);
+        this.source = `ambush${pieceSeq++}`;
+        this.rect = zoneRect(x, y, props, 12, 8, 40, 24);
+        this.w = this.rect.w;
+        this.h = this.rect.h;
+        this.cleared = false;
+        this.tracked = null; // snapshot on first tick (see below)
+        register(scene, this, 'ambush', x, y);
+        this.gfx = scene.add.graphics().setDepth(3);
+        this.draw();
+        this.label = linkLabel(scene, x, this.rect.y0 + 14,
+            `AMBUSH ${this.link}`);
+        const bus = getBus(scene);
+        const tick = () => this.step();
+        bus.updaters.add(tick);
+        scene.events.once('shutdown', () => {
+            bus.updaters.delete(tick);
+            this.gfx.destroy(); this.label.destroy();
+        });
+    }
+
+    draw() {
+        const g = this.gfx;
+        const { x0, y0, w, h } = this.rect;
+        g.clear();
+        const color = this.cleared ? 0x4ade80 : linkColor(this.link);
+        g.lineStyle(3, color, this.cleared ? 0.9 : 0.65);
+        // Dashed outline: the zone is always visible in play.
+        const dash = 18;
+        for (let dx = 0; dx < w; dx += dash * 2) {
+            g.lineBetween(x0 + dx, y0, Math.min(x0 + dx + dash, x0 + w), y0);
+            g.lineBetween(x0 + dx, y0 + h,
+                Math.min(x0 + dx + dash, x0 + w), y0 + h);
+        }
+        for (let dy = 0; dy < h; dy += dash * 2) {
+            g.lineBetween(x0, y0 + dy, x0, Math.min(y0 + dy + dash, y0 + h));
+            g.lineBetween(x0 + w, y0 + dy, x0 + w,
+                Math.min(y0 + dy + dash, y0 + h));
+        }
+        if (!this.cleared) {
+            g.fillStyle(color, 0.05).fillRect(x0, y0, w, h);
+        }
+    }
+
+    step() {
+        if (this.cleared || !isAuthority(this.scene)) return;
+        if (!this.tracked) {
+            // First tick: every placed enemy exists now (dispatch
+            // order in the objects layer no longer matters).
+            const enemies = this.scene.spawnManager?.netEnemies;
+            this.tracked = [];
+            if (enemies) {
+                for (const enemy of enemies.values()) {
+                    if (enemy.active && !enemy.dead
+                        && enemy.x > this.rect.x0 && enemy.x < this.rect.x1
+                        && enemy.y > this.rect.y0 && enemy.y < this.rect.y1) {
+                        this.tracked.push({ enemy, netId: enemy.netId });
+                    }
+                }
+            }
+            // No enemies placed inside: never fires (editor warns).
+            if (!this.tracked.length) this.tracked = null;
+            return;
+        }
+        if (this.tracked.some(trackedAlive)) return;
+        this.setCleared();
+    }
+
+    setCleared() {
+        if (this.cleared) return;
+        this.cleared = true;
+        this.draw();
+        playSound(this.scene, 'shopInteractFinish', { volume: 0.6 });
+        setSignal(this.scene, this.link, this.source, true);
+    }
+
+    applyNetState(state) {
+        if (state === 1) this.setCleared();
+    }
+}
+
+// --- encounter zone (lockable arena, waves, wire source) ------------------
+export class EncounterZone {
+    constructor(scene, x, y, obj) {
+        const props = getProperty(obj) ?? {};
+        this.scene = scene;
+        this.link = props.link ? linkId(props.link, '') : '';
+        this.source = `encounter${pieceSeq++}`;
+        this.rect = zoneRect(x, y, props, 20, 10, 40, 20);
+        this.w = this.rect.w;
+        this.h = this.rect.h;
+        this.waves = parseWavesRuntime(props.waves);
+        if (!this.waves.length) this.waves = [[{ type: 'duck', count: 3 }]];
+        this.state = 'idle'; // idle | active | cleared
+        this.waveIndex = 0;
+        this.tracked = [];
+        this.locked = false;
+        this._lastEnterSent = 0;
+        this._nextWaveAt = 0;
+        register(scene, this, 'encounter', x, y);
+        this.cx = x;
+        this.cy = y;
+        this.gfx = scene.add.graphics().setDepth(3);
+        this.label = linkLabel(scene, x, this.rect.y0 + 14,
+            `ENCOUNTER ${this.waves.length} wave`
+            + `${this.waves.length === 1 ? '' : 's'}`
+            + (this.link ? ` ${this.link}` : ''));
+        this.banner = scene.add.text(x, this.rect.y0 + 44, '', {
+            fontSize: '22px', fontStyle: 'bold', color: '#fde68a',
+            backgroundColor: 'rgba(10,10,20,0.65)',
+            padding: { x: 10, y: 4 },
+        }).setOrigin(0.5).setDepth(7).setVisible(false);
+        // Side barriers: real physics zones, drawn as barred gates
+        // exactly where they block (nothing invisible). Bodies stay
+        // disabled until locked.
+        this.barriers = [this.rect.x0 + 8, this.rect.x1 - 8].map((bx) => {
+            const zone = scene.add.zone(bx, y, 16, this.rect.h);
+            scene.physics.add.existing(zone, true);
+            zone.body.enable = false;
+            const collider = scene.physics.add.collider(scene.player, zone);
+            return { zone, collider, x: bx };
+        });
+        this.draw();
+        const bus = getBus(scene);
+        const tick = (time) => this.step(time);
+        bus.updaters.add(tick);
+        scene.events.once('shutdown', () => {
+            bus.updaters.delete(tick);
+            this.gfx.destroy(); this.label.destroy(); this.banner.destroy();
+            for (const b of this.barriers) {
+                b.zone.destroy(); b.collider.destroy();
+            }
+        });
+    }
+
+    draw() {
+        const g = this.gfx;
+        const { x0, y0, w, h } = this.rect;
+        g.clear();
+        const color = this.state === 'cleared' ? 0x4ade80
+            : this.state === 'active' ? 0xef4444 : 0xf59e0b;
+        g.lineStyle(3, color, 0.8).strokeRect(x0, y0, w, h);
+        if (this.state === 'active') {
+            g.fillStyle(color, 0.05).fillRect(x0, y0, w, h);
+        }
+        if (this.locked) {
+            // Barred gates over the barrier bodies.
+            for (const b of this.barriers) {
+                g.fillStyle(0x1e293b, 0.92).fillRect(b.x - 8, y0, 16, h);
+                g.lineStyle(3, 0x94a3b8, 1);
+                g.lineBetween(b.x - 4, y0, b.x - 4, y0 + h);
+                g.lineBetween(b.x + 4, y0, b.x + 4, y0 + h);
+                g.fillStyle(0xef4444, 1);
+                g.fillRect(b.x - 8, y0, 16, 6);
+                g.fillRect(b.x - 8, y0 + h - 6, 16, 6);
+            }
+        }
+    }
+
+    setLocked(locked) {
+        if (this.locked === locked) return;
+        this.locked = locked;
+        for (const b of this.barriers) b.zone.body.enable = locked;
+        this.draw();
+    }
+
+    startEncounter() {
+        if (this.state !== 'idle') return;
+        this.state = 'active';
+        this.waveIndex = 0;
+        this.spawnWave(0);
+        this.draw();
+    }
+
+    spawnWave(index) {
+        this.waveIndex = index;
+        this.tracked = [];
+        const wave = this.waves[index] ?? [];
+        // Flatten + spread across the zone, above its floor.
+        const flat = wave.flatMap(({ type, count }) =>
+            Array.from({ length: count }, () => type));
+        flat.forEach((type, i) => {
+            const fx = flat.length === 1 ? 0.5
+                : 0.15 + 0.7 * (i / (flat.length - 1));
+            const sx = this.rect.x0 + this.rect.w * fx;
+            const sy = this.rect.y1 - 72 - (i % 2) * 48;
+            const enemy = this.scene.spawnManager?.spawnWired(
+                type, sx, sy,
+                `encounter:${Math.round(this.cx)}:${Math.round(this.cy)}`
+                + `:w${index}:${i}`);
+            // spawnWired may return an array (swarmer pack).
+            for (const e of Array.isArray(enemy) ? enemy : [enemy]) {
+                if (e) this.tracked.push({ enemy: e, netId: e.netId });
+            }
+        });
+        this.banner.setVisible(true).setText(
+            `WAVE ${index + 1}/${this.waves.length}`);
+        playSound(this.scene, 'energysound', { volume: 0.5 });
+    }
+
+    setCleared() {
+        if (this.state === 'cleared') return;
+        this.state = 'cleared';
+        this.setLocked(false);
+        this.banner.setVisible(true).setText('ENCOUNTER CLEARED');
+        this.scene.time.delayedCall(2500,
+            () => this.banner.setVisible(false));
+        playSound(this.scene, 'shopInteractFinish', { volume: 0.7 });
+        if (this.link) setSignal(this.scene, this.link, this.source, true);
+        this.draw();
+    }
+
+    step(time) {
+        const inside = playerInRect(this.scene, this.rect);
+        if (!isAuthority(this.scene)) {
+            // Guest: ask the host to start when we step in; lock
+            // visuals follow the host snapshot + our own position
+            // (death/respawn outside must not leave us locked out
+            // of a zone we are no longer in).
+            if (this.state === 'idle' && inside
+                && time - this._lastEnterSent > 500) {
+                this._lastEnterSent = time;
+                sendInteract(this.scene, this, 'enter');
+            }
+            this.setLocked(this.state === 'active' && inside);
+            return;
+        }
+        if (this.state === 'idle') {
+            if (inside) this.startEncounter();
+            return;
+        }
+        if (this.state !== 'active') return;
+        // Locked only while the host player is inside: dying and
+        // respawning outside reopens the gates instead of
+        // soft-locking the wave behind them.
+        this.setLocked(inside);
+        if (this.tracked.some(trackedAlive)) return;
+        if (this._nextWaveAt && time < this._nextWaveAt) return;
+        if (this.waveIndex + 1 < this.waves.length) {
+            if (!this._nextWaveAt) {
+                this._nextWaveAt = time + 1200;
+                this.banner.setVisible(true).setText('WAVE CLEARED');
+                return;
+            }
+            this._nextWaveAt = 0;
+            this.spawnWave(this.waveIndex + 1);
+        } else {
+            this.setCleared();
+        }
+    }
+
+    applyNetState(state, waveIndex = null) {
+        if (Number.isInteger(waveIndex)) this.waveIndex = waveIndex;
+        if (state === 2) { this.setCleared(); return; }
+        if (state === 1 && this.state === 'idle') {
+            this.state = 'active';
+            this.banner.setVisible(true).setText(
+                `WAVE ${this.waveIndex + 1}/${this.waves.length}`);
+            this.draw();
+        } else if (state === 1 && this.state === 'active') {
+            this.banner.setVisible(true).setText(
+                `WAVE ${this.waveIndex + 1}/${this.waves.length}`);
+        }
     }
 }

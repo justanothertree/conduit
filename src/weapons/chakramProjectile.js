@@ -127,7 +127,7 @@ export default class ChakramProjectile extends WeaponProjectile {
         const dmg = this.damage()
             * (this.phase === 'return' ? this.returnDamageMult : 1);
         // Lifesteal: direct weapon hit, throttled in TakeDamage.
-        if (enemy.TakeDamage(vx, vy, dmg, stunDuration, true, true)) {
+        if (enemy.TakeDamage(vx, vy, dmg, stunDuration, true, true, 'chakram')) {
             playHitSound(this.scene, this.hitSoundId,
                 { detune: this.phase === 'return' ? 500 : 0 });
             spawnHitSpark(this.scene, enemy.x, enemy.y, 0xfbbf24);

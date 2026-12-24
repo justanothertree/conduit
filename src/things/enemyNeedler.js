@@ -1,4 +1,5 @@
 import BaseEnemy from "./_baseEnemy.js";
+import { onShieldBlock } from "./combatFeel.js";
 
 // WORLD 3 — the Needler: a stationary sniper that forces RANGED builds.
 //
@@ -77,9 +78,15 @@ export default class Needler extends BaseEnemy {
     // alone can't enforce the ranged counter — melee hits whiff
     // wherever the player stands. Puppets route to the host with
     // the projectile flag; the host's copy judges.
-    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false) {
-        if (!this.isRemote && !projectile) return false;
-        return super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile);
+    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false, source = null) {
+        if (!this.isRemote && !projectile) {
+            // Pillar 7: melee whiff clangs off the perch armour
+            // instead of silently doing nothing (throttled in
+            // onShieldBlock). Damage rule unchanged.
+            onShieldBlock(this);
+            return false;
+        }
+        return super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile, source);
     }
 
     restoreTint() {

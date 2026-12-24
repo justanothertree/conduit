@@ -5,8 +5,20 @@
 import { readFileSync } from 'node:fs';
 import {
     BESTIARY, BESTIARY_KEYS, sanitizeBestiary, recordBestiaryKill,
-    recordWaveBest, waveComposition, WAVE_ROSTER,
+    recordWaveBest, waveComposition, WAVE_ROSTER, waveKind,
+    masteryFor, masterySummary, masteryBadges, weaknessFor,
+    recordWaveDraft, BESTIARY_WEAKNESS,
 } from '../src/things/bestiary.js';
+import {
+    WAVE_PERKS, WAVE_PERK_KEYS, draftOffer, applyPerkPick,
+    sanitizePerkCounts, perkDamageMult, perkCooldownMult,
+    perkDamageTakenMult, perkCritChance, perkTargetDamageMult,
+    perkShieldOnKill, perkTurretPeriodMs,
+} from '../src/things/waveDraft.js';
+import {
+    arenaModUnlocked, filterUnlockedMods, arenaDuoOffset,
+    arenaTeleRateMult, ARENA_MOD_KEYS,
+} from '../src/things/arenaMods.js';
 
 let pass = 0, fail = 0;
 const check = (name, ok) => {
@@ -34,16 +46,17 @@ for (const k of BESTIARY_KEYS) {
         remoteTypes.includes(k) || k === 'swarmer');
 }
 check('no duplicate keys', new Set(BESTIARY_KEYS).size === BESTIARY_KEYS.length);
-check('43 entries (21 enemies + 22 bosses)', BESTIARY.length === 43
-    && BESTIARY.filter((e) => e.kind === 'enemy').length === 21
-    && BESTIARY.filter((e) => e.kind === 'boss').length === 22);
+check('49 entries (24 enemies + 25 bosses)', BESTIARY.length === 49
+    && BESTIARY.filter((e) => e.kind === 'enemy').length === 24
+    && BESTIARY.filter((e) => e.kind === 'boss').length === 25);
 for (const e of BESTIARY) {
     check(`${e.key} has name/tip/icon/color/where`,
         !!e.name && e.tip.length > 30 && !!e.icon
         && /^#[0-9a-f]{6}$/.test(e.color) && !!e.where && !!e.role);
 }
 // Signature + Arena bosses named in the pillar brief.
-for (const k of ['boss19', 'boss20', 'boss21', 'cinder', 'tick', 'gloam']) {
+for (const k of ['boss19', 'boss20', 'boss21', 'cinder', 'tick', 'gloam',
+    'boss22', 'boss23', 'boss24', 'clapper', 'mirrorling', 'latch']) {
     check(`signature entry ${k}`, BESTIARY_KEYS.includes(k));
 }
 
@@ -54,7 +67,7 @@ const dirty = JSON.parse('{"v":99,"kills":{"duck":12.9,"boss99":5,'
     + '"noHit":{"boss19":true,"boss20":"yes","duck":true},'
     + '"waveBest":12345.6}');
 const clean = sanitizeBestiary(dirty);
-check('version restamped', clean.v === 1);
+check('version restamped to v2', clean.v === 2);
 check('kills floored', clean.kills.duck === 12);
 check('unknown key dropped', !('boss99' in clean.kills));
 check('negative/string kills dropped',
@@ -91,6 +104,24 @@ check('fastest improves', flags.bestiary.fastestMs.boss20 === 45000);
 recordBestiaryKill(flags, 'tick', { ms: 1000, noHit: true });
 check('enemy fastest/noHit not recorded',
     !('tick' in flags.bestiary.fastestMs) && !('tick' in flags.bestiary.noHit));
+// Missing/corrupt sub-data: right version stamp, no kills /
+// fastestMs / noHit / waveBest — recording must sanitize, not
+// throw or store NaN.
+const broken = { bestiary: { v: 1 } };
+check('kill records into missing sub-objects',
+    recordBestiaryKill(broken, 'boss20', { ms: 30000, noHit: true }) === true
+    && broken.bestiary.kills.boss20 === 1
+    && broken.bestiary.fastestMs.boss20 === 30000
+    && broken.bestiary.noHit.boss20 === true);
+const broken2 = { bestiary: { v: 1, kills: { duck: 'x' },
+    fastestMs: null, waveBest: 'y' } };
+check('wave best records over corrupt record',
+    recordWaveBest(broken2, 4) === true
+    && broken2.bestiary.waveBest === 4
+    && broken2.bestiary.kills.duck === undefined);
+check('kill with null opts does not throw',
+    recordBestiaryKill(broken2, 'duck', null) === true
+    && broken2.bestiary.kills.duck === 1);
 check('wave best records once upward',
     recordWaveBest(flags, 7) === true
     && recordWaveBest(flags, 5) === false
@@ -103,7 +134,7 @@ check('wave deterministic',
 for (const w of [5, 10, 15, 20]) {
     check(`wave ${w} is boss`, waveComposition(w).boss === true);
 }
-for (const w of [1, 2, 3, 4, 6, 9, 14, 19, 24, 41]) {
+for (const w of [1, 2, 4, 7, 8, 14, 19, 23, 41]) {
     const c = waveComposition(w);
     check(`wave ${w} enemies valid`,
         !c.boss && c.enemies.length === Math.min(3 + w, 14)
@@ -115,6 +146,7 @@ for (const w of [1, 2, 3, 4, 6, 9, 14, 19, 24, 41]) {
     if (w >= 3) {
         check(`wave ${w} mixed`, new Set(c.enemies).size >= 2);
     }
+    check(`wave ${w} kind wave`, c.kind === 'wave' && !c.miniboss);
 }
 const seen = new Set();
 for (let w = 1; w <= 60; w++) {
@@ -122,6 +154,177 @@ for (let w = 1; w <= 60; w++) {
 }
 check('full enemy roster appears by wave 60',
     WAVE_ROSTER.every(([k]) => seen.has(k)));
+for (const k of ['clapper', 'mirrorling', 'latch']) {
+    check(`wave roster unlocks ${k}`, WAVE_ROSTER.some(([key]) => key === k));
+}
+
+
+// ---- Wave 2.0 cadence: miniboss 3rd, boss 5th, duo 10+ ------
+check('cadence kinds', waveKind(1) === 'wave'
+    && waveKind(3) === 'miniboss' && waveKind(5) === 'boss'
+    && waveKind(6) === 'miniboss' && waveKind(9) === 'miniboss'
+    && waveKind(10) === 'duo' && waveKind(12) === 'miniboss'
+    && waveKind(15) === 'duo' && waveKind(20) === 'duo'
+    && waveKind(25) === 'duo' && waveKind(30) === 'duo');
+check('miniboss wave 3/6 no escort',
+    waveComposition(3).miniboss && waveComposition(3).enemies.length === 0
+    && waveComposition(6).enemies.length === 0);
+check('miniboss escort from wave 9, capped 4',
+    waveComposition(9).enemies.length === 2
+    && waveComposition(21).enemies.length === 4
+    && waveComposition(99).enemies.length === 4
+    && waveComposition(9).enemies.every((k) => BESTIARY_KEYS.includes(k)));
+check('duo composition flags',
+    waveComposition(10).duo === true && waveComposition(10).boss === true
+    && waveComposition(5).duo === false);
+
+// ---- Mastery tiers / migration / weakness / badges ----------
+const v1 = { v: 1, kills: { duck: 80, boss9: 5 },
+    fastestMs: { boss9: 60000 }, noHit: { boss9: true }, waveBest: 12 };
+const migrated = sanitizeBestiary(v1);
+check('v1->v2 migration preserves + defaults waveDrafts',
+    migrated.v === 2 && migrated.kills.duck === 80
+    && migrated.fastestMs.boss9 === 60000 && migrated.noHit.boss9
+    && migrated.waveBest === 12 && migrated.waveDrafts === 0);
+check('waveDrafts clamped',
+    sanitizeBestiary({ waveDrafts: 1e12 }).waveDrafts === 999999
+    && sanitizeBestiary({ waveDrafts: -2 }).waveDrafts === 0
+    && sanitizeBestiary({ waveDrafts: 'x' }).waveDrafts === 0);
+check('enemy mastery tiers',
+    masteryFor({ kills: { duck: 9 } }, 'duck').tier === null
+    && masteryFor({ kills: { duck: 10 } }, 'duck').tier === 'bronze'
+    && masteryFor({ kills: { duck: 30 } }, 'duck').tier === 'silver'
+    && masteryFor({ kills: { duck: 75 } }, 'duck').tier === 'gold'
+    && masteryFor({ kills: { duck: 74 } }, 'duck').next.killsNeeded === 1);
+check('boss mastery composite',
+    masteryFor({ kills: { boss9: 1 } }, 'boss9').tier === 'bronze'
+    && masteryFor({ kills: { boss9: 3 } }, 'boss9').tier === 'bronze'
+    && masteryFor({ kills: { boss9: 3 },
+        fastestMs: { boss9: 120000 } }, 'boss9').tier === 'silver'
+    && masteryFor({ kills: { boss9: 5 },
+        fastestMs: { boss9: 75000 } }, 'boss9').tier === 'silver'
+    && masteryFor(v1, 'boss9').tier === 'gold'
+    && masteryFor({ kills: { boss9: 5 },
+        fastestMs: { boss9: 75001 }, noHit: { boss9: true } },
+        'boss9').tier === 'silver');
+check('mastery next-step detail',
+    masteryFor({ kills: { boss9: 2 } }, 'boss9').next.tier === 'silver'
+    && masteryFor({ kills: { boss9: 2 } }, 'boss9').next.killsNeeded === 1
+    && masteryFor(v1, 'boss9').next === null
+    && masteryFor({}, 'boss99') === null);
+for (const k of BESTIARY_KEYS) {
+    check(`weakness callout ${k}`,
+        typeof weaknessFor(k) === 'string'
+        && weaknessFor(k).length > 25);
+}
+check('weakness table exact roster',
+    Object.keys(BESTIARY_WEAKNESS).length === BESTIARY_KEYS.length);
+const summary = masterySummary(v1);
+check('mastery summary + titles',
+    summary.goldCount === 2 && summary.counts.gold === 2
+    && summary.titles.includes('DUCK HUNTER')
+    && summary.titles.includes('SNIPER BANE'));
+check('mastery badges gold/title',
+    masteryBadges(v1).some((b) => b.includes('GOLD MASTER ×2'))
+    && masteryBadges(v1).some((b) => b.includes('BANE'))
+    && masteryBadges({}).length === 0
+    && masteryBadges({ kills: { duck: 30 } })
+        .some((b) => b.includes('SILVER MASTER')));
+const draftFlags = { bestiary: { v: 1, kills: { duck: 3 } } };
+check('recordWaveDraft migrates + counts',
+    recordWaveDraft(draftFlags) === true
+    && draftFlags.bestiary.v === 2
+    && draftFlags.bestiary.waveDrafts === 1
+    && draftFlags.bestiary.kills.duck === 3);
+
+// ---- Mastery-gated arena mods --------------------------------
+check('mastery mods in roster',
+    ARENA_MOD_KEYS.includes('farDuo')
+    && ARENA_MOD_KEYS.includes('overclocked2'));
+const goldFlags = (n) => ({ bestiary: { kills:
+    Object.fromEntries(BESTIARY_KEYS.slice(0, n)
+        .map((k) => [k, 80])) } });
+check('farDuo unlocks at 3 gold, overclocked2 at 6',
+    !arenaModUnlocked('farDuo', goldFlags(2))
+    && arenaModUnlocked('farDuo', goldFlags(3))
+    && !arenaModUnlocked('overclocked2', goldFlags(5))
+    && arenaModUnlocked('overclocked2', goldFlags(6))
+    && arenaModUnlocked('duo', {}));
+check('locked mods filtered at start',
+    JSON.stringify(filterUnlockedMods(
+        ['duo', 'farDuo', 'overclocked2'], {})) === '["duo"]'
+    && filterUnlockedMods(['farDuo'], goldFlags(3)).length === 1);
+check('duo offsets + overclocked non-stacking',
+    arenaDuoOffset(['duo']) === 1
+    && arenaDuoOffset(['farDuo']) === 6
+    && arenaDuoOffset(['duo', 'farDuo']) === 6
+    && arenaDuoOffset([]) === 0
+    && arenaTeleRateMult({ arenaModifiers: ['overclocked'] }) === 0.75
+    && arenaTeleRateMult(
+        { arenaModifiers: ['overclocked', 'overclocked2'] }) === 0.60
+    && arenaTeleRateMult({ arenaModifiers: [] }) === 1);
+
+// ---- Draft Pick pool / offer / stacking / math ---------------
+check('perk pool: 9 stackable + 3 consumables, no movement',
+    WAVE_PERKS.filter((p) => !p.consumable).length === 9
+    && WAVE_PERKS.filter((p) => p.consumable).length === 3
+    && WAVE_PERKS.every((p) => !/speed|jump|dash|gravity|move/i
+        .test(`${p.key} ${p.desc}`.replace('No movement perks', ''))));
+for (const key of ['stormcrit', 'aegiskill', 'overdrive',
+    'decoypulse', 'bossbuster']) {
+    check(`commissioned perk ${key}`, WAVE_PERK_KEYS.includes(key));
+}
+const offer1 = draftOffer({}, 2, 'run-a');
+check('draft offer 3 distinct deterministic',
+    offer1.length === 3 && new Set(offer1).size === 3
+    && JSON.stringify(offer1)
+        === JSON.stringify(draftOffer({}, 2, 'run-a'))
+    && offer1.every((k) => WAVE_PERK_KEYS.includes(k)));
+check('draft never offers maxed perk',
+    !draftOffer({ stormcrit: 3, overdrive: 3 }, 4, 'r')
+        .includes('stormcrit')
+    && !draftOffer({ stormcrit: 3, overdrive: 3 }, 4, 'r')
+        .includes('overdrive'));
+const allMaxed = Object.fromEntries(WAVE_PERKS
+    .filter((p) => !p.consumable).map((p) => [p.key, p.maxStacks]));
+check('draft all-maxed offers 3 consumables',
+    draftOffer(allMaxed, 30, 'r').length === 3
+    && draftOffer(allMaxed, 30, 'r').every((k) =>
+        WAVE_PERKS.find((p) => p.key === k).consumable));
+check('apply pick stacks + caps + consumable',
+    applyPerkPick({}, 'overdrive').counts.overdrive === 1
+    && applyPerkPick({ overdrive: 3 }, 'overdrive') === null
+    && applyPerkPick({}, 'nope') === null
+    && applyPerkPick({ overdrive: 1 }, 'shieldcache').consumable
+        === 'shieldcache'
+    && applyPerkPick({ overdrive: 1 }, 'shieldcache')
+        .counts.overdrive === 1);
+check('perk counts sanitize whitelist/clamp',
+    JSON.stringify(sanitizePerkCounts(
+        { overdrive: 99, nope: 2, shieldcache: 5, bulwark: -1,
+          siphon: 1.9 }))
+        === JSON.stringify({ overdrive: 3, siphon: 1 })
+    && Object.keys(sanitizePerkCounts(null)).length === 0);
+const waveScene = { bossArena: true,
+    wavePerks: { overdrive: 3, bulwark: 2, stormcrit: 3,
+        bossbuster: 3, executioner: 2, aegiskill: 2,
+        decoypulse: 2 } };
+check('perk math max stacks',
+    perkDamageMult(waveScene) === 1.3
+    && Math.abs(perkCooldownMult(waveScene) - 0.76) < 1e-9
+    && Math.abs(perkDamageTakenMult(waveScene) - 0.76) < 1e-9
+    && Math.abs(perkCritChance(waveScene) - 0.36) < 1e-9
+    && perkShieldOnKill(waveScene) === 8
+    && perkTurretPeriodMs(waveScene) === 5000
+    && Math.abs(perkTargetDamageMult(waveScene,
+        { isBoss: true, hpFrac: 0.2 }) - 1.45 * 1.6) < 1e-9
+    && perkTargetDamageMult(waveScene,
+        { isBoss: false, hpFrac: 0.9 }) === 1);
+check('perks inert outside wave scene (relic cap untouched)',
+    perkDamageMult({ wavePerks: { overdrive: 3 } }) === 1
+    && perkDamageMult({ bossArena: true }) === 1
+    && perkDamageMult(null) === 1
+    && perkCritChance({ bossArena: true, wavePerks: {} }) === 0);
 
 console.log(`test_bestiary: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

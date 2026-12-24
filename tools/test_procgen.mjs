@@ -13,7 +13,14 @@
 // tile palettes + enemy pools, danger/density scaling with
 // depth (curve pinned and sampled over seeds), a year of
 // daily dates audited, combat-feel/LOS presence in daily
-// rooms. Also:
+// rooms. Pillar 6: 4 archetypes rotating across seeds/days
+// with distinct topology/palette/ecosystem, authored
+// switch-gate / ambush / timed-corridor set-pieces and
+// risk/reward loops, proven by the flow solver over 1000+
+// seeds (500 full-check + 500 solver-sweep + 365 daily):
+// finish/shard/switches/plates reachable, every gate opened,
+// zero trap/dead-end cells, rise <= 2, headroom >= 3, stair
+// tread >= 3. Also:
 // published-geometry towers in tools/tall-maps (if present)
 // must FAIL lint; archetype similarity rule.
 import { existsSync, readFileSync } from 'node:fs';
@@ -22,6 +29,8 @@ import {
   procDanger, dailyProcSeed, PROC_ROWS, PROC_COLS, CHUNK_H,
   auditProcMap, procLayout, PACING_STAGES, procPacingStage,
   ELITE_ENEMIES, DAILY_ROSTER_THEMES, dailyThemeForDateKey,
+  PROC_ARCHETYPES, procArchetypeForSeed, procArchetypeForDateKey,
+  solveProcMap, CHUNK_W,
 } from '../src/things/procgen.js';
 import {
   validateMapStructure, checkFinishReachable, SPAWN_ALLOWLIST,
@@ -39,6 +48,16 @@ ok(BIOMES[3].enemies.includes('spawnTick'),
   'Tick in slate procgen pool (Clockwright signature)');
 ok(BIOMES[4].enemies.includes('spawnGloam'),
   'Gloam in ember procgen pool (Lamplighter signature)');
+ok(BIOMES[2].enemies.includes('spawnLatch'),
+  'Latch in rust procgen pool (Gatewright signature)');
+ok(BIOMES[3].enemies.includes('spawnClapper'),
+  'Clapper in slate procgen pool (Tollkeeper signature)');
+ok(BIOMES[4].enemies.includes('spawnMirrorling'),
+  'Mirrorling in ember procgen pool (Mirrorwright signature)');
+for (const spawn of ['spawnClapper', 'spawnMirrorling', 'spawnLatch']) {
+  ok(ELITE_ENEMIES.some((e) => e.spawn === spawn),
+    `${spawn} in climax/mini elite pool`);
+}
 ok(new Set(CHUNKS.map((c) => c.id)).size === CHUNKS.length,
   'chunk ids unique');
 for (let b = 0; b < BIOMES.length; b++) {
@@ -88,6 +107,61 @@ for (let r = 1; r < PROC_ROWS; r++) {
   `danger monotonic at row ${r}`);
 }
 
+// --- Archetypes (Pillar 6) -----------------------------------
+ok(PROC_ARCHETYPES.length === 4
+  && PROC_ARCHETYPES.map((a) => a.id).join()
+    === 'spire,gauntlet,citadel,labyrinth',
+  'four archetypes: spire/gauntlet/citadel/labyrinth');
+ok(new Set(PROC_ARCHETYPES.map((a) => `${a.cols}x${a.rows}`)).size
+    === 4,
+  'archetype topologies distinct (grid aspect/bend cadence)');
+for (const a of PROC_ARCHETYPES) {
+  ok(a.biomeBands.length === a.rows
+    && a.biomeBands.every((b) => b >= 0 && b < BIOMES.length),
+  `${a.id} biome-band palette covers its ${a.rows} rows`);
+  ok(new Set(a.biomeBands).size >= 4,
+    `${a.id} palette spans 4+ biomes`);
+  for (const name of a.ecosystem) {
+    ok(SPAWN_ALLOWLIST.has(name),
+      `${a.id} ecosystem ${name} is spawnable`);
+  }
+  ok(a.gates >= 1 && a.ambushes >= 1 && a.timed >= 1
+    && (a.loops === 'all' || a.loops >= 2),
+  `${a.id} plans gate+ambush+timed set-pieces and loops`);
+}
+{
+  // Daily rotation: consecutive UTC days always change
+  // archetype, period 4, every archetype returns.
+  const seq = [];
+  for (let d = 0; d < 8; d++) {
+    const key = new Date(Date.UTC(2027, 0, 1 + d))
+      .toISOString().slice(0, 10);
+    seq.push(procArchetypeForDateKey(key).id);
+    ok(procArchetypeForSeed(`daily-${key}`).id === seq[d],
+      `daily ${key} archetype from seed matches date key`);
+    ok(dailyThemeForDateKey(key).archetype.id === seq[d],
+      `daily ${key} theme announces its archetype`);
+  }
+  ok(seq.every((id, i) => i === 0 || id !== seq[i - 1]),
+    'consecutive daily archetypes always differ');
+  ok(seq.slice(0, 4).join() === seq.slice(4).join()
+    && new Set(seq).size === 4,
+  'daily archetype rotation has period 4, all four appear');
+  ok(procArchetypeForDateKey('2026-02-30') === null,
+    'no archetype for impossible dates');
+  // Ordinary seeds hash across all four archetypes.
+  const counts = {};
+  for (let seed = 1; seed <= 400; seed++) {
+    const id = procArchetypeForSeed(seed).id;
+    counts[id] = (counts[id] ?? 0) + 1;
+  }
+  ok(Object.values(counts).every((n) => n >= 50),
+    `seed archetype spread ${JSON.stringify(counts)}`);
+  const direct = solveProcMap(generateProcMap('daily-2027-01-01'));
+  ok(direct.finishReachable && direct.trapCells === 0,
+    'solveProcMap direct export proves a daily map');
+}
+
 // --- Daily seed ----------------------------------------------
 ok(dailyProcSeed(new Date(Date.UTC(2026, 11, 9)))
   === 'daily-2026-12-09', 'daily seed is the UTC date');
@@ -97,6 +171,7 @@ ok(/^#proc=[A-Za-z0-9_-]{1,32}$/.test(`#proc=${dailyProcSeed()}`),
 // --- 500 seeds: valid, reachable, lint clean, deterministic --
 const ENEMIES = new Set([
   ...BIOMES.flatMap((b) => b.enemies),
+  ...PROC_ARCHETYPES.flatMap((a) => a.ecosystem),
   ...ELITE_ENEMIES.map((e) => e.spawn),
   ...DAILY_ROSTER_THEMES.flatMap((t) => t.enemies),
 ]);
@@ -147,13 +222,41 @@ for (let seed = 1; seed <= 500; seed++) {
   // every room carries a threat, every hazard is on the floor
   // route with no platform bypass, corridor + checkpoints sane.
   const audit = auditProcMap(map, seed);
-  ok(audit.routeCells === PROC_COLS * PROC_ROWS
+  const arch = procArchetypeForSeed(seed);
+  ok(audit.archetype.id === arch.id
+    && audit.routeCells === arch.cols * arch.rows
     && audit.revisits === 0 && audit.backtrackSegments === 0
-    && audit.edgeReversals === PROC_ROWS - 1,
-  `seed ${seed} forward flow (no backtrack/revisits)`);
-  ok(audit.dropAlignments === PROC_ROWS - 1
+    && audit.edgeReversals === arch.rows - 1,
+  `seed ${seed} ${arch.id} forward flow (no backtrack/revisits)`);
+  ok(audit.dropAlignments === arch.rows - 1
     && audit.straySlabGaps === 0 && audit.corridorBlocked === 0,
   `seed ${seed} drop shafts aligned, corridor clear`);
+  // Set-pieces + loops placed per archetype plan, wiring matched.
+  ok(audit.setPieces.doors
+      === arch.gates + arch.ambushes + arch.timed
+    && audit.setPieces.plates === arch.ambushes
+    && audit.setPieces.timedSwitches === arch.timed
+    && audit.setPieces.switches === arch.gates + arch.timed
+    && audit.setPieces.shards === 1
+    && audit.setPieces.linksMatched,
+  `seed ${seed} ${arch.id} set-pieces `
+  + JSON.stringify(audit.setPieces));
+  ok(audit.loopRooms >= (arch.loops === 'all' ? 4 : arch.loops),
+    `seed ${seed} risk/reward loop rooms ${audit.loopRooms}`);
+  // Flow solver proof: gates solvable, shard/switches/plates
+  // reachable, zero dead ends, clearance rules on the path.
+  const solver = audit.solver;
+  ok(solver.finishReachable && solver.shardReachable
+    && solver.switchesReachable && solver.platesReachable
+    && solver.gatesOpened === solver.links
+    && solver.doors === audit.setPieces.doors,
+  `seed ${seed} solver: finish/shard/switch/plate reachable, `
+  + `gates ${solver.gatesOpened}/${solver.links} opened`);
+  ok(solver.trapCells === 0 && solver.deadEndCells === 0
+    && solver.maxRise <= 2 && solver.minHeadroom >= 3
+    && audit.stairMinTread >= 3,
+  `seed ${seed} solver: zero dead ends, rise ${solver.maxRise}, `
+  + `headroom ${solver.minHeadroom}, tread ${audit.stairMinTread}`);
   ok(audit.chunksWithThreat === audit.chunksTotal
     && audit.chunksWithEnemy === audit.chunksTotal,
   `seed ${seed} every room threatened`);
@@ -200,20 +303,29 @@ for (let seed = 1; seed <= 500; seed++) {
   maxObjects = Math.max(maxObjects, objects.length);
   maxEnemies = Math.max(maxEnemies,
     objects.filter((o) => ENEMIES.has(o.name)).length);
+  const routeOrder = new Map(procLayout(seed).route
+    .map((c) => [`${c.row},${c.col}`, c.order]));
   for (const o of objects) {
-    const row = Math.floor((o.y / 32 - 2) / CHUNK_H);
-    const top = row < PROC_ROWS / 2;
+    const row = Math.min(arch.rows - 1, Math.max(0,
+      Math.floor((o.y / 32 - 2) / CHUNK_H)));
+    const col = Math.min(arch.cols - 1,
+      Math.floor(o.x / 32 / CHUNK_W));
+    const order = routeOrder.get(`${row},${col}`) ?? 0;
+    const top = order < arch.cols * arch.rows / 2;
     if (ENEMIES.has(o.name)) {
-      // Enemy type must come from its row's biome pool.
-      ok(BIOMES[biomeForRow(row)].enemies.includes(o.name)
+      // Enemy type from its row's biome pool, the archetype
+      // ecosystem overlay, or the elite pool.
+      ok(BIOMES[arch.biomeBands[row]].enemies.includes(o.name)
+        || arch.ecosystem.includes(o.name)
         || ELITES.has(o.name),
-        `seed ${seed} ${o.name} in biome row ${row} (or elite)`);
+        `seed ${seed} ${o.name} in ${arch.id} row ${row} pool`);
       if (top) topEnemies++; else botEnemies++;
     } else if (o.name === 'spawnSpikes') {
       if (top) topSpikes++; else botSpikes++;
     } else if (o.name === 'spawnLaser') {
       lasers++;
-      ok(biomeForRow(row) >= 3, `seed ${seed} laser only deep`);
+      ok(arch.biomeBands[row] >= 3,
+        `seed ${seed} laser only deep`);
     }
   }
   if (seed <= 20) {
@@ -227,15 +339,13 @@ ok(procMapHash(generateProcMap('daily')) !== procMapHash(generateProcMap(1)),
 ok(procMapHash(generateProcMap(dailyProcSeed()))
   === procMapHash(generateProcMap(dailyProcSeed())),
   'daily seed deterministic');
-// Density scaling sampled over the 500 seeds, per row (the
-// top half holds more rows than the bottom at 5 rows): deeper
-// rows carry clearly more enemies and spikes.
-const topRows = Math.ceil(PROC_ROWS / 2);
-const botRows = PROC_ROWS - topRows;
-ok(botEnemies / botRows > (topEnemies / topRows) * 1.2,
-  `enemy density scales (top ${topEnemies}/${topRows} rows, `
-  + `bottom ${botEnemies}/${botRows} rows)`);
-ok(botSpikes / botRows > topSpikes / topRows,
+// Density scaling sampled over the 500 seeds by route half
+// (archetypes have different row counts): the deeper half of
+// the route carries clearly more enemies and spikes.
+ok(botEnemies > topEnemies * 1.15,
+  `enemy density scales (route top half ${topEnemies}, `
+  + `bottom half ${botEnemies})`);
+ok(botSpikes > topSpikes,
   `spike density scales (top ${topSpikes}, bottom ${botSpikes})`);
 // Hazard-on-route coverage across all 500 seeds: most rooms
 // carry a spike bed / laser on the route, every map has a
@@ -249,11 +359,44 @@ ok(maxEnemies < 48, `enemy count under MP cap (max ${maxEnemies})`);
 ok(lasers > 0, 'deep biomes place lasers');
 ok(dualCells / dualEligible >= 0.65,
   `dual-line presence rate ${(dualCells / dualEligible).toFixed(2)} `
-  + '>= 0.65 of eligible middle rooms');
+  + '>= 0.65 of eligible rooms');
 ok(minVariety >= 8, `min enemy variety per map ${minVariety} >= 8`);
 ok(maxObjects < 2000, `object count sane (max ${maxObjects})`);
 for (const b of BIOMES) {
   ok(gidsSeen.has(b.gid), `${b.id} palette gid ${b.gid} used`);
+}
+
+// Solver sweep: 500 more seeds (1000 total with the full-check
+// loop above, plus 365 daily dates below) proven solvable by
+// the flow solver alone — set-pieces, loops, zero dead ends.
+{
+  const archCounts = {};
+  for (let seed = 501; seed <= 1000; seed++) {
+    const map = generateProcMap(seed);
+    const audit = auditProcMap(map, seed);
+    const solver = audit.solver;
+    archCounts[audit.archetype.id] =
+      (archCounts[audit.archetype.id] ?? 0) + 1;
+    ok(solver.finishReachable && solver.shardReachable
+      && solver.switchesReachable && solver.platesReachable
+      && solver.gatesOpened === solver.links
+      && solver.trapCells === 0 && solver.deadEndCells === 0
+      && solver.maxRise <= 2 && solver.minHeadroom >= 3
+      && audit.stairMinTread >= 3
+      && audit.corridorBlocked === 0
+      && audit.platformOverHazard === 0
+      && audit.setPieces.linksMatched
+      && audit.setPieces.shards === 1,
+    `solver sweep seed ${seed} ${audit.archetype.id} solvable, `
+    + 'zero dead ends');
+    if (seed % 100 === 0) {
+      ok(procMapHash(generateProcMap(seed)) === procMapHash(map),
+        `solver sweep seed ${seed} deterministic`);
+    }
+  }
+  ok(Object.keys(archCounts).length === 4
+    && Object.values(archCounts).every((n) => n >= 80),
+  `solver sweep covers all archetypes ${JSON.stringify(archCounts)}`);
 }
 
 // Old published-geometry towers fail lint (proof the check
@@ -277,6 +420,8 @@ ok(!archetypeSimilarity(
 // hazards on route, and consecutive days differ.
 {
   let dailyHazardChunks = 0, dailyChunks = 0, prevHash = null;
+  let prevArch = null;
+  const dailyArchCounts = {};
   for (let d = 0; d < 365; d++) {
     const key = new Date(Date.UTC(2027, 0, 1 + d))
       .toISOString().slice(0, 10);
@@ -294,8 +439,18 @@ ok(!archetypeSimilarity(
     ok(hash !== prevHash, `daily ${key} differs from previous day`);
     const theme = dailyThemeForDateKey(key);
     ok(theme && audit.theme?.hudLine === theme.hudLine
-      && theme.lines.length === 4,
-    `daily ${key} theme/mutators announced deterministically`);
+      && theme.lines.length === 5
+      && theme.archetype.id === audit.archetype.id
+      && audit.archetype.id !== prevArch,
+    `daily ${key} archetype rotates, theme announced`);
+    prevArch = audit.archetype.id;
+    dailyArchCounts[prevArch] = (dailyArchCounts[prevArch] ?? 0) + 1;
+    ok(audit.solver.finishReachable && audit.solver.shardReachable
+      && audit.solver.gatesOpened === audit.solver.links
+      && audit.solver.trapCells === 0
+      && audit.setPieces.shards === 1
+      && audit.setPieces.linksMatched,
+    `daily ${key} solver proof (gates, shard, zero dead ends)`);
     ok(audit.finishElite >= 1 && audit.climaxElite >= 1
       && audit.deadEndCutoffs === 0,
     `daily ${key} mini-encounter at finish + climax elite`);
@@ -310,6 +465,9 @@ ok(!archetypeSimilarity(
   }
   ok(dailyHazardChunks / dailyChunks >= 0.6,
     'daily hazard room coverage >= 0.60 over a year');
+  ok(Object.keys(dailyArchCounts).length === 4
+    && Object.values(dailyArchCounts).every((n) => n >= 85),
+  `year of dailies rotates archetypes ${JSON.stringify(dailyArchCounts)}`);
   // Route shape: start edge is seeded (both directions occur),
   // direction alternates every row.
   const dirsSeen = new Set();
@@ -362,7 +520,7 @@ ok(!archetypeSimilarity(
 }
 
 console.log(`test_procgen: ${passed} checks passed `
-  + `(500 seeds + 365 daily dates, ${CHUNKS.length} chunks/`
+  + `(1000 solver seeds + 365 daily dates, ${CHUNKS.length} chunks/`
   + `${BIOMES.length} biomes, hazard rooms `
   + `${(hazardChunks / totalChunks).toFixed(2)}, dual-line `
   + `${(dualCells / dualEligible).toFixed(2)} of eligible, `

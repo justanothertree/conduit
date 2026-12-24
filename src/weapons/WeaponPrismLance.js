@@ -163,7 +163,11 @@ export default class WeaponPrismLance extends WeaponBase {
     release() {
         if (!this.charging) return;
         const charge = this.charge;
-        const { start, end, direction } = this._aim();
+        // Aim BEFORE _endCharge() zeroes the charge: _aim()
+        // derives rayThickness from it (22px full / 14px tap),
+        // so aiming after would fire every beam at tap width.
+        const aim = this._aim();
+        const { start, end, direction } = aim;
         this._endCharge();
         this.startCooldown();
         this.clearHits();
@@ -186,7 +190,7 @@ export default class WeaponPrismLance extends WeaponBase {
         // (hitTargets dedupes), truncated at walls by its own
         // LOS pass. Ranged hit (projectile=true via enemyHit
         // override) so the Needler gate counts it.
-        this.fireRayAttack(this._aim());
+        this.fireRayAttack(aim);
         // Upgrade C refraction: at full charge, two side beams
         // catch off-axis targets at half damage. hitTargets is
         // NOT cleared, so a target the main beam already hit

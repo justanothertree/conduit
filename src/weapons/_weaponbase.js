@@ -4,6 +4,8 @@ import { world3PickCooldownMult, world3PickDamageMult } from "../things/world3Pi
 import { world6ModCooldownMult, world6ModDamageMult } from "../things/world6Mods.js";
 import { relicCooldownMult, relicDamageMult } from "../things/relics.js";
 import { arenaDamageMult } from "../things/arenaMods.js";
+import { perkDamageMult, perkCooldownMult }
+    from "../things/waveDraft.js";
 import { firstWallHit, hasLineOfSight, spawnWallSpark } from "../things/combatFeel.js";
 
 export default class WeaponBase {
@@ -57,7 +59,11 @@ export default class WeaponBase {
         // community maps, gated in relics.js), unlike the mods.
         return (1 + 0.10 * lvl) * world3PickDamageMult()
             * world6ModDamageMult(this.scene) * relicDamageMult(this.scene)
-            * arenaDamageMult(this.scene);
+            * arenaDamageMult(this.scene)
+            // Wave Draft Pick Overdrive: wave-run only, exactly
+            // 1 without scene.wavePerks, so the relic damage cap
+            // (worst pair x1.21) is unchanged everywhere else.
+            * perkDamageMult(this.scene);
     }
 
     // Shard-shop Cooldown line: -10% weapon cooldown per purchased level
@@ -67,7 +73,8 @@ export default class WeaponBase {
     shardCooldownMult() {
         const lvl = GameManager.upgrades?.shardShop?.cooldown ?? 0;
         return (1 - 0.10 * lvl) * world3PickCooldownMult()
-            * world6ModCooldownMult(this.scene) * relicCooldownMult(this.scene);
+            * world6ModCooldownMult(this.scene) * relicCooldownMult(this.scene)
+            * perkCooldownMult(this.scene);
     }
 
     // Shard-shop Multishot line: +1 shurikan per throw per purchased
@@ -311,7 +318,7 @@ export default class WeaponBase {
         // Compute the knockback once: the old code called getKnockBack twice
         // for the same hit.
         const knockback = this.getKnockBack(target);
-        if (target.TakeDamage(knockback.x, knockback.y, this.damage(), stunDuration, allowLifesteal, projectile)) {
+        if (target.TakeDamage(knockback.x, knockback.y, this.damage(), stunDuration, allowLifesteal, projectile, this.name ?? null)) {
             playHitSound(this.scene, this.hitSoundId);
         }
     }

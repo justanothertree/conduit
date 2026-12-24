@@ -76,6 +76,14 @@ export default class Wisp extends BaseEnemy {
             }
         }
         if (!this.solid) {
+            // Pillar 7 pre-solid warning: alpha pulses faster in
+            // the last 450ms before solidifying (and firing), so
+            // the bolt has a readable windup. Cycle times and
+            // drift are unchanged; guests get the solidify ping
+            // + gold weak ring from the synced solid flag.
+            const untilSolid = this.stateTimer - now;
+            this.setAlpha(untilSolid < 450
+                ? 0.62 + Math.sin(now / 45) * 0.3 : 0.5);
             // Intangible drift: slow, toward the player, no gravity.
             const target = this.nearestPlayer() ?? this.player;
             if (target) {
@@ -101,7 +109,7 @@ export default class Wisp extends BaseEnemy {
     // Double damage while solid; nothing while intangible (canDamage is
     // false there too, so the base TakeDamage would reject it anyway —
     // this check is the belt to those braces).
-    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false) {
+    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false, source = null) {
         // Puppet: the local solid/canDamage may be stale (the state
         // sync needs the updated server) — route the hit undoubled
         // and let the host's Wisp decide solid + double damage.
@@ -114,7 +122,7 @@ export default class Wisp extends BaseEnemy {
             return true;
         }
         if (!this.solid) return false;
-        return super.TakeDamage(x, y, damage * 2, stunDuration, allowLifesteal, projectile);
+        return super.TakeDamage(x, y, damage * 2, stunDuration, allowLifesteal, projectile, source);
     }
 
     // Contact damage only while solid: intangible it drifts through

@@ -78,7 +78,7 @@ function render(root) {
         const desc = document.createElement('span');
         desc.className = 'lo-desc';
         desc.textContent = owned ? def.desc
-            : `Beat ${def.boss} to claim it`;
+            : (def.claim ?? `Beat ${def.boss} to claim it`);
         btn.append(name, desc);
         if (!owned) {
             btn.disabled = true;
@@ -102,7 +102,8 @@ function render(root) {
     const relicNote = document.createElement('div');
     relicNote.className = 'lo-sub';
     relicNote.textContent = 'Relics work in every campaign world. '
-        + 'They are inert on race, community, and Daily maps.';
+        + 'They are inert on race, community, and Daily maps. '
+        + 'Trigger relics come from Boss Arena / Wave milestones.';
     body.append(relicNote);
 
     // --- Weapon mods (read-only here) ---

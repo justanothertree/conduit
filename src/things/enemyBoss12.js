@@ -353,10 +353,10 @@ export default class Boss12 extends BaseEnemy {
 
     // ---------- damage ----------
 
-    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false) {
+    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false, source = null) {
         const open = this.isRemote ? (this.alpha > 0.5) : (this.mode === 'hold' || this.mode === 'dazed');
         if (!open) { K.guardSpark(this, 0xf5d0fe); return false; }
-        const ok = super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile);
+        const ok = super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile, source);
         if (ok && damage > 0) this.hitNumber(this.x, this.y, damage);
         if (ok && !this.isRemote && !this.dead) {
             if (this.mode === 'dazed') this.stats.dazeHits++; else this.stats.holdHits++;
@@ -529,14 +529,14 @@ export class Boss12Body extends BaseEnemy {
         }
     }
 
-    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false) {
+    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false, source = null) {
         if (this.dead) return false;
         const live = this.isRemote ? this.shieldDown : this.stage === 'live';
         if (!live) return false;
-        if (this.isRemote) return super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile);
+        if (this.isRemote) return super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile, source);
         const boss = this.parent();
         if (!boss) return false;
-        const ok = boss.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile);
+        const ok = boss.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile, source);
         if (ok) {
             this.setTint(0xff0000);
             this.scene?.time.delayedCall(100, () => { if (!this.dead) this.restoreTint(); });

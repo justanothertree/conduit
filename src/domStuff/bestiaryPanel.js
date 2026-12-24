@@ -14,7 +14,8 @@
 import './bestiaryPanel.css';
 import GameManager from '../things/GameManager.js';
 import { activateModal, closeModalById } from './domPanels.js';
-import { BESTIARY, sanitizeBestiary } from '../things/bestiary.js';
+import { BESTIARY, sanitizeBestiary, masteryFor, masterySummary,
+    weaknessFor, MASTERY_EMBLEM } from '../things/bestiary.js';
 
 // Silhouette shapes, 48x48 viewBox, single-path fills. Drawn
 // from each enemy's readable outline (duck body, bat wings,
@@ -64,6 +65,12 @@ const ICON_PATHS = {
     glasswright: 'M16 6h16l4 10c6 4 8 12 5 20H7C4 28 6 20 12 16z M24 22a7 7 0 1 0 0 14 7 7 0 0 0 0-14z',
     clockwright: 'M24 4a20 20 0 1 0 0 40 20 20 0 0 0 0-40z M22 12h4v12l10 6-2 4-12-7z',
     lamplighter: 'M18 6h12l4 8H14z M16 16h16l3 26H13z M24 22a6 6 0 1 0 0 12 6 6 0 0 0 0-12z',
+    clapper: 'M20 4h8v6h-8z M24 10c7 0 12 6 13 16l4 8H7l4-8c1-10 6-16 13-16z M18 38a6 6 0 1 0 12 0 6 6 0 0 0-12 0z',
+    mirrorling: 'M24 4c8 0 14 8 14 18S32 40 24 40 10 32 10 22 16 4 24 4z M18 34L32 12l3 2L21 36z M20 42h8v4h-8z',
+    latch: 'M14 20v-6a10 10 0 0 1 20 0v6h-6v-6a4 4 0 0 0-8 0v6z M10 20h28v24H10z M24 28a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
+    tollkeeper: 'M18 2h12v6H18z M24 8c9 0 15 7 16 20l4 10H4l4-10c1-13 7-20 16-20z M17 40a7 7 0 1 0 14 0 7 7 0 0 0-14 0z',
+    mirrorwright: 'M24 2c9 0 16 10 16 22S33 46 24 46 8 36 8 24 15 2 24 2z M15 38L35 10l3 3L18 41z',
+    gatewright: 'M6 4h36v6H6z M8 10h6v34H8z M34 10h6v34h-6z M18 10h4v24l-2 6-2-6z M26 10h4v24l-2 6-2-6z',
 };
 
 function silhouette(entry, felled) {
@@ -108,10 +115,16 @@ export function openBestiary(opener = null, scene = null) {
     const title = document.createElement('div');
     title.textContent = 'BESTIARY';
     title.style.cssText = 'font-size:22px;font-weight:800;text-align:center';
+    const mastery = masterySummary(record);
     const sub = document.createElement('div');
     sub.textContent = `${felledCount}/${BESTIARY.length} felled`
         + (record.waveBest ? ` · Wave survival best: wave ${record.waveBest} cleared` : '')
-        + '. Co-op kills credit everyone present; editor-map kills do not count.';
+        + ` · Mastery 🥇×${mastery.counts.gold} 🥈×${mastery.counts.silver} 🥉×${mastery.counts.bronze}`
+        + (mastery.titles.length
+            ? ` · ♛ ${mastery.titles[mastery.titles.length - 1]}` : '')
+        + '. Bronze unlocks weakness callouts; 3 Gold unlocks '
+        + 'FAR DUO, 6 Gold OVERCLOCKED+ (Arena challenges). '
+        + 'Co-op kills credit everyone present; editor-map kills do not count.';
     sub.style.cssText = 'text-align:center;opacity:.85;font-size:13px;margin:4px 0 10px';
     panel.append(title, sub);
 
@@ -125,7 +138,8 @@ export function openBestiary(opener = null, scene = null) {
     search.style.cssText = [
         'flex:1 1 160px', 'min-height:48px', 'min-width:0',
         'padding:10px 12px', 'box-sizing:border-box',
-        'font:600 15px system-ui,sans-serif', 'color:#fff',
+        // 16px: iOS Safari auto-zooms the page on focus below that.
+        'font:600 16px system-ui,sans-serif', 'color:#fff',
         'background:#26263a', 'border:2px solid #55557a',
         'border-radius:10px',
     ].join(';');
@@ -173,7 +187,7 @@ export function openBestiary(opener = null, scene = null) {
         let shown = 0;
         for (const entry of BESTIARY) {
             if (kindFilter !== 'all' && entry.kind !== kindFilter) continue;
-            if (q && !`${entry.name} ${entry.role} ${entry.where} ${entry.tip}`
+            if (q && !`${entry.name} ${entry.role} ${entry.where} ${entry.tip} ${weaknessFor(entry.key) ?? ''}`
                 .toLowerCase().includes(q)) continue;
             shown++;
             const kills = record.kills[entry.key] ?? 0;
@@ -187,9 +201,11 @@ export function openBestiary(opener = null, scene = null) {
             row.appendChild(silhouette(entry, kills > 0));
             const body = document.createElement('div');
             body.style.cssText = 'min-width:0;flex:1';
+            const m = masteryFor(record, entry.key);
             const head = document.createElement('div');
             head.style.cssText = 'font-weight:800;font-size:16px;overflow-wrap:anywhere';
-            head.textContent = entry.name;
+            head.textContent = entry.name
+                + (m.tier ? ` ${MASTERY_EMBLEM[m.tier]} ${m.tier.toUpperCase()}` : '');
             const meta = document.createElement('div');
             meta.style.cssText = 'font-size:13px;opacity:.85;margin:2px 0';
             const fastest = entry.kind === 'boss'
@@ -203,7 +219,34 @@ export function openBestiary(opener = null, scene = null) {
             const tip = document.createElement('div');
             tip.style.cssText = 'font-size:14px;line-height:1.35';
             tip.textContent = entry.tip;
-            body.append(head, meta, tip);
+            // Mastery progress + weakness callout (Bronze+).
+            const prog = document.createElement('div');
+            prog.className = 'be-mastery';
+            prog.style.cssText = 'font-size:13px;opacity:.9;margin-top:2px';
+            if (!m.next) {
+                prog.textContent = '🥇 Gold mastery complete.';
+            } else if (entry.kind === 'enemy') {
+                prog.textContent = `Next: ${MASTERY_EMBLEM[m.next.tier]} `
+                    + `${m.next.tier} in ${m.next.killsNeeded} more kills.`;
+            } else {
+                prog.textContent = `Next: ${MASTERY_EMBLEM[m.next.tier]} `
+                    + `${m.next.tier}`
+                    + (m.next.killsNeeded
+                        ? ` — ${m.next.killsNeeded} more kills` : '')
+                    + (m.next.fastMs
+                        ? `, fastest ≤${Math.round(m.next.fastMs / 1000)}s`
+                            + (m.next.fastMet ? ' ✓' : '') : '')
+                    + (m.next.noHitNeeded ? ', no-hit clear' : '')
+                    + '.';
+            }
+            const weak = document.createElement('div');
+            weak.className = 'be-weakness';
+            weak.style.cssText = 'font-size:14px;line-height:1.35;'
+                + 'margin-top:2px;color:#67e8f9';
+            weak.textContent = m.tier
+                ? `Weakness: ${weaknessFor(entry.key)}`
+                : 'Weakness: 🔒 Bronze mastery unlocks this callout.';
+            body.append(head, meta, tip, prog, weak);
             row.appendChild(body);
             list.appendChild(row);
         }

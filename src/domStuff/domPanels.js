@@ -14,7 +14,8 @@
 // one). A future panel only needs its id added here.
 export const DOM_PANEL_IDS = ['inventory-panel', 'shard-shop', 'world3-pick',
     'world6-mod', 'community-maps', 'community-finish', 'loadout-panel',
-    'daily-map', 'boss-arena-menu', 'bestiary-panel'];
+    'daily-map', 'boss-arena-menu', 'bestiary-panel',
+    'wave-draft-panel'];
 
 // Is any DOM panel open? `exceptId` ignores one panel — the C key
 // opens the inventory, so it must not block on the inventory itself,
@@ -52,7 +53,12 @@ function focusableIn(panel) {
 // Returns close(restoreFocus = true), which also hands back the
 // opener element so a panel-to-panel transition (finish -> browser)
 // can keep returning focus to the original opener.
-export function activateModal(root, panel, openerOverride, onClose) {
+// opts.restoreFocusOnEscape (default true): panels that close
+// straight into gameplay (Boss Arena menu) pass false — focus
+// back on the opener button would eat the next Space/Enter
+// (jump) as a button press and reopen the panel.
+export function activateModal(root, panel, openerOverride, onClose,
+    opts = {}) {
     panel.setAttribute('aria-modal', 'true');
     panel.tabIndex = -1;
     const opener = openerOverride
@@ -83,7 +89,7 @@ export function activateModal(root, panel, openerOverride, onClose) {
             // check if the event kept travelling.
             e.preventDefault();
             e.stopImmediatePropagation();
-            entry.close();
+            entry.close(opts.restoreFocusOnEscape !== false);
             return;
         }
         if (e.key !== 'Tab') return;

@@ -16,6 +16,7 @@ import {
   procMapHash, dailyThemeForDateKey, dailyThemeForSeed,
   featuredRecognition, DAILY_FEATURED_RELICS,
   DAILY_ROSTER_THEMES, ELITE_ENEMIES, auditProcMap,
+  procArchetypeForDateKey, PROC_ARCHETYPES,
 } from '../src/things/procgen.js';
 
 let passed = 0;
@@ -81,8 +82,11 @@ assert.deepEqual(clientA, clientB,
 passed++;
 ok(clientA.seed === 'daily-2026-12-15', 'client seed from date alone');
 ok(clientA.theme.hudLine === dailyThemeForDateKey('2026-12-15').hudLine
-  && clientA.theme.lines.length === 4,
-  'two clients derive identical daily theme/mutators');
+  && clientA.theme.lines.length === 5
+  && clientA.theme.archetype.id
+    === procArchetypeForDateKey('2026-12-15').id
+  && clientA.theme.hudLine.includes(clientA.theme.archetype.name),
+  'two clients derive identical daily theme/archetype/mutators');
 ok(clientA.spawn.length === 1 && clientA.finish.length === 1,
   'daily map has one spawn and one finish');
 const nextDay = clientMap('2026-12-16');
@@ -367,7 +371,7 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     'daily rush seed is namespaced per UTC date');
   const orderFor = (dateKey) => {
     const rng = seedRng(`boss-rush-daily-${dateKey}`);
-    const order = [0, 1, 2, 3, 4, 5, 6];
+    const order = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     for (let i = order.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
       [order[i], order[j]] = [order[j], order[i]];
@@ -376,8 +380,9 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
   };
   for (const d of ['2026-12-19', '2026-12-20', '2027-01-01']) {
     const o = orderFor(d);
-    ok(JSON.stringify([...o].sort()) === '[0,1,2,3,4,5,6]',
-      `daily rush order ${d} is a permutation of the seven`);
+    ok(JSON.stringify([...o].sort((a, b) => a - b))
+      === '[0,1,2,3,4,5,6,7,8,9,10,11]',
+      `daily rush order ${d} is a permutation of the twelve`);
     ok(JSON.stringify(o) === JSON.stringify(orderFor(d)),
       `daily rush order ${d} is deterministic`);
   }
@@ -385,15 +390,15 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     !== JSON.stringify(orderFor('2026-12-20')),
     'daily rush order changes with the UTC day');
   // Provisional medal thresholds (Evan may retune/drop).
-  for (const [key, ms] of [['gold', 320000], ['silver', 480000],
-      ['bronze', 720000]]) {
+  for (const [key, ms] of [['gold', 445000], ['silver', 665000],
+      ['bronze', 1000000]]) {
     ok(arenaSrc.includes(`key: '${key}', label: '${key.toUpperCase()}', maxMs: ${ms}`),
       `rush medal ${key} threshold ${ms}ms`);
   }
 }
 
 
-// --- Pillar 4: daily themes/mutators ---------------------------
+// --- Pillar 4 themes/mutators + Pillar 6 archetype rotation ---
 // Deterministic from the UTC date, announced on card + HUD,
 // mini-encounter in the generated map, featured challenge is
 // recognition only (relics stay inert: gate source-pinned).
@@ -418,8 +423,8 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
   // A year of themes: every roster/surge/weapon rotates in,
   // consecutive days usually differ, map carries the mini-boss.
   const rosters = new Set(), surges = new Set(), minis = new Set();
-  const weapons = new Set();
-  let prevHud = null, sameHud = 0;
+  const weapons = new Set(), archetypes = new Set();
+  let prevHud = null, sameHud = 0, prevArch = null, sameArch = 0;
   for (let d = 0; d < 365; d++) {
     const key = new Date(Date.UTC(2027, 0, 1 + d))
       .toISOString().slice(0, 10);
@@ -428,6 +433,12 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     surges.add(theme.hazardSurge.level);
     minis.add(theme.miniBoss.spawn);
     weapons.add(theme.featuredWeapon.key);
+    archetypes.add(theme.archetype.id);
+    if (theme.archetype.id === prevArch) sameArch++;
+    prevArch = theme.archetype.id;
+    ok(theme.archetype.id === procArchetypeForDateKey(key).id
+      && theme.lines[0].includes(theme.archetype.name),
+    `daily ${key} archetype announced on the card`);
     if (theme.hudLine === prevHud) sameHud++;
     prevHud = theme.hudLine;
     if (d % 30 === 0) {
@@ -443,6 +454,9 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     && weapons.size === WEAPON_DEFS.length,
   'year of dailies rotates roster/surge/mini/featured weapon');
   ok(sameHud < 30, `consecutive-day theme repeats rare (${sameHud})`);
+  ok(archetypes.size === PROC_ARCHETYPES.length && sameArch === 0,
+    'archetype rotates daily, all four over a year, never repeats '
+    + 'on consecutive days');
   // Featured recognition: equipped weapon/relic earns the mark,
   // anything else earns nothing; no other effect exists.
   const theme = dailyThemeForDateKey('2026-12-20');
@@ -451,8 +465,10 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     [theme.featuredRelic.key]);
   ok(hit.weapon && hit.relic && /Featured mark earned/.test(hit.line),
     'featured weapon+relic equipped earns recognition line');
+  const missWeapons = WEAPON_DEFS.map((w) => w.key)
+    .filter((k) => k !== theme.featuredWeapon.key);
   const miss = featuredRecognition(theme,
-    { left: 'sword', right: 'whip' }, []);
+    { left: missWeapons[0], right: missWeapons[1] }, []);
   ok(!miss.weapon && !miss.relic && miss.line === null,
     'non-featured loadout earns no mark (and no penalty)');
   ok(featuredRecognition(null, {}, []) === null,

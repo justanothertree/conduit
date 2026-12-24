@@ -12,7 +12,7 @@ import { puzzleSnapshot, applyPuzzleSnapshot, applyPuzzleInteract }
 // else in a state packet is dropped, never spawned.
 const ENEMY_TYPES = new Set([
   'duck', 'bat', 'sunman', 'turret', 'charger', 'bomber',
-  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9', 'boss10', 'boss11', 'boss12', 'boss12b', 'boss13', 'boss14', 'percher', 'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam',
+  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9', 'boss10', 'boss11', 'boss12', 'boss12b', 'boss13', 'boss14', 'percher', 'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam', 'boss22', 'clapper', 'boss23', 'mirrorling', 'boss24', 'latch',
   'swarmer', 'spitter',
   // Review fix for 77a17a23: World 2's splitter + harrier were missing
   // here, so non-hosts dropped their state packets and World 2
@@ -24,7 +24,7 @@ const ENEMY_TYPES = new Set([
 // Highest constructs-row state per boss (default 0-2). Must match
 // server.js CONSTRUCT_MAX_STATE. boss7 Duelist strike areas 0-3; Yalo
 // bosses 9-13 encode several construct kinds in the state.
-const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2 };
+const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2, boss22: 1, clapper: 4, boss23: 1, mirrorling: 2, boss24: 1, latch: 2 };
 const ENEMY_BROADCAST_HZ_MS = 83; // ~12Hz host broadcast
 const ENEMY_MAX_ENTRIES = 48; // per-tick cap (levels hold 17–24)
 const ENEMY_FULL_EVERY_TICKS = 12; // full snapshot ~1s, deltas between
@@ -384,6 +384,48 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
           player.ghostChakram(data);
           break;
         }
+        case 'voltaiccoil':
+          if (!isAttackPoint(data.start) || !isAttackPoint(data.direction)) { malformed('voltaiccoil'); return; }
+          player.ghostVoltaicCoil(data);
+          break;
+        case 'voltaicAnchor':
+          if (!Number.isInteger(data.anchorId) || !Number.isFinite(data.x)
+            || !Number.isFinite(data.y)
+            || !(data.netId === null || typeof data.netId === 'string')
+            || !Number.isFinite(data.durMs)
+            || data.durMs < 100 || data.durMs > 10000) { malformed('voltaicAnchor'); return; }
+          player.ghostVoltaicAnchor(data);
+          break;
+        case 'voltaicArc':
+        case 'voltaicPulse': {
+          const toOk = Array.isArray(data.to) && data.to.length <= 4
+            && data.to.every((pt) => isAttackPoint(pt));
+          if (!Number.isInteger(data.anchorId) || !isAttackPoint(data.from)
+            || !toOk) { malformed(data.kind); return; }
+          player.ghostVoltaicArc(data, data.kind === 'voltaicPulse');
+          break;
+        }
+        case 'voltaicExpire':
+          if (!Number.isInteger(data.anchorId)
+            || typeof data.reason !== 'string') { malformed('voltaicExpire'); return; }
+          player.ghostVoltaicExpire(data);
+          break;
+        case 'echomortar':
+          if (!isAttackPoint(data.start) || !isAttackPoint(data.velocity)
+            || !Number.isInteger(data.maxBounces)
+            || data.maxBounces < 0 || data.maxBounces > 5
+            || !Number.isFinite(data.radius)
+            || data.radius < 40 || data.radius > 320) { malformed('echomortar'); return; }
+          player.ghostEchoMortar(data);
+          break;
+        case 'echomortarBoom':
+          if (!Number.isFinite(data.x) || !Number.isFinite(data.y)
+            || !Number.isFinite(data.radius)
+            || data.radius < 40 || data.radius > 320
+            || !Number.isInteger(data.rings)
+            || data.rings < 1 || data.rings > 3) { malformed('echomortarBoom'); return; }
+          player.ghostEchoMortarBoom(data);
+          break;
         default:
           console.warn('[attackUpdate] unknown kind, dropped:', data.kind);
       }
@@ -456,6 +498,29 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       this.scene.spawnManager.spawnCard(cardData);
     });
 
+    // Arena 3.0 co-op wire (ready-up / pending launch / launch
+    // sync / host breakdown + wave bests / host playlist picks).
+    // The server allowlists kinds + fields and gates the
+    // host-authoritative kinds to the level host; here we only
+    // forward to the BossArena scene, which re-validates the
+    // sender (host kinds must come from the effective host,
+    // ready from a player actually in the arena).
+    this.socket.on('arenaUpdate', (data) => {
+      if (!data || typeof data !== 'object') return;
+      if (data.id === this.socket?.id) return;
+      if (this.scene?.scene?.key !== 'BossArena') return;
+      this.scene.onArenaNet?.(data);
+    });
+
+  }
+
+  // Emit one Arena 3.0 co-op packet (see arenaUpdate above).
+  // Solo/offline is a no-op: every caller is a sync nicety, the
+  // local flow never depends on the relay landing.
+  sendArena(payload) {
+    if (!this.socket?.connected || !payload) return false;
+    this.socket.emit('arenaRequest', payload);
+    return true;
   }
 
   addOtherPlayer(id, data) {

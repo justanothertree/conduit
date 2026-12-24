@@ -805,3 +805,420 @@ export function analyzeGhost(points) {
     flushSegment();
     return { deaths, slowdowns, samples };
 }
+
+// ---------- Editor Studio (Pillar 5): wiring, encounters,
+// biomes, flow stats ----------
+//
+// Wiring model: the shipped signal bus (puzzlePieces.js) already
+// persists a `link` string property on switches/plates/doors and
+// syncs it host-authoritatively. Studio extends the same link to
+// more pieces instead of inventing a second format:
+//   sources (drive a link ON): spawnSwitch, spawnPressurePlate,
+//     spawnAmbushTrigger (enemies in its zone all dead),
+//     spawnEncounterZone (waves cleared)
+//   targets (react to a link): spawnDoor (gate), spawnSpawner
+//     (emits enemies on the rising edge), spawnSpikes /
+//     spawnLaser (hazard live only while ON, `invert` flips).
+// A wire is just "source and target share a link id", so old maps,
+// paste link-remapping and the MP puzzle snapshot all keep working.
+
+export const WIRE_SOURCES = new Set([
+    'spawnSwitch', 'spawnPressurePlate',
+    'spawnAmbushTrigger', 'spawnEncounterZone',
+]);
+export const WIRE_TARGETS = new Set([
+    'spawnDoor', 'spawnSpawner', 'spawnSpikes', 'spawnLaser',
+]);
+// Pieces that spawn/track enemies: banned from race maps exactly
+// like enemy spawns (mirrors in editor.js / _basegame.js /
+// server/mapValidation.js).
+export const STUDIO_RACE_BANNED = new Set([
+    'spawnSpawner', 'spawnAmbushTrigger', 'spawnEncounterZone',
+]);
+
+// Short enemy type names a spawner / encounter wave may name.
+// Mirror of the runtime table in puzzlePieces.js (WIRE_ENEMY_TYPES)
+// and the server allowlist in mapValidation.js — keep in sync;
+// tools/test_editor.mjs audits the three lists against each other.
+export const WIRE_ENEMY_TYPES = [
+    'duck', 'bat', 'charger', 'bomber', 'turret', 'spitter',
+    'swarmer', 'splitter', 'harrier', 'aegis', 'wisp', 'needler',
+    'percher', 'serpent', 'bellcrab', 'strider', 'spool', 'cinder',
+    'tick', 'gloam', 'clapper', 'mirrorling', 'latch', 'sunman',
+];
+export const WIRE_BOSS_TYPES = [
+    'boss', 'miniboss',
+    ...Array.from({ length: 23 }, (_, i) => `boss${i + 2}`),
+];
+const WIRE_ENEMY_SET = new Set(WIRE_ENEMY_TYPES);
+const WIRE_BOSS_SET = new Set(WIRE_BOSS_TYPES);
+export const isWireEnemyType = (t) => WIRE_ENEMY_SET.has(t);
+export const isWireBossType = (t) => WIRE_BOSS_SET.has(t);
+
+// Encounter caps (server enforces the same numbers).
+export const ENCOUNTER_CAPS = {
+    waves: 5, perWave: 12, total: 30, bosses: 2,
+    zones: 8, spawners: 32, ambushes: 16,
+};
+
+// Parse a waves spec "duck:3,turret;tick:2" (';' = next wave,
+// ',' = group, ':n' = count, default 1) into
+// [[{type, count, boss}], ...]. Returns {waves, total, bosses}
+// or {error}. Untrusted input: strict allowlist + caps, no eval,
+// unknown tokens are an error, never silently dropped.
+export function parseEncounterWaves(spec) {
+    if (typeof spec !== 'string' || !spec.trim()) {
+        return { error: 'waves spec is empty' };
+    }
+    if (spec.length > 128) return { error: 'waves spec too long (max 128 chars)' };
+    const waveStrs = spec.split(';').map((s) => s.trim()).filter(Boolean);
+    if (!waveStrs.length) return { error: 'waves spec is empty' };
+    if (waveStrs.length > ENCOUNTER_CAPS.waves) {
+        return { error: `too many waves (max ${ENCOUNTER_CAPS.waves})` };
+    }
+    const waves = [];
+    let total = 0;
+    let bosses = 0;
+    for (const waveStr of waveStrs) {
+        const wave = [];
+        let waveTotal = 0;
+        for (const token of waveStr.split(',').map((s) => s.trim()).filter(Boolean)) {
+            const m = token.match(/^([a-z][a-z0-9]*)(?::(\d{1,2}))?$/);
+            if (!m) return { error: `bad wave token "${token.slice(0, 24)}"` };
+            const type = m[1];
+            const boss = isWireBossType(type);
+            if (!boss && !isWireEnemyType(type)) {
+                return { error: `unknown enemy type "${type.slice(0, 24)}"` };
+            }
+            const count = m[2] === undefined ? 1 : Number(m[2]);
+            if (!Number.isInteger(count) || count < 1 || count > ENCOUNTER_CAPS.perWave) {
+                return { error: `count for ${type} must be 1..${ENCOUNTER_CAPS.perWave}` };
+            }
+            if (boss && count > 1) return { error: `boss ${type} count must be 1` };
+            wave.push({ type, count, boss });
+            waveTotal += count;
+            total += count;
+            if (boss) bosses += count;
+        }
+        if (!wave.length) return { error: 'empty wave in spec' };
+        if (waveTotal > ENCOUNTER_CAPS.perWave) {
+            return { error: `wave too big (max ${ENCOUNTER_CAPS.perWave} enemies)` };
+        }
+        waves.push(wave);
+    }
+    if (total > ENCOUNTER_CAPS.total) {
+        return { error: `too many enemies total (max ${ENCOUNTER_CAPS.total})` };
+    }
+    if (bosses > ENCOUNTER_CAPS.bosses) {
+        return { error: `too many bosses (max ${ENCOUNTER_CAPS.bosses})` };
+    }
+    return { waves, total, bosses };
+}
+
+export function formatEncounterWaves(waves) {
+    return waves.map((wave) => wave
+        .map(({ type, count }) => (count > 1 ? `${type}:${count}` : type))
+        .join(',')).join(';');
+}
+
+const linkProp = (o) => propOf(o, 'link')?.value;
+const cleanLink = (v) => String(v ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+
+// Every wire in the map, grouped by link: sources drive it,
+// targets react. Unlinked pieces (no/empty link) are skipped —
+// a door with no link still defaults to 'a' at runtime, which the
+// editor validation warns about separately.
+export function listWires(map) {
+    const byLink = new Map();
+    for (const o of objectsOf(map)) {
+        const isSource = WIRE_SOURCES.has(o.name);
+        const isTarget = WIRE_TARGETS.has(o.name);
+        if (!isSource && !isTarget) continue;
+        const link = cleanLink(linkProp(o));
+        if (!link) continue;
+        if (!byLink.has(link)) {
+            byLink.set(link, { link, sources: [], targets: [] });
+        }
+        byLink.get(link)[isSource ? 'sources' : 'targets'].push(o);
+    }
+    return [...byLink.values()];
+}
+
+// Link colour: same hash + palette as puzzlePieces.linkColor, so
+// the editor wire matches the in-game link label colour.
+const LINK_COLORS_CSS = ['#38bdf8', '#f472b6', '#facc15', '#4ade80',
+    '#a78bfa', '#fb923c', '#2dd4bf', '#f87171'];
+export function wireColor(link) {
+    let h = 0;
+    for (const c of String(link)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    return LINK_COLORS_CSS[h % LINK_COLORS_CSS.length];
+}
+
+// Wire a source object to a target object (by object id). The
+// pair ends up sharing one link: the source's existing link wins
+// (so wiring a second gate to a switch joins its circuit), else
+// the target's, else a fresh wire-N that collides with nothing.
+// Wiring a key door converts it to a link door (key prop removed)
+// — the caller surfaces that in the status line. Returns
+// {link, convertedKeyDoor} or {error}. Caller pushes undo first.
+export function wireObjects(map, sourceId, targetId) {
+    const objs = objectsOf(map);
+    const source = objs.find((o) => o.id === sourceId);
+    const target = objs.find((o) => o.id === targetId);
+    if (!source || !target) return { error: 'wire endpoints not found' };
+    if (source === target) return { error: 'cannot wire an object to itself' };
+    if (!WIRE_SOURCES.has(source.name)) {
+        return { error: `${source.name} cannot drive a wire` };
+    }
+    if (!WIRE_TARGETS.has(target.name)) {
+        return { error: `${target.name} cannot receive a wire` };
+    }
+    let link = cleanLink(linkProp(source)) || cleanLink(linkProp(target));
+    if (!link) {
+        const used = new Set(objs.flatMap((o) =>
+            (o.properties || [])
+                .filter((p) => p.name === 'link' || p.name === 'key')
+                .map((p) => String(p.value))));
+        let n = 1;
+        while (used.has(`wire-${n}`)) n++;
+        link = `wire-${n}`;
+    }
+    setProp(source, 'link', 'string', link);
+    let convertedKeyDoor = false;
+    if (target.name === 'spawnDoor' && propOf(target, 'key')?.value) {
+        target.properties = (target.properties || [])
+            .filter((p) => p.name !== 'key');
+        convertedKeyDoor = true;
+    }
+    setProp(target, 'link', 'string', link);
+    return { link, convertedKeyDoor };
+}
+
+// Remove an object's link (and a door's key is left alone —
+// unwiring a key door keeps it a key door). Returns true if a
+// link was removed. Caller pushes undo first.
+export function unwireObject(map, objectId) {
+    const obj = objectsOf(map).find((o) => o.id === objectId);
+    if (!obj || !propOf(obj, 'link')) return false;
+    obj.properties = obj.properties.filter((p) => p.name !== 'link');
+    if (!obj.properties.length) delete obj.properties;
+    return true;
+}
+
+// ---------- biome themes + auto-trim ----------
+
+// One-click themes. Geometry-preserving by construction: applyBiome
+// only rewrites the gid of existing full-coverage wall tiles (same
+// cells solid, flip flags kept) and autoTrim only writes the
+// non-colliding decor layer (layer2). Wall gids are shipped-map
+// full-coverage tiles (verified coverage 1.0 on the tilesheet);
+// trim gids are partial-coverage decor from shipped layer2 use.
+export const BIOMES = {
+    ruins: {
+        label: 'Ruins', walls: [157, 158, 186], trim: 218,
+        blurb: 'weathered stone, moss trim',
+    },
+    crystal: {
+        label: 'Crystal', walls: [182, 183, 270], trim: 95,
+        blurb: 'deep blue stone, shard trim',
+    },
+    clockwork: {
+        label: 'Clockwork', walls: [211, 212, 244], trim: 73,
+        blurb: 'brass-brown stone, gear-grass trim',
+    },
+    ember: {
+        label: 'Ember', walls: [98, 99, 100], trim: 241,
+        blurb: 'kiln-orange stone, ash trim',
+    },
+    void: {
+        label: 'Void', walls: [282, 279, 487], trim: 125,
+        blurb: 'near-black stone, cold trim',
+    },
+};
+export const BIOME_IDS = Object.keys(BIOMES);
+// Full-coverage wall gids a biome pass may re-skin. Anything else
+// (grass tops, edges, lava, hand-picked art) is left exactly as
+// placed — the pass must never eat deliberate tile art.
+const RESKINNABLE_WALL_GIDS = new Set([
+    98, 99, 100, 101, 155, 157, 158, 182, 183, 185, 186,
+    198, 199, 200, 211, 212, 213, 244, 270, 279, 282, 487,
+]);
+const TRIM_GIDS = new Set(Object.values(BIOMES).map((b) => b.trim));
+
+export function mapBiome(map) {
+    const prop = (Array.isArray(map.properties) ? map.properties : [])
+        .find((p) => p?.name === 'biome');
+    return BIOMES[prop?.value] ? prop.value : null;
+}
+
+function setMapBiome(map, biomeId) {
+    const props = (Array.isArray(map.properties) ? map.properties : [])
+        .filter((p) => p?.name !== 'biome');
+    props.push({ name: 'biome', type: 'string', value: biomeId });
+    map.properties = props;
+}
+
+// Deterministic per-cell pick so re-applying a biome is stable
+// (same map in = same map out, no shimmer between applies).
+const cellHash = (x, y) => {
+    let h = (x * 374761393 + y * 668265263) >>> 0;
+    h = (h ^ (h >> 13)) >>> 0;
+    return h;
+};
+
+// Apply a biome: record it on the map and re-skin plain wall
+// tiles. Returns {changed} tile count, or null for a bad id.
+// Caller pushes undo first.
+export function applyBiome(map, biomeId) {
+    const biome = BIOMES[biomeId];
+    if (!biome) return null;
+    setMapBiome(map, biomeId);
+    const walls = layerOf(map, 'walls')?.data ?? [];
+    let changed = 0;
+    for (let y = 0; y < map.height; y++) {
+        for (let x = 0; x < map.width; x++) {
+            const i = y * map.width + x;
+            const raw = walls[i] | 0;
+            const gid = raw & 0x1fffffff;
+            if (!RESKINNABLE_WALL_GIDS.has(gid)) continue;
+            const pick = biome.walls[cellHash(x, y) % biome.walls.length];
+            const next = (raw & ~0x1fffffff) | pick;
+            if (next !== raw) { walls[i] = next; changed++; }
+        }
+    }
+    return { changed, biome: biomeId };
+}
+
+// Auto-trim / decor pass: sparse decor tufts on top of wall
+// surfaces (layer2 cell above a wall whose above-cell is empty),
+// deterministic hash pattern (~1 in 3 surface cells). Only writes
+// empty layer2 cells or cells holding another biome's trim gid,
+// so hand-placed decor survives and switching biomes re-trims.
+// Geometry-preserving: layer2 never collides. Returns {changed}.
+export function autoTrimDecor(map, biomeId) {
+    const biome = BIOMES[biomeId ?? mapBiome(map) ?? 'ruins'];
+    if (!biome) return null;
+    const walls = layerOf(map, 'walls')?.data ?? [];
+    const walls2 = layerOf(map, 'walls2')?.data ?? [];
+    const decorLayer = layerOf(map, 'layer2');
+    if (!decorLayer) return null;
+    const decor = decorLayer.data;
+    let changed = 0;
+    for (let y = 1; y < map.height; y++) {
+        for (let x = 0; x < map.width; x++) {
+            const i = y * map.width + x;
+            const above = (y - 1) * map.width + x;
+            const isSurface = walls[i] && !walls[above] && !walls2[above];
+            const existing = decor[above] & 0x1fffffff;
+            if (!isSurface) {
+                // Trim left floating by later edits: clear only
+                // our own trim gids, never user decor.
+                if (TRIM_GIDS.has(existing) && !walls[above]) {
+                    decor[above] = 0;
+                    changed++;
+                }
+                continue;
+            }
+            if (cellHash(x, y) % 3 !== 0) {
+                if (TRIM_GIDS.has(existing)) { decor[above] = 0; changed++; }
+                continue;
+            }
+            if (existing && !TRIM_GIDS.has(existing)) continue;
+            if (decor[above] !== biome.trim) {
+                decor[above] = biome.trim;
+                changed++;
+            }
+        }
+    }
+    return { changed, biome: biomeId ?? mapBiome(map) ?? 'ruins' };
+}
+
+// ---------- live flow / difficulty stats ----------
+
+// Flow HUD numbers. The reachability half reuses the design
+// overlay's plain-jump model (walk / fall / one ground jump —
+// flap and wall-run routes are NOT modelled, and the UI labels
+// it as such). Clear-time is a rough planning estimate, not a
+// promise: route distance at run speed + per-enemy/boss/door
+// allowances. Pure + cheap enough for the debounced edit tick.
+export function computeFlowStats(map, enemyNames = new Set()) {
+    const objs = objectsOf(map);
+    const overlay = computeDesignOverlay(map, enemyNames);
+    const enemies = objs.filter((o) => enemyNames.has(o.name));
+    const bosses = enemies.filter((o) => isBossName(o.name));
+    const doors = objs.filter((o) => o.name === 'spawnDoor');
+    const checkpoints = objs.filter((o) => o.name === 'spawnCheckpoint');
+    const spawn = objs.find((o) => o.name === 'spawnPlayer');
+    const finish = objs.find((o) => o.name === 'spawnFinishLine');
+
+    // Route length: spawn->finish straight-line is a floor; the
+    // reachable-surface span is a better proxy for a winding map.
+    let routeTiles = 0;
+    if (spawn && finish) {
+        routeTiles = Math.hypot(finish.x - spawn.x, finish.y - spawn.y)
+            / EDITOR_TILE;
+    }
+    const RUN_TILES_PER_SEC = 250 / EDITOR_TILE; // shipped run speed
+    const estSeconds = Math.round(
+        routeTiles / RUN_TILES_PER_SEC * 1.6   // winding/jump factor
+        + (enemies.length - bosses.length) * 2.5
+        + bosses.length * 25
+        + doors.length * 3
+        + objs.filter((o) => o.name === 'spawnEncounterZone').length * 20);
+
+    // Enemy density: per 100 standable surface tiles, plus the
+    // hottest 20x12-tile window (a spike the average hides).
+    const density = overlay.surfaceCount
+        ? Math.round(enemies.length / overlay.surfaceCount * 1000) / 10
+        : 0;
+    let hottest = 0;
+    const WIN_W = 20;
+    const WIN_H = 12;
+    for (const o of enemies) {
+        const n = enemies.filter((q) =>
+            Math.abs(q.x - o.x) <= WIN_W * EDITOR_TILE / 2
+            && Math.abs(q.y - o.y) <= WIN_H * EDITOR_TILE / 2).length;
+        if (n > hottest) hottest = n;
+    }
+
+    const warnings = [];
+    if (!spawn) warnings.push('no spawn placed');
+    if (!finish) warnings.push('no finish placed');
+    if (overlay.blindDrops.length) {
+        warnings.push(`${overlay.blindDrops.length} blind drop`
+            + `${overlay.blindDrops.length === 1 ? '' : 's'} (landing off-screen)`);
+    }
+    if (overlay.unreachable.length) {
+        warnings.push(`${overlay.unreachable.length} surface`
+            + `${overlay.unreachable.length === 1 ? '' : 's'} unreachable `
+            + 'by plain jump (flap/wall-run not modelled)');
+    }
+    if (hottest >= 8) {
+        warnings.push(`enemy spike: ${hottest} in one screen-ish window`);
+    }
+    if (routeTiles > 120 && checkpoints.length === 0) {
+        warnings.push('long route with no checkpoint');
+    }
+    const wires = listWires(map);
+    for (const wire of wires) {
+        if (wire.targets.length && !wire.sources.length) {
+            warnings.push(`wire "${wire.link}" has targets but no source`);
+        }
+        if (wire.sources.length && !wire.targets.length) {
+            warnings.push(`wire "${wire.link}" drives nothing`);
+        }
+    }
+    return {
+        estSeconds,
+        routeTiles: Math.round(routeTiles),
+        enemyCount: enemies.length,
+        bossCount: bosses.length,
+        densityPer100Surfaces: density,
+        hottestWindow: hottest,
+        blindDrops: overlay.blindDrops.length,
+        unreachableSurfaces: overlay.unreachable.length,
+        surfaceCount: overlay.surfaceCount,
+        warnings,
+        model: 'plain-jump (walk/fall/one jump; no flap/wall-run)',
+    };
+}

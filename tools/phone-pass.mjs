@@ -387,8 +387,17 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     await page.waitForTimeout(300);
     const bestiaryRows = await page.evaluate(() =>
       document.querySelectorAll('#bestiary-panel [data-bestiary-key]').length);
-    if (bestiaryRows !== 43) {
-      fail(D, 'bestiary', `expected 43 entries, saw ${bestiaryRows}`);
+    if (bestiaryRows !== 49) {
+      fail(D, 'bestiary', `expected 49 entries, saw ${bestiaryRows}`);
+    }
+    // Search input >=16px or iOS Safari auto-zooms on focus.
+    const bestSearchFont = await page.evaluate(() => {
+      const el = document.querySelector(
+        '#bestiary-panel input[type="search"]');
+      return el ? parseFloat(getComputedStyle(el).fontSize) : 0;
+    });
+    if (bestSearchFont < 16) {
+      fail(D, 'bestiary', `search font ${bestSearchFont}px < 16px (iOS zoom)`);
     }
     await audit(page, D, 'bestiary', '#bestiary-panel');
     await shot(page, D, '01b-bestiary');
@@ -547,10 +556,11 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     }
     if (!dailyText.play) fail(D, 'daily-map', 'Play button missing');
     // Pillar 4: theme/mutators announced on the Daily card.
-    if (dailyText.themeLines.length !== 4
-        || !/Roster:/.test(dailyText.themeLines[0])
-        || !/Mini-encounter:/.test(dailyText.themeLines[2])
-        || !/Featured:/.test(dailyText.themeLines[3])) {
+    if (dailyText.themeLines.length !== 5
+        || !/Archetype:/.test(dailyText.themeLines[0])
+        || !/Roster:/.test(dailyText.themeLines[1])
+        || !/Mini-encounter:/.test(dailyText.themeLines[3])
+        || !/Featured:/.test(dailyText.themeLines[4])) {
       fail(D, 'daily-map',
         `theme lines missing/malformed: ${dailyText.themeLines}`);
     }
@@ -648,15 +658,39 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     }, null, { timeout: 30000 });
     // Pillar 4 HUD chip: theme announced in-run, inside viewport.
     const hud = await page.evaluate(() => {
+      const rect = (sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        if (!r.width || cs.display === 'none'
+          || cs.visibility === 'hidden') return null;
+        return { left: r.left, right: r.right, top: r.top,
+          bottom: r.bottom };
+      };
+      const overlaps = (a, b) => !!a && !!b
+        && a.left < b.right && a.right > b.left
+        && a.top < b.bottom && a.bottom > b.top;
       const chip = document.getElementById('daily-theme-hud');
       const r = chip?.getBoundingClientRect();
+      const chipRect = rect('#daily-theme-hud');
       return { text: chip?.textContent || '',
         left: r?.left ?? -1, right: r?.right ?? -1,
-        vw: window.innerWidth };
+        top: r?.top ?? -1, bottom: r?.bottom ?? -1,
+        vw: window.innerWidth, vh: window.innerHeight,
+        minimapOverlap: overlaps(chipRect, rect('#minimap')),
+        pauseOverlap: overlaps(chipRect, rect('#tc-pause')) };
     });
     if (!/Mini:/.test(hud.text) || !/Featured:/.test(hud.text)
-        || hud.left < 0 || hud.right > hud.vw + 1) {
+        || hud.left < 0 || hud.right > hud.vw + 1
+        || hud.top < 0 || hud.bottom > hud.vh + 1) {
       fail(D, 'daily-hud', `theme HUD chip bad: ${JSON.stringify(hud)}`);
+    }
+    if (hud.minimapOverlap) {
+      fail(D, 'daily-hud', 'theme HUD chip overlaps minimap');
+    }
+    if (hud.pauseOverlap) {
+      fail(D, 'daily-hud', 'theme HUD chip overlaps touch pause');
     }
     await page.evaluate(() => {
       window.__conduitGame.scene.getScene('ProceduralLevel')
@@ -697,7 +731,30 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     await page.waitForTimeout(400);
     await audit(page, D, 'boss-arena-menu', '#boss-arena-menu');
     await shot(page, D, '09-boss-arena-menu');
-    // Post-fight breakdown card (Arena 2.0): nine splits +
+    // Custom Gauntlet picker + Random 5 seed in the menu:
+    // 12 pick buttons, seed shown, start button present.
+    const customMenu = await page.evaluate(() => {
+      const menu = document.getElementById('boss-arena-menu');
+      return {
+        picks: menu?.querySelectorAll('.arena-custom-pick')
+          .length ?? 0,
+        seedShown: /RANDOM 5 — SEED R5-\d{4}-\d{2}-\d{2}/
+          .test(menu?.textContent ?? ''),
+        start: !!document.getElementById('arena-custom-start'),
+        overclocked: (menu?.textContent ?? '')
+          .includes('OVERCLOCKED'),
+        masteryMods: (menu?.textContent ?? '').includes('FAR DUO')
+          && (menu?.textContent ?? '').includes('OVERCLOCKED+')
+          && (menu?.textContent ?? '').includes('Mastery:'),
+      };
+    });
+    if (customMenu.picks !== 12 || !customMenu.seedShown
+        || !customMenu.start || !customMenu.overclocked
+        || !customMenu.masteryMods) {
+      fail(D, 'boss-arena-custom',
+        `picker/seed/start/overclocked wrong: ${JSON.stringify(customMenu)}`);
+    }
+    // Post-fight breakdown card (Arena 2.0): twelve splits +
     // badges must fit/scroll at phone size, close >=44px and
     // actually dismiss (non-modal: menu stays underneath).
     await page.evaluate(() => {
@@ -707,7 +764,8 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
         totalMs: 321000,
         splits: ['SNIPER', 'COUNTERWEIGHT', 'FLOODWARDEN',
           'BELLWRIGHT', 'ORRERY', 'LOOMWEAVER', 'GLASSWRIGHT',
-          'CLOCKWRIGHT', 'LAMPLIGHTER']
+          'CLOCKWRIGHT', 'LAMPLIGHTER', 'TOLLKEEPER',
+          'MIRRORWRIGHT', 'GATEWRIGHT']
           .map((label) => ({ label, ms: 35000 })),
         damageTaken: 0, hitsLanded: 123,
         medal: { key: 'gold', label: 'GOLD' }, isBest: true,
@@ -723,6 +781,45 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
       null, { timeout: 5000 })
       .catch(() => fail(D, 'boss-arena-breakdown',
         'close button did not dismiss the card'));
+    // Wave Draft Pick modal (Wave 2.0): 3 cards >=44px, fits
+    // 360-390px, next-wave preview; perk HUD chips in viewport.
+    await page.evaluate(() => {
+      const scene = window.__conduitGame.scene.getScene('BossArena');
+      scene.wavePerks = { stormcrit: 2, aegiskill: 1 };
+      scene.player._waveShield = 8;
+      scene.refreshWavePerkHud();
+      scene.showDraft(['stormcrit', 'decoypulse', 'bossbuster'], 3, true);
+    });
+    await page.waitForTimeout(300);
+    await audit(page, D, 'wave-draft', '#wave-draft-panel');
+    await shot(page, D, '09c-wave-draft');
+    const draftPhone = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll(
+        '#wave-draft-panel .wave-draft-card')];
+      const hud = document.getElementById('wave-perk-hud');
+      const hr = hud?.getBoundingClientRect();
+      return {
+        cards: cards.length,
+        cardH: cards.map((c) => c.getBoundingClientRect().height),
+        preview: document.getElementById('wave-draft-panel')
+          ?.textContent.includes('MINI-BOSS WAVE'),
+        hudInView: !!hr && hr.left >= 0 && hr.top >= 0
+          && hr.right <= window.innerWidth + 1
+          && hud.textContent.includes('×2'),
+      };
+    });
+    if (draftPhone.cards !== 3 || !draftPhone.preview
+        || draftPhone.cardH.some((h) => h < 44)
+        || !draftPhone.hudInView) {
+      fail(D, 'wave-draft', `draft/HUD wrong: ${JSON.stringify(draftPhone)}`);
+    }
+    await page.evaluate(() => {
+      const scene = window.__conduitGame.scene.getScene('BossArena');
+      scene.hideDraft();
+      scene.wavePerks = {};
+      scene.player._waveShield = 0;
+      scene.refreshWavePerkHud();
+    });
     // Arena button vs the other fixed HUD: it used to sit in
     // the touch pause button's top-right slot and cover it.
     // Close the menu first (the minimap hides behind panels)
@@ -762,6 +859,229 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     }
     if (arenaBtn.minimapOverlap) {
       fail(D, 'boss-arena-menubtn', 'overlaps minimap');
+    }
+
+    // Stacked dual HP bars (Tag-Team Duo): two readable rows,
+    // inside the viewport, overlapping no HUD box (pause,
+    // minimap, Arena button, touch actions, score/FPS text,
+    // health bar).
+    const duoCheck = async (label) => {
+      await page.evaluate(() => {
+        const scene = window.__conduitGame.scene
+          .getScene('BossArena');
+        scene.player.health = 999;
+        scene.player.iFrame = true;
+        scene.startPractice(0, 1, ['duo']);
+      });
+      await page.waitForFunction(
+        () => document.querySelectorAll(
+          '#boss-arena-duo-bars .duo-bar-row').length === 2,
+        null, { timeout: 10000 })
+        .catch(() => fail(D, label, 'duo bars did not appear'));
+      await page.waitForTimeout(600);
+      const duo = await page.evaluate(() => {
+        const el = document.getElementById('boss-arena-duo-bars');
+        if (!el) return { missing: true };
+        const r = el.getBoundingClientRect();
+        const rect = (sel) => {
+          const n = document.querySelector(sel);
+          if (!n) return null;
+          const b = n.getBoundingClientRect();
+          if (!b.width || getComputedStyle(n).display === 'none'
+              || getComputedStyle(n).visibility === 'hidden') {
+            return null;
+          }
+          return { left: b.left, right: b.right,
+            top: b.top, bottom: b.bottom };
+        };
+        const ui = window.__conduitGame.scene
+          .getScene('PlayerUI');
+        const boxes = {
+          pause: rect('#tc-pause'), minimap: rect('#minimap'),
+          arenaBtn: rect('#boss-arena-menubtn'),
+          actions: rect('#tc-actions'),
+          health: { left: 0, right: 300, top: 150, bottom: 175 },
+        };
+        for (const [name, t] of [['fps', ui?.fpsText],
+          ['score', ui?.scoreText]]) {
+          const b = t?.getBounds?.();
+          if (b?.width) boxes[name] = { left: b.left,
+            right: b.right, top: b.top, bottom: b.bottom };
+        }
+        const overlaps = Object.entries(boxes)
+          .filter(([, b]) => b && r.left < b.right
+            && r.right > b.left && r.top < b.bottom
+            && r.bottom > b.top)
+          .map(([name]) => name);
+        return {
+          rows: el.querySelectorAll('.duo-bar-row').length,
+          text: el.textContent,
+          left: r.left, right: r.right, top: r.top,
+          bottom: r.bottom, width: r.width,
+          vw: window.innerWidth, vh: window.innerHeight,
+          overlaps,
+        };
+      });
+      if (duo.missing || duo.rows !== 2
+          || !duo.text.includes('SNIPER')
+          || !duo.text.includes('COUNTERWEIGHT')
+          || duo.left < 0 || duo.right > duo.vw + 1
+          || duo.top < 0 || duo.bottom > duo.vh + 1
+          || duo.width < 240 || duo.overlaps.length) {
+        fail(D, label, `duo bars wrong/overlapping: ${JSON.stringify(duo)}`);
+      }
+      return duo;
+    };
+    await duoCheck('boss-arena-duo-bars');
+    await shot(page, D, '09d-duo-bars');
+    // Max scales (touch 1.3, minimap 1.6): the fixed default-
+    // scale slot was covered by the 78px pause button / 211px
+    // minimap. Seed max settings and reload into the arena so
+    // placeMenuBtn reads them as the active scales.
+    await page.evaluate(() => {
+      localStorage.setItem('conduitTouchSettings', JSON.stringify({
+        size: 1.3, opacity: 0.75, leftHanded: false,
+        minimap: true, minimapSize: 1.6,
+      }));
+    });
+    await page.goto(`${base}/?scene=BossArena`,
+      { waitUntil: 'load', timeout: 30000 });
+    await page.waitForFunction(() => {
+      const g = window.__conduitGame;
+      return g?.scene.isActive('BossArena')
+        && g.scene.getScene('BossArena').player
+        && document.getElementById('boss-arena-menu');
+    }, null, { timeout: 30000 });
+    await page.evaluate(() => {
+      window.__conduitGame.scene.getScene('BossArena').hideMenu();
+    });
+    await page.waitForTimeout(400);
+    const arenaBtnMax = await page.evaluate(() => {
+      const rect = (sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        if (!r.width || cs.display === 'none'
+          || cs.visibility === 'hidden') return null;
+        return { left: r.left, right: r.right, top: r.top,
+          bottom: r.bottom, width: r.width, height: r.height };
+      };
+      const overlaps = (a, b) => !!a && !!b
+        && a.left < b.right && a.right > b.left
+        && a.top < b.bottom && a.bottom > b.top;
+      const btn = rect('#boss-arena-menubtn');
+      return {
+        btn, pause: rect('#tc-pause'), minimap: rect('#minimap'),
+        pauseOverlap: overlaps(btn, rect('#tc-pause')),
+        minimapOverlap: overlaps(btn, rect('#minimap')),
+        vw: window.innerWidth, vh: window.innerHeight,
+      };
+    });
+    if (!arenaBtnMax.btn || arenaBtnMax.btn.width < 43.5
+      || arenaBtnMax.btn.height < 43.5
+      || arenaBtnMax.btn.left < 0
+      || arenaBtnMax.btn.right > arenaBtnMax.vw + 1
+      || arenaBtnMax.btn.bottom > arenaBtnMax.vh + 1) {
+      fail(D, 'boss-arena-menubtn-max',
+        `missing/<44px/offscreen at max scales: ${JSON.stringify(arenaBtnMax)}`);
+    }
+    if (arenaBtnMax.pauseOverlap) {
+      fail(D, 'boss-arena-menubtn-max',
+        `overlaps touch pause at max scales: ${JSON.stringify(arenaBtnMax)}`);
+    }
+    if (arenaBtnMax.minimapOverlap) {
+      fail(D, 'boss-arena-menubtn-max',
+        `overlaps minimap at max scales: ${JSON.stringify(arenaBtnMax)}`);
+    }
+    await shot(page, D, '09c-arena-max-scales');
+    await duoCheck('boss-arena-duo-bars-max');
+    await shot(page, D, '09e-duo-bars-max');
+    // --- Editor Studio (Pillar 5, 360px portrait only) -----------
+    // Wire tool + studio row + flow HUD in the real #editor at
+    // 360px: no page overflow, every studio control >=44px tall,
+    // flow HUD wraps inside the viewport. (Generic audit() is not
+    // used here: the editor's scrollable rows legitimately hold
+    // off-screen buttons inside overflow-x:auto containers.)
+    if (device.name === 'pixel-portrait') {
+      const P = (name, type, value) => ({ name, type, value });
+      const studioMap = fakeMap();
+      const objs = studioMap.layers.find((l) => l.name === 'objects').objects;
+      objs.push(
+        { height: 32, id: 2, name: 'spawnFinishLine', rotation: 0,
+          type: '', visible: true, width: 32, x: 50 * 32, y: 27 * 32 },
+        { height: 32, id: 3, name: 'spawnSwitch', rotation: 0, type: '',
+          visible: true, width: 32, x: 10 * 32, y: 27 * 32,
+          properties: [P('link', 'string', 'a')] },
+        { height: 32, id: 4, name: 'spawnSpawner', rotation: 0, type: '',
+          visible: true, width: 32, x: 16 * 32, y: 27 * 32,
+          properties: [P('link', 'string', 'a'),
+            P('enemy', 'string', 'duck'), P('count', 'int', 2)] },
+        { height: 32, id: 5, name: 'spawnEncounterZone', rotation: 0,
+          type: '', visible: true, width: 32, x: 38 * 32, y: 22 * 32,
+          properties: [P('link', 'string', 'ez'),
+            P('width', 'int', 16), P('height', 'int', 10),
+            P('waves', 'string', 'duck:2;tick:1')] },
+      );
+      await page.goto(`${base}/#editor`, { waitUntil: 'load' });
+      await page.evaluate((m) => {
+        localStorage.setItem('conduit-editor-map', JSON.stringify(m));
+      }, studioMap);
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForFunction(() => window.__conduitEditor,
+        null, { timeout: 15000 });
+      await tapText(page, '[data-row="studio"] button', 'Flow');
+      await page.waitForTimeout(400);
+      const studio = await page.evaluate(() => {
+        const rects = (sel) => [...document.querySelectorAll(sel)]
+          .filter((el) => !el.hidden)
+          .map((el) => {
+            const r = el.getBoundingClientRect();
+            return { text: el.textContent.trim().slice(0, 24),
+              w: r.width, h: r.height, left: r.left, right: r.right };
+          });
+        const flow = document.querySelector('[data-row="flow"]');
+        const fr = flow.getBoundingClientRect();
+        return {
+          docScrollW: document.documentElement.scrollWidth,
+          vw: window.innerWidth,
+          studioControls: rects(
+            '[data-row="studio"] button, [data-row="studio"] select'),
+          wireBtn: rects('[data-row="tools"] button')
+            .find((b) => b.text.includes('Wire')) ?? null,
+          flowHidden: flow.hidden,
+          flowText: flow.textContent,
+          flowLeft: fr.left, flowRight: fr.right,
+          state: window.__conduitEditor.state(),
+        };
+      });
+      if (studio.docScrollW > studio.vw + 1) {
+        fail(D, 'editor-studio',
+          `document scrollWidth ${studio.docScrollW} > viewport ${studio.vw}`);
+      }
+      for (const c of studio.studioControls) {
+        if (c.h < 43.5 || c.w < 43.5) {
+          fail(D, 'editor-studio',
+            `studio control <44px: "${c.text}" ${Math.round(c.w)}x${Math.round(c.h)}`);
+        }
+      }
+      if (!studio.wireBtn || studio.wireBtn.h < 43.5) {
+        fail(D, 'editor-studio',
+          `Wire tool button missing/<44px: ${JSON.stringify(studio.wireBtn)}`);
+      }
+      if (studio.flowHidden || !studio.flowText.includes('plain-jump')
+        || studio.flowLeft < 0 || studio.flowRight > studio.vw + 1) {
+        fail(D, 'editor-studio',
+          `flow HUD bad: hidden=${studio.flowHidden} `
+          + `[${Math.round(studio.flowLeft)}..${Math.round(studio.flowRight)}] `
+          + `vs vw ${studio.vw}, text="${studio.flowText.slice(0, 60)}"`);
+      }
+      if (!studio.state.wires?.some((w) => w.link === 'a'
+        && w.targets.includes('spawnSpawner'))) {
+        fail(D, 'editor-studio',
+          `seeded wire not in editor state: ${JSON.stringify(studio.state.wires)}`);
+      }
+      await shot(page, D, '10-editor-studio');
     }
   } catch (e) {
     fail(D, 'flow', e.message.split('\n')[0]);

@@ -12,4 +12,6 @@ export const RELIC_KEYS = Object.freeze([
     'flowfeather', 'wardenplate', 'sentinelgear', 'sniperlens',
     'reshufflerdie', 'counterweightcore', 'floodwardenseal',
     'bellwrightchime', 'orreryring', 'loomshuttle',
+    'galvanicheart', 'echobell', 'overchargecell',
+    'thornplatesigil',
 ]);

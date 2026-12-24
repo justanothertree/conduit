@@ -26,6 +26,7 @@
 // it is safe in MP too — flash + spark + tick + shake are purely
 // local. Nothing here touches player movement values.
 import { playSound } from "./soundUtils.js";
+import { playCombatCue } from "./combatAudio.js";
 
 const FLASH_MS = 45;          // provisional
 const HITSTOP_MS = 28;        // provisional shake-pulse length, heavy hit
@@ -37,6 +38,7 @@ const MAX_DMG_NUMBERS = 12;
 function stats(scene) {
     scene._combatFeelStats ??= {
         hits: 0, kills: 0, wallSparks: 0, hitstops: 0, losBlocks: 0,
+        crits: 0, shieldBlocks: 0, weakWindows: 0, aggroPops: 0,
     };
     return scene._combatFeelStats;
 }
@@ -229,6 +231,11 @@ export function spawnDeathBurst(scene, x, y, color = 0xffd76a, big = false) {
     const ring = scene.add.graphics().setDepth(879);
     ring.lineStyle(big ? 5 : 3, color, 0.9);
     ring.strokeCircle(0, 0, big ? 46 : 26);
+    // White core flash inside the coloured ring (Pillar 7): the
+    // kill reads at phone size even when the bestiary colour is
+    // dark (Gloam indigo, Aegis purple) against a dark room.
+    ring.fillStyle(0xffffff, 0.85);
+    ring.fillCircle(0, 0, big ? 30 : 17);
     ring.setPosition(x, y);
     const shards = [];
     for (let i = 0; i < n; i++) {
@@ -244,13 +251,302 @@ export function spawnDeathBurst(scene, x, y, color = 0xffd76a, big = false) {
             duration: big ? 460 : 340, ease: 'Cubic.easeOut',
         });
     }
+    // Second, slower halo ring trailing the first — same tween
+    // lifetime, destroyed with the burst (no extra timer).
+    const halo = scene.add.graphics().setDepth(878);
+    halo.lineStyle(2, color, 0.55);
+    halo.strokeCircle(0, 0, big ? 34 : 20);
+    halo.setPosition(x, y);
+    scene.tweens.add({
+        targets: halo, scale: big ? 3 : 2.6, alpha: 0,
+        duration: big ? 560 : 440, ease: 'Cubic.easeOut',
+    });
     scene.tweens.add({
         targets: ring, scale: big ? 2.1 : 1.8, alpha: 0,
         duration: big ? 420 : 320, ease: 'Cubic.easeOut',
         onComplete: () => {
             scene._deathBurstCount--;
             ring.destroy();
+            halo.destroy();
             for (const s of shards) s.destroy();
         },
+    });
+}
+
+// ---- Pillar 7 classic-enemy juice ----
+// The pre-signature roster (duck, bat, sunman, turret, charger,
+// bomber, swarmer, spitter, splitter, harrier, aegis, wisp,
+// needler) telegraphed with a yellow tint + ground ring only,
+// while the signature enemies and Clockwright-tier bosses draw
+// the actual danger shape. These helpers close that gap using
+// only state that already exists and already syncs to guests
+// (windingUp via NetworkManager 'tele', direction, shieldDown,
+// solid), so a guest puppet draws the same shape the host does.
+// Visual/audio only: no AI, speed, HP, or damage changes, and
+// every shape is drawn from the enemy's real attack geometry
+// (aim line = the fireball's straight path to its current
+// target, charger lane = chargeSpeed x chargeTime, bomber line
+// = the straight-down drop, harrier line = the dive lock point,
+// which tracks until the dive commits exactly as the AI does).
+
+// Dashed segment on an existing Graphics object. Scalar loop,
+// no allocation — called per frame only while telegraphing.
+export function drawDashedLine(g, x0, y0, x1, y1, dash = 16, gap = 12) {
+    const dx = x1 - x0, dy = y1 - y0;
+    const len = Math.hypot(dx, dy);
+    if (len < 1) return;
+    const ux = dx / len, uy = dy / len;
+    for (let d = 0; d < len; d += dash + gap) {
+        const e = Math.min(d + dash, len);
+        g.lineBetween(x0 + ux * d, y0 + uy * d, x0 + ux * e, y0 + uy * e);
+    }
+}
+
+const AIM_TYPES = new Set(['turret', 'spitter', 'needler']);
+
+// Draw the per-type danger shape for a telegraphing classic
+// enemy into g (already cleared by the caller, ring included).
+// Returns true when a shape was drawn. Guest note: the aim/dive
+// line targets the nearest live player ON THIS CLIENT — the
+// host aims at its own nearest, so in co-op the line can point
+// at the other player; it still shows the shot's origin,
+// timing, and that a straight projectile/dive is coming.
+export function drawClassicTelegraph(g, enemy, time) {
+    const type = enemy.netType ?? enemy.name;
+    const pulse = 0.75 + Math.sin(time / 60) * 0.25;
+    if (AIM_TYPES.has(type)) {
+        const target = enemy.nearestPlayer?.();
+        if (!target) return false;
+        const dx = target.x - enemy.x, dy = target.y - enemy.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const reach = Math.min(len, (enemy.fireRange ?? 600) + 60);
+        const ex = enemy.x + (dx / len) * reach;
+        const ey = enemy.y + (dy / len) * reach;
+        // Translucent body of the shot path + dashed core: the
+        // width reads as "a fireball travels this line", the
+        // dashes keep it a telegraph, not a solid beam.
+        g.lineStyle(type === 'needler' ? 7 : 13, 0xfff176, 0.16 * pulse);
+        g.lineBetween(enemy.x, enemy.y, ex, ey);
+        g.lineStyle(3, 0xfff176, 0.85 * pulse);
+        drawDashedLine(g, enemy.x, enemy.y, ex, ey, 18, 13);
+        g.lineStyle(3, 0xffffff, 0.9 * pulse);
+        g.strokeCircle(enemy.x, enemy.y, 14 + Math.sin(time / 60) * 3);
+        return true;
+    }
+    if (type === 'charger') {
+        // The dash lane: facing direction, full charge distance
+        // (it can stop early on a wall/ledge — the lane is the
+        // maximum reach, never less than the real threat).
+        const dir = enemy.direction >= 0 ? 1 : -1;
+        const reach = (enemy.chargeSpeed ?? 520)
+            * ((enemy.chargeTime ?? 650) / 1000);
+        const h = Math.max(52, (enemy.displayHeight || 96) * 0.62);
+        const x0 = enemy.x, x1 = enemy.x + dir * reach;
+        const y0 = enemy.y - h / 2, y1 = enemy.y + h / 2;
+        g.fillStyle(0xff5252, 0.13 * pulse);
+        g.fillRect(Math.min(x0, x1), y0, reach, h);
+        g.lineStyle(3, 0xff8a65, 0.9 * pulse);
+        drawDashedLine(g, x0, y0, x1, y0, 20, 12);
+        drawDashedLine(g, x0, y1, x1, y1, 20, 12);
+        g.lineBetween(x1, y0, x1, y1);
+        // Chevrons marching down the lane toward the dash end.
+        g.lineStyle(4, 0xffffff, 0.75 * pulse);
+        for (let i = 1; i <= 3; i++) {
+            const cx = enemy.x + dir * (reach * i / 4);
+            g.lineBetween(cx - dir * 10, enemy.y - 14, cx + dir * 8, enemy.y);
+            g.lineBetween(cx - dir * 10, enemy.y + 14, cx + dir * 8, enemy.y);
+        }
+        return true;
+    }
+    if (type === 'harrier') {
+        const target = enemy.nearestPlayer?.();
+        if (!target) return false;
+        g.lineStyle(11, 0x67e8f9, 0.14 * pulse);
+        g.lineBetween(enemy.x, enemy.y, target.x, target.y);
+        g.lineStyle(3, 0x67e8f9, 0.9 * pulse);
+        drawDashedLine(g, enemy.x, enemy.y, target.x, target.y, 16, 12);
+        // Lock ring on the current dive point (tracks during the
+        // windup, locks when the dive commits — same as the AI).
+        g.lineStyle(3, 0xffffff, 0.9 * pulse);
+        g.strokeCircle(target.x, target.y, 26 + Math.sin(time / 60) * 4);
+        return true;
+    }
+    if (type === 'bomber') {
+        // Straight-down drop line to the floor the host marker
+        // already tracks; guests (no marker) scan once per
+        // windup via the cached groundTop the caller stamps.
+        const groundY = enemy._teleGroundY ?? enemy.groundTop
+            ?? enemy.y + 620;
+        g.lineStyle(13, 0xff8800, 0.13 * pulse);
+        g.lineBetween(enemy.x, enemy.y + 20, enemy.x, groundY);
+        g.lineStyle(3, 0xffb74d, 0.9 * pulse);
+        drawDashedLine(g, enemy.x, enemy.y + 20, enemy.x, groundY, 16, 12);
+        g.lineStyle(3, 0xffffff, 0.9 * pulse);
+        g.strokeEllipse(enemy.x, groundY - 2,
+            56 + Math.sin(time / 60) * 6, 16);
+        return true;
+    }
+    return false;
+}
+
+// Persistent shield silhouette for the frontal-shield classics
+// (Aegis always, Charger while shieldDown is false): a bright
+// arc on the facing side, so "hit it from behind" reads before
+// the first absorbed hit instead of after. Direction and
+// shieldDown both sync to guests, so puppets draw it too.
+export function drawShieldArc(g, enemy, time) {
+    const type = enemy.netType ?? enemy.name;
+    const shieldUp = type === 'aegis'
+        || (type === 'charger' && !enemy.shieldDown);
+    if (!shieldUp) return false;
+    const dir = enemy.direction >= 0 ? 1 : -1;
+    const r = Math.max(34, (enemy.displayWidth || 64) * 0.58);
+    const cx = enemy.x + dir * r * 0.35;
+    const a0 = dir > 0 ? -1.15 : Math.PI - 1.15;
+    const a1 = dir > 0 ? 1.15 : Math.PI + 1.15;
+    const pulse = 0.8 + Math.sin(time / 240) * 0.2;
+    g.lineStyle(7, 0x7dd3fc, 0.28 * pulse);
+    g.beginPath();
+    g.arc(cx, enemy.y, r, a0, a1, false);
+    g.strokePath();
+    g.lineStyle(3, 0xe0f2fe, 0.85 * pulse);
+    g.beginPath();
+    g.arc(cx, enemy.y, r, a0, a1, false);
+    g.strokePath();
+    return true;
+}
+
+// Gold weak-point ring while a window is open (Wisp solid;
+// bosses/charger get the opening ping + burst ring below, their
+// own exposed tint carries the rest of the window).
+export function drawWeakRing(g, enemy, time) {
+    const r = Math.max(36, (enemy.displayWidth || 56) * 0.66);
+    const pulse = 1 + Math.sin(time / 90) * 0.08;
+    g.lineStyle(4, 0xffd76a, 0.95);
+    g.strokeCircle(enemy.x, enemy.y, r * pulse);
+    g.lineStyle(2, 0xffffff, 0.8);
+    g.strokeCircle(enemy.x, enemy.y, r * 0.78 * pulse);
+    return true;
+}
+
+// A weak-point window just opened: expanding gold ring + ping.
+// Fired from BaseEnemy's shieldDown/solid rising-edge watch, so
+// host and guest both hear it (both fields sync on the wire).
+export function onWeakPointOpen(enemy) {
+    const scene = enemy.scene;
+    if (!scene?.add || !scene.sys?.isActive()) return;
+    stats(scene).weakWindows++;
+    playCombatCue(scene, 'weakPing');
+    const ring = scene.add.graphics().setDepth(878);
+    ring.lineStyle(4, 0xffd76a, 0.95);
+    ring.strokeCircle(0, 0, Math.max(30, (enemy.displayWidth || 56) * 0.5));
+    ring.setPosition(enemy.x, enemy.y);
+    scene.tweens.add({
+        targets: ring, scale: 1.9, alpha: 0, duration: 380,
+        ease: 'Cubic.easeOut', onComplete: () => ring.destroy(),
+    });
+    spawnHitSpark(scene, enemy.x, enemy.y, 0xffd76a, false);
+}
+
+// A frontal shield just absorbed a hit: clang + a bright arc
+// flash on the shield side. Per-enemy throttle so aura ticks /
+// multishot into a shield read as repeated clangs, not a buzz.
+export function onShieldBlock(enemy) {
+    const scene = enemy.scene;
+    if (!scene?.add || !scene.sys?.isActive()) return;
+    const now = scene.time?.now ?? 0;
+    if (now - (enemy._lastShieldBlockFx ?? -1e9) < 130) return;
+    enemy._lastShieldBlockFx = now;
+    stats(scene).shieldBlocks++;
+    playCombatCue(scene, 'shieldClang');
+    const dir = enemy.direction >= 0 ? 1 : -1;
+    const r = Math.max(34, (enemy.displayWidth || 64) * 0.58);
+    const arc = scene.add.graphics().setDepth(879);
+    arc.lineStyle(6, 0xe0f2fe, 0.95);
+    arc.beginPath();
+    arc.arc(dir * r * 0.35, 0, r,
+        dir > 0 ? -1.15 : Math.PI - 1.15,
+        dir > 0 ? 1.15 : Math.PI + 1.15, false);
+    arc.strokePath();
+    arc.setPosition(enemy.x, enemy.y);
+    scene.tweens.add({
+        targets: arc, scale: 1.18, alpha: 0, duration: 200,
+        ease: 'Cubic.easeOut', onComplete: () => arc.destroy(),
+    });
+    spawnHitSpark(scene, enemy.x + dir * r * 0.8, enemy.y, 0xbae6fd, false);
+}
+
+// A wave-perk crit landed (the only crit source in the game —
+// waveDraft stormcrit; there is no base crit roll). Layered on
+// top of the normal hit confirmation onEnemyHit already fired:
+// snap + gold burst + CRIT tag. Routed guest hits are
+// optimistic exactly like the existing routed flash (the host
+// can still shield-gate the real hit).
+export function onCritHit(enemy, damage) {
+    const scene = enemy.scene;
+    if (!scene?.sys?.isActive()) return;
+    stats(scene).crits++;
+    playCombatCue(scene, 'critSnap');
+    spawnHitSpark(scene, enemy.x, enemy.y, 0xffd76a, true);
+    if (scene.add) {
+        scene._dmgNumCount = scene._dmgNumCount ?? 0;
+        if (scene._dmgNumCount < MAX_DMG_NUMBERS) {
+            scene._dmgNumCount++;
+            const t = scene.add.text(enemy.x, enemy.y - 58, 'CRIT!', {
+                fontSize: '19px', color: '#ffd76a', fontStyle: 'bold',
+                stroke: '#000000', strokeThickness: 4,
+            }).setOrigin(0.5).setDepth(882);
+            scene.tweens.add({
+                targets: t, y: t.y - 36, alpha: 0, duration: 560,
+                ease: 'Cubic.easeOut',
+                onComplete: () => { scene._dmgNumCount--; t.destroy(); },
+            });
+        }
+    }
+}
+
+// Aggro tell for the contact chasers with a chase state (duck):
+// a "!" pop the frame it locks on, so the speed change from
+// patrol to chase has a visible cause. Host/solo only —
+// seesPlayer is AI state and does not sync; guests see the
+// puppet accelerate, which is the existing read.
+const MAX_AGGRO_POPS = 8;
+export function spawnAggroPop(enemy) {
+    const scene = enemy.scene;
+    if (!scene?.add || !scene.sys?.isActive()) return;
+    scene._aggroPopCount = scene._aggroPopCount ?? 0;
+    if (scene._aggroPopCount >= MAX_AGGRO_POPS) return;
+    scene._aggroPopCount++;
+    stats(scene).aggroPops++;
+    const t = scene.add.text(enemy.x,
+        enemy.y - (enemy.displayHeight || 64) / 2 - 22, '!', {
+            fontSize: '26px', color: '#ff5252', fontStyle: 'bold',
+            stroke: '#000000', strokeThickness: 5,
+        }).setOrigin(0.5).setDepth(881);
+    scene.tweens.add({
+        targets: t, y: t.y - 22, alpha: 0, duration: 520,
+        ease: 'Cubic.easeOut',
+        onComplete: () => { scene._aggroPopCount--; t.destroy(); },
+    });
+}
+
+// Spawn-in ring for classic enemies: a pooled/wave spawn pops
+// with a contracting ring instead of blinking into existence on
+// top of the player. Capped; purely visual.
+const MAX_SPAWN_RINGS = 10;
+export function spawnSpawnRing(scene, x, y) {
+    if (!scene?.add || !scene.sys?.isActive()) return;
+    scene._spawnRingCount = scene._spawnRingCount ?? 0;
+    if (scene._spawnRingCount >= MAX_SPAWN_RINGS) return;
+    scene._spawnRingCount++;
+    const ring = scene.add.graphics().setDepth(877);
+    ring.lineStyle(3, 0xffffff, 0.8);
+    ring.strokeCircle(0, 0, 44);
+    ring.setPosition(x, y);
+    ring.setScale(1.6);
+    scene.tweens.add({
+        targets: ring, scale: 0.55, alpha: 0, duration: 300,
+        ease: 'Cubic.easeOut',
+        onComplete: () => { scene._spawnRingCount--; ring.destroy(); },
     });
 }

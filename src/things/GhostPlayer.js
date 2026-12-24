@@ -2,6 +2,11 @@ import { changeCollision, chooseDudeAnim } from "../myFunctions.js";
 import AuraSprite from "../weapons/auraSprite.js";
 import ShurikanProjectile from "../weapons/shurikanProjectile.js";
 import ChakramProjectile from "../weapons/chakramProjectile.js";
+import CoilProjectile from "../weapons/coilProjectile.js";
+import { drawArcLine } from "../weapons/voltaicAnchor.js";
+import MortarShell, { spawnShockwaveRing, MORTAR }
+  from "../weapons/mortarShell.js";
+import { ensureWeaponTextures } from "../weapons/weaponTextures.js";
 import ZapSprite from "../weapons/zapSprite.js";
 import ChatBubble from "./chatBubble.js";
 import { getRank } from "./RankSystem.js";
@@ -368,6 +373,11 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
       this.meditateEmitter.stop();
       this.meditateEmitter.destroy();
     }
+    if (this._coilAnchors) {
+      for (const id of [...this._coilAnchors.keys()]) {
+        this.ghostVoltaicExpire({ anchorId: id });
+      }
+    }
     super.destroy();
   }
 
@@ -676,6 +686,157 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
     }
   }
 
+
+  // Voltaic Coil bolt: visual-only copy of the throw.
+  ghostVoltaicCoil({ start, direction }) {
+    const scene = this.scene;
+    if (!scene?.physics) return;
+    ensureWeaponTextures(scene);
+    const p = new CoilProjectile(scene, start.x, start.y,
+      this, null, { visualOnly: true });
+    p.throwAt(direction);
+    p.setAlpha(0.6);
+    this._trackGhostFx(p);
+    this._coilSeen = { at: scene.time.now };
+  }
+
+  // Coil anchor marker on this ghost's target. Follows the local
+  // puppet by netId when it exists here, else the planted point.
+  // Expiry is split: the owner's voltaicExpire ends it, and a
+  // local timer at durMs ends it if that packet is lost.
+  ghostVoltaicAnchor({ anchorId: id, x, y, netId, durMs }) {
+    const scene = this.scene;
+    if (!scene?.add) return;
+    this._coilAnchors ??= new Map();
+    let a = this._coilAnchors.get(id);
+    if (!a) {
+      const gfx = scene.add.graphics().setDepth(859).setAlpha(0.75);
+      this._trackGhostFx(gfx);
+      a = { gfx, x, y, netId, expiresAt: 0, durMs };
+      this._coilAnchors.set(id, a);
+      const tick = () => this._drawGhostAnchor(id);
+      a.tick = tick;
+      scene.events.on('update', tick);
+      a.cleanup = () => scene.events.off('update', tick);
+    }
+    a.x = x; a.y = y; a.netId = netId; a.durMs = durMs;
+    a.expiresAt = scene.time.now + durMs;
+    scene.time.removeEvent(a.expiry);
+    a.expiry = scene.time.delayedCall(durMs, () =>
+      this.ghostVoltaicExpire({ anchorId: id }));
+    this._coilAnchorSeen = { id, at: scene.time.now };
+    this._drawGhostAnchor(id);
+  }
+
+  _drawGhostAnchor(id) {
+    const scene = this.scene;
+    const a = this._coilAnchors?.get(id);
+    if (!a?.gfx?.active) return;
+    const host = a.netId
+      ? scene.spawnManager?.netEnemies?.get(a.netId) : null;
+    const hx = host?.active ? host.x : a.x;
+    const hy = host?.active ? host.y : a.y;
+    a.hostX = hx; a.hostY = hy;
+    const now = scene.time.now;
+    const frac = Math.max(0, (a.expiresAt - now) / a.durMs);
+    const bob = Math.sin(now / 160) * 3;
+    const mx = hx, my = hy - 52 + bob;
+    const g = a.gfx;
+    g.clear();
+    g.lineStyle(2, 0x67e8f9, 0.55);
+    g.lineBetween(mx, my + 10, hx, hy - 6);
+    g.fillStyle(0x164e63, 1);
+    g.fillTriangle(mx, my - 14, mx - 8, my + 6, mx + 8, my + 6);
+    g.fillStyle(0x67e8f9, 1);
+    g.fillTriangle(mx, my - 14, mx - 8, my + 6, mx, my + 6);
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(mx, my - 2, 3);
+    g.lineStyle(3, 0x67e8f9, 0.9);
+    g.beginPath();
+    g.arc(mx, my - 2, 15, -Math.PI / 2,
+      -Math.PI / 2 + frac * Math.PI * 2, false);
+    g.strokePath();
+  }
+
+  // Arc / pulse flash: jagged lines from the anchor host to each
+  // side target, brief fade. Pulse (empty `to`) draws a ring
+  // burst at the host instead.
+  ghostVoltaicArc({ anchorId: id, from, to }, pulse = false) {
+    const scene = this.scene;
+    if (!scene?.add) return;
+    const g = scene.add.graphics().setDepth(859).setAlpha(0.8);
+    if (pulse) {
+      g.lineStyle(4, 0xa5f3fc, 0.95);
+      g.strokeCircle(from.x, from.y, 30);
+      g.lineStyle(2, 0xffffff, 0.9);
+      g.strokeCircle(from.x, from.y, 18);
+      this._coilPulseSeen = { id, at: scene.time.now };
+    } else {
+      for (const p of to) drawArcLine(g, from.x, from.y, p.x, p.y);
+      this._coilArcSeen = { id, targets: to.length, at: scene.time.now };
+    }
+    this._trackGhostFx(g);
+    scene.tweens.add({
+      targets: g, alpha: 0, duration: 200, ease: 'Cubic.easeOut',
+      onComplete: () => this._destroyGhostFx(g),
+    });
+  }
+
+  ghostVoltaicExpire({ anchorId: id }) {
+    const a = this._coilAnchors?.get(id);
+    if (!a) return;
+    this._coilAnchors.delete(id);
+    this.scene?.time?.removeEvent(a.expiry);
+    a.cleanup?.();
+    this._destroyGhostFx(a.gfx);
+    this._coilExpireSeen = { id, at: this.scene?.time?.now ?? 0 };
+  }
+
+  // Echo Mortar shell: visual-only copy flies the same arc,
+  // bounces, and arms with the same blink telegraph.
+  ghostEchoMortar({ start, velocity, maxBounces, radius }) {
+    const scene = this.scene;
+    if (!scene?.physics) return;
+    ensureWeaponTextures(scene);
+    const shell = new MortarShell(scene, start.x, start.y,
+      this, null, { visualOnly: true, maxBounces, radius });
+    shell.lobAt(velocity);
+    shell.setAlpha(0.65);
+    this._trackGhostFx(shell);
+    this._mortarShell = shell;
+    this._mortarSeen = { at: scene.time.now };
+  }
+
+  // Mortar detonation: rings drawn at the owner's position
+  // (authoritative), echo rings on the same delays. The visual
+  // shell is retired here even if its local bounce diverged.
+  ghostEchoMortarBoom({ x, y, radius, rings }) {
+    const scene = this.scene;
+    if (!scene?.add) return;
+    if (this._mortarShell?.active) {
+      this._destroyGhostFx(this._mortarShell);
+    }
+    this._mortarShell = null;
+    spawnShockwaveRing(scene, x, y,
+      { radius, visualOnly: true });
+    if (rings >= 2) {
+      scene.time.delayedCall(MORTAR.echoDelayMs, () => {
+        if (scene.sys?.isActive()) {
+          spawnShockwaveRing(scene, x, y,
+            { radius, color: 0xfacc15, visualOnly: true });
+        }
+      });
+    }
+    if (rings >= 3) {
+      scene.time.delayedCall(MORTAR.echoDelayMs * 2, () => {
+        if (scene.sys?.isActive()) {
+          spawnShockwaveRing(scene, x, y,
+            { radius, color: 0xfde68a, visualOnly: true });
+        }
+      });
+    }
+    this._mortarBoomSeen = { rings, at: scene.time.now };
+  }
 
   makeChatBubble(message) {
     if (!this.chatBubble) {

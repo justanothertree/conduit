@@ -500,10 +500,10 @@ export default class Boss6 extends BaseEnemy {
 
     // ---------- damage ----------
 
-    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false) {
+    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false, source = null) {
         const open = this.isRemote ? this.shieldDown : this.vulnerable;
         if (!open) { this.clink(); return false; }
-        return super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile);
+        return super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile, source);
     }
 
     clink() {

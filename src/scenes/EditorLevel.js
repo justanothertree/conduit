@@ -514,7 +514,12 @@ export default class EditorLevel extends BaseGame {
         } else if (editorRun && !this.communityMap) {
             // Fresh attempt from spawn (first entry, or death
             // before any checkpoint): clean again, clock reset
-            // by setupRaceTimer on this spawn.
+            // by setupRaceTimer on this spawn. Drop any stale
+            // banner from the previous attempt (e.g. the cursor-
+            // start warning) — it describes a start this clean
+            // run did not make. A nudged/buried spawn below
+            // shows its own fresh banner after this.
+            document.getElementById('editor-clear-banner')?.remove();
             editorRun.clean = true;
             editorRun.cursorStart = false;
             editorRun.started = true;

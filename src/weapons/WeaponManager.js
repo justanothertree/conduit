@@ -5,6 +5,8 @@ import WeaponWhip from './WeaponWhip.js'
 import AuraZap from './WeaponAuraZap.js'
 import WeaponPrismLance from './WeaponPrismLance.js'
 import WeaponChakram from './WeaponChakram.js'
+import WeaponVoltaicCoil from './WeaponVoltaicCoil.js'
+import WeaponEchoMortar from './WeaponEchoMortar.js'
 import GameManager from '../things/GameManager.js'
 
 const weaponTypes = {
@@ -15,6 +17,8 @@ const weaponTypes = {
     zap: AuraZap,
     prismlance: WeaponPrismLance,
     chakram: WeaponChakram,
+    voltaiccoil: WeaponVoltaicCoil,
+    echomortar: WeaponEchoMortar,
 };
 
 export { WEAPON_DEFS, weaponLabel } from './weaponDefs.js';
@@ -279,6 +283,102 @@ export const weaponUpgrades = [
         },
         reset: () => {
             GameManager.upgrades.chakramUpgradeC = 0;
+        }
+    },
+    {
+        id: 'coilUpgradeA',
+        x: 300,
+        y: 200,
+        icon: 'auraicondesat',
+        tint: '0x67e8f9',
+        cost: 300,
+        maxRank: 1,
+        tooltip: `Coil anchor lasts longer and arcs farther`,
+        apply: () => {
+            GameManager.upgrades.coilUpgradeA = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.coilUpgradeA = 0;
+        }
+    },
+    {
+        id: 'coilUpgradeB',
+        x: 300,
+        y: 300,
+        icon: 'auraicondesat',
+        tint: '0x67e8f9',
+        cost: 500,
+        maxRank: 1,
+        tooltip: `Coil arcs jump to a third enemy`,
+        apply: () => {
+            GameManager.upgrades.coilUpgradeB = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.coilUpgradeB = 0;
+        }
+    },
+    {
+        id: 'coilUpgradeC',
+        x: 300,
+        y: 400,
+        icon: 'auraicondesat',
+        tint: '0x22d3ee',
+        cost: 1000,
+        maxRank: 1,
+        tooltip: `Plant a second Coil anchor at the same time`,
+        apply: () => {
+            GameManager.upgrades.coilUpgradeC = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.coilUpgradeC = 0;
+        }
+    },
+    {
+        id: 'mortarUpgradeA',
+        x: 100,
+        y: 200,
+        icon: 'auraicondesat',
+        tint: '0xfb923c',
+        cost: 300,
+        maxRank: 1,
+        tooltip: `Mortar shockwave ring is wider`,
+        apply: () => {
+            GameManager.upgrades.mortarUpgradeA = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.mortarUpgradeA = 0;
+        }
+    },
+    {
+        id: 'mortarUpgradeB',
+        x: 100,
+        y: 300,
+        icon: 'auraicondesat',
+        tint: '0xfb923c',
+        cost: 600,
+        maxRank: 1,
+        tooltip: `Mortar echo ring hits full, plus a second echo`,
+        apply: () => {
+            GameManager.upgrades.mortarUpgradeB = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.mortarUpgradeB = 0;
+        }
+    },
+    {
+        id: 'mortarUpgradeC',
+        x: 100,
+        y: 400,
+        icon: 'auraicondesat',
+        tint: '0xf97316',
+        cost: 1000,
+        maxRank: 1,
+        tooltip: `Mortar shell detonates on direct hit, +50% ring`,
+        apply: () => {
+            GameManager.upgrades.mortarUpgradeC = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.mortarUpgradeC = 0;
         }
     },
 ]

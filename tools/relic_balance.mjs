@@ -31,7 +31,8 @@ globalThis.localStorage = {
     getItem: () => null, setItem: () => {}, removeItem: () => {},
 };
 const { RELICS } = await import('../src/things/relics.js');
-const { synergyCallouts } = await import('../src/things/loadoutSynergy.js');
+const SY = await import('../src/things/loadoutSynergy.js');
+const { synergyCallouts } = SY;
 
 const DPS = 18;
 const BASE_HP = 25;
@@ -122,6 +123,22 @@ const WEAPON_PROFILES = [
     ['prismlance (tap spam)', (dmg, cd) => 4 * dmg / (0.42 * cd)],
     ['chakram (two passes)', (dmg, cd) => 10 * dmg / (0.65 * cd)],
     ['chakram (one pass)', (dmg, cd) => 5 * dmg / (0.65 * cd)],
+    // Pillar 2 (provisional): coil bolt 4/0.48s + anchor arcs
+    // 2 per 0.7s tick on ONE pack target (single-target model:
+    // arcs do not hit the anchored boss, pulse needs the other
+    // slot — modelled as +3 per 0.6s pulse ICD at 50% uptime).
+    // Relic cd shortens the bolt cycle, not the arc tick.
+    ['voltaiccoil (bolt+arcs+pulse)', (dmg, cd) =>
+        (4 / (0.48 * cd) + 2 / 0.7 + 3 / 0.6 * 0.5) * dmg],
+    ['voltaiccoil (bolt only, solo boss)', (dmg, cd) =>
+        4 * dmg / (0.48 * cd)],
+    // Mortar: ring 8 + echo 4 per 0.9s cycle if the target
+    // stays in the ring (stationary phase); direct shell 2 is
+    // not counted (placement-dependent).
+    ['echomortar (ring+echo, stationary)', (dmg, cd) =>
+        12 * dmg / (0.9 * cd)],
+    ['echomortar (ring only, mobile)', (dmg, cd) =>
+        8 * dmg / (0.9 * cd)],
 ];
 let weaponCapOk = true;
 for (const [name, dpsOf] of WEAPON_PROFILES) {
@@ -142,9 +159,34 @@ for (const [name, dpsOf] of WEAPON_PROFILES) {
         + `${best.name} ${best.dps.toFixed(1)} dps `
         + `(x${(best.dps / base).toFixed(3)} incl. cooldown)`);
 }
-// Synergy callouts must name the cap pair when it is equipped
-// and never invent a bonus: the cap line is the only numeric
-// claim beyond the relics' own percentages.
+// --- Pillar 2 synergy / trigger-relic proc bound ---
+// Shared damage-proc budget: one damage proc per PROC_BUDGET_MS
+// across all synergies + trigger relics, proc damage capped,
+// scaling with money only (never relic/shard mults). Worst
+// sustained proc DPS = max proc damage / budget window. Worst
+// pair + synergy effective multiplier vs the no-relic baseline
+// = worstDmg + procDps / DPS. Enforced bound: <= x1.29.
+const maxProcDamage = Math.max(
+    ...[...SY.PAIR_SYNERGIES, ...SY.RELIC_SYNERGIES,
+        ...SY.RELIC_TRIGGERS].map((d) => d.damage));
+const procDpsCap = maxProcDamage / (SY.PROC_BUDGET_MS / 1000);
+const worstPairSynergy = worstDmg + procDpsCap / DPS;
+const SYNERGY_BOUND = 1.29;
+console.log(`synergy/trigger proc budget: max proc ${maxProcDamage}`
+    + ` per ${SY.PROC_BUDGET_MS}ms = ${procDpsCap.toFixed(2)} dps cap;`
+    + ` worst pair+synergy x${worstPairSynergy.toFixed(4)}`
+    + ` (bound x${SYNERGY_BOUND}: `
+    + `${worstPairSynergy <= SYNERGY_BOUND ? 'OK' : 'BREACHED'})`);
+if (worstPairSynergy > SYNERGY_BOUND) weaponCapOk = false;
+// Every pair synergy + trigger must respect the proc caps the
+// bound assumes.
+const procCapsOk = [...SY.PAIR_SYNERGIES, ...SY.RELIC_SYNERGIES,
+    ...SY.RELIC_TRIGGERS].every((d) =>
+    d.damage <= (d.id === 'overchargecell' ? 4 : SY.PROC_DAMAGE_CAP));
+console.log(`proc damage caps: ${procCapsOk ? 'OK' : 'BREACHED'}`);
+if (!procCapsOk) weaponCapOk = false;
+
+// Synergy callouts must name the cap pair when it is equipped.
 const capLines = synergyCallouts({ left: 'prismlance',
     right: 'chakram', relicKeys: ['sniperlens', 'floodwardenseal'] });
 const synergyOk = capLines.some((l) => l.includes('x1.21'));

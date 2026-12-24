@@ -14,11 +14,21 @@
 //
 // Record shape (versioned, clamped on load — see
 // sanitizeBestiary):
-//   { v: 1,
+//   { v: 2,
 //     kills:     { [key]: count },        // personal kill count
 //     fastestMs: { [bossKey]: ms },       // fastest boss kill
 //     noHit:     { [bossKey]: true },     // no-hit boss badge
-//     waveBest:  n }                      // Arena wave PB (wave cleared)
+//     waveBest:  n,                       // Arena wave PB (wave cleared)
+//     waveDrafts: n }                     // lifetime Draft Picks taken
+//
+// v1 -> v2 migration (Wave 2.0 / Mastery): every v1 field is
+// preserved through the same whitelist/clamp pass and restamped
+// v2; waveDrafts starts at 0 on a v1 save. Mastery tiers are
+// DERIVED from kills/fastestMs/noHit (masteryFor below), never
+// stored — a stored tier could disagree with the record it was
+// derived from after a clamp, and derivation means a veteran
+// v1 save earns its Bronze/Silver/Gold retroactively on load.
+// All thresholds provisional, flagged for Evan.
 //
 // Kill credit policy (documented, provisional): a kill credits
 // every client that was present for it — solo/host through the
@@ -32,7 +42,7 @@
 // terms (full fight, no modifiers) so a Phase-3 or Glass Cannon
 // clear cannot pollute the full-fight record.
 
-export const BESTIARY_VERSION = 1;
+export const BESTIARY_VERSION = 2;
 export const BESTIARY_MAX_KILLS = 999999;
 export const BESTIARY_MAX_MS = 86400000; // 24h, same cap as rush bests
 export const BESTIARY_MAX_WAVE = 999;
@@ -84,6 +94,12 @@ export const BESTIARY = [
         tip: 'A dashed wedge snaps in front of it. Step behind it, out of the wedge, or jump over its top edge; walls cover.' },
     { key: 'gloam', name: 'GLOAM', kind: 'enemy', role: 'Shadow lane', color: '#818cf8', icon: 'gloam', where: 'Arena / editor / procgen',
         tip: 'A dashed shadow lane snaps along the floor. Jump the lane, step behind it, or stay above it; walls cover.' },
+    { key: 'clapper', name: 'CLAPPER', kind: 'enemy', role: 'Arc snap', color: '#f59e0b', icon: 'clapper', where: 'Arena / editor / procgen',
+        tip: 'A dashed arc band snaps in front of it. Step behind it, hug it inside the arc, or stay outside it; walls cover.' },
+    { key: 'mirrorling', name: 'MIRRORLING', kind: 'enemy', role: 'Echo column', color: '#e879f9', icon: 'mirrorling', where: 'Arena / editor / procgen',
+        tip: 'A dashed column strikes your spot, then its mirror image strikes too. Leave the first column without crossing to the second; walls cover.' },
+    { key: 'latch', name: 'LATCH', kind: 'enemy', role: 'Bar snap', color: '#fb7185', icon: 'latch', where: 'Arena / editor / procgen',
+        tip: 'A dashed bar snaps at head height. Jump over it or step beyond either end; walls cover.' },
     // ---- Bosses --------------------------------------------------
     { key: 'miniboss', name: 'THE BOMBARDIER', kind: 'boss', role: 'Mini-boss', color: '#f87171', icon: 'bombardier', where: 'World 1 antechamber',
         tip: 'Telegraphed bomb spreads, then aimed fans. Keep moving between volleys; the flash is your cue to change lane.' },
@@ -129,6 +145,12 @@ export const BESTIARY = [
         tip: 'A dashed hand sweeps 180 degrees — do not be where it points; keep moving ahead of it or slip behind. Hit the dial when it winds down.' },
     { key: 'boss21', name: 'THE LAMPLIGHTER', kind: 'boss', role: 'Boss', color: '#fef08a', icon: 'lamplighter', where: 'Boss Arena / editor',
         tip: 'Inverse of the ring: get IN the dashed light pool before the dark flashes. Hit the lens when it opens.' },
+    { key: 'boss22', name: 'THE TOLLKEEPER', kind: 'boss', role: 'Boss', color: '#fbbf24', icon: 'tollkeeper', where: 'Boss Arena / editor',
+        tip: 'Arc bands toll with a gap that moves — stand in the gap, never on the band. Hit the bell core when it sinks open.' },
+    { key: 'boss23', name: 'THE MIRRORWRIGHT', kind: 'boss', role: 'Boss', color: '#f0abfc', icon: 'mirrorwright', where: 'Boss Arena / editor',
+        tip: 'A diagonal slash strikes, then its mirrored echo answers. Hold a corner the lines do not cross; hit the mirror core when it opens.' },
+    { key: 'boss24', name: 'THE GATEWRIGHT', kind: 'boss', role: 'Boss', color: '#fda4af', icon: 'gatewright', where: 'Boss Arena / editor',
+        tip: 'Gate bands drop with one opening that moves. Stand in the opening or change height tier; hit the core when the gate raises.' },
 ];
 
 export const BESTIARY_KEYS = BESTIARY.map((e) => e.key);
@@ -137,7 +159,8 @@ export const BESTIARY_BY_KEY = Object.fromEntries(
 export const isBossKey = (key) => BESTIARY_BY_KEY[key]?.kind === 'boss';
 
 export function defaultBestiary() {
-    return { v: BESTIARY_VERSION, kills: {}, fastestMs: {}, noHit: {}, waveBest: 0 };
+    return { v: BESTIARY_VERSION, kills: {}, fastestMs: {}, noHit: {},
+        waveBest: 0, waveDrafts: 0 };
 }
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -181,6 +204,11 @@ export function sanitizeBestiary(v) {
     if (Number.isFinite(v.waveBest) && v.waveBest > 0) {
         out.waveBest = Math.min(BESTIARY_MAX_WAVE, Math.floor(v.waveBest));
     }
+    // v2 field: absent on v1 saves (migration starts it at 0).
+    if (Number.isFinite(v.waveDrafts) && v.waveDrafts > 0) {
+        out.waveDrafts = Math.min(BESTIARY_MAX_KILLS,
+            Math.floor(v.waveDrafts));
+    }
     return out;
 }
 
@@ -189,11 +217,20 @@ export function sanitizeBestiary(v) {
 // in place). opts: { ms, noHit } — boss fastest/no-hit, only
 // passed on standard terms by the caller. Returns true when
 // anything changed (caller saves).
+// A record can carry the right version stamp yet be missing
+// sub-objects or hold non-numeric counts (hand-edited /
+// partially written save): recording into it must not throw
+// on b.kills[key] or store NaN. Sanitize unconditionally —
+// it preserves every valid entry, and kills are not a hot path.
+function ensureBestiary(flags) {
+    flags.bestiary = sanitizeBestiary(flags.bestiary);
+    return flags.bestiary;
+}
+
 export function recordBestiaryKill(flags, key, opts = {}) {
     if (!flags || !BESTIARY_BY_KEY[key]) return false;
-    if (!isObj(flags.bestiary) || flags.bestiary.v !== BESTIARY_VERSION) {
-        flags.bestiary = sanitizeBestiary(flags.bestiary);
-    }
+    if (!isObj(opts)) opts = {};
+    ensureBestiary(flags);
     const b = flags.bestiary;
     b.kills[key] = Math.min(BESTIARY_MAX_KILLS, (b.kills[key] ?? 0) + 1);
     if (isBossKey(key)) {
@@ -210,18 +247,210 @@ export function recordBestiaryKill(flags, key, opts = {}) {
 
 export function recordWaveBest(flags, wave) {
     if (!flags || !Number.isFinite(wave) || wave <= 0) return false;
-    if (!isObj(flags.bestiary) || flags.bestiary.v !== BESTIARY_VERSION) {
-        flags.bestiary = sanitizeBestiary(flags.bestiary);
-    }
+    ensureBestiary(flags);
     const w = Math.min(BESTIARY_MAX_WAVE, Math.floor(wave));
     if (w <= flags.bestiary.waveBest) return false;
     flags.bestiary.waveBest = w;
     return true;
 }
 
-// ---- Endless Wave Survival composition (Arena stretch) -------
+// ---- Bestiary Mastery (Wave 2.0 pillar) ----------------------
+// Bronze/Silver/Gold per entry, derived from the record (see
+// header). Unlocks, in order:
+//   Bronze — the weakness callout in the Bestiary panel
+//            (locked placeholder before that).
+//   Silver — emblem badge on the breakdown card.
+//   Gold   — title badge on the breakdown card, and Gold count
+//            gates Arena challenge variants (arenaMods.js:
+//            FAR DUO at 3 Gold, OVERCLOCKED+ at 6 Gold —
+//            challenge/cosmetic only, no power gate on core
+//            modes; every core mode stays open at 0 Gold).
+// Enemy tiers are kill-count only (enemies record no fastest/
+// no-hit). Boss tiers are composite so a farmed slow kill
+// cannot Gold a boss: Silver also needs a fast kill, Gold
+// also needs a no-hit clear. All numbers PROVISIONAL.
+export const MASTERY_TIERS = ['bronze', 'silver', 'gold'];
+export const MASTERY_EMBLEM = { bronze: '🥉', silver: '🥈', gold: '🥇' };
+export const ENEMY_MASTERY_KILLS = { bronze: 10, silver: 30, gold: 75 };
+export const BOSS_MASTERY = {
+    bronzeKills: 1,
+    silverKills: 3, silverFastMs: 120000,
+    goldKills: 5, goldFastMs: 75000, // + noHit required
+};
+
+// Weakness callouts, unlocked at Bronze. One line per entry:
+// the specific window/angle the counter tip implies, stated as
+// the thing to exploit. Kept as a keyed table (not a field on
+// each roster row) so the roster stays the wire-type list and
+// this stays the mastery reward list; test_bestiary asserts
+// every key has one.
+export const BESTIARY_WEAKNESS = {
+    duck: 'Turns slowly — hit it mid-turn, it has no ranged answer.',
+    bat: 'Two hits and no telegraph stop — swing into its wobble early.',
+    sunman: 'Bounce arc is fixed — strafe under the peak, never stand at the landing.',
+    turret: 'Blind through walls and slow to re-aim — peek, bait the flash, close in.',
+    charger: 'Shield only covers the front — the recovery after a missed dash is free damage.',
+    bomber: 'Bombs fall straight down — stay off its column and it cannot touch you.',
+    swarmer: 'No poise in a pack — one cleave/pierce/chain clears the whole threat.',
+    spitter: 'Plants before spitting — the windup is a free close-in window.',
+    splitter: 'Children spawn at its feet — kill it at range and they arrive harmless.',
+    harrier: 'Dive target locks early — sidestep, then punish the slow climb.',
+    aegis: 'Turn rate is its weakness — dash behind and burst before it faces you.',
+    wisp: 'Solid phase takes DOUBLE damage — save fast attacks for that window.',
+    needler: 'Melee-immune but wall-blind — ranged poke from cover is unanswerable.',
+    percher: 'Dive line is drawn first — keep walking and punish the flap back up.',
+    serpent: 'Landing spot is drawn — step off its level and hit the recoil.',
+    bellcrab: 'Shockwaves hug the floor — jump the wave, land on its recoil.',
+    strider: 'Column locks at windup — one sidestep makes the whole attack whiff.',
+    spool: 'One diagonal line only — step off the thread before it snaps.',
+    cinder: 'Ring band only — inside or outside is safe, and walls cover fully.',
+    tick: 'Wedge is front-only — behind it is always safe.',
+    gloam: 'Lane hugs the floor — jump it or stay above it.',
+    clapper: 'Arc band has an inside — hug it close and the snap passes over you.',
+    mirrorling: 'Second column mirrors the first — leave sideways, never cross the centre.',
+    latch: 'Bar sits at head height — jump over it or step past either end.',
+    miniboss: 'Volleys flash first — change lane on the flash, hit between spreads.',
+    boss: 'Spiral has a missing arm — stand in the gap and hit between volleys.',
+    boss2: 'Sweep gap shifts predictably — track the safe slot, jump the slam waves.',
+    boss3: 'Skyfall gap telegraphs early in the tall arena — move once, hit freely.',
+    boss4: 'Its own pylons are your ladder — climb its work to reach it.',
+    boss5: 'Cyan = jump, magenta = stay low — the colour is the whole tell.',
+    boss6: 'Shield drops only via the numbered nodes — gold pulse is the next trip.',
+    boss7: 'No punish mid-string — survive the drawn strikes, strike after the last.',
+    boss8: 'Echoes burst where you WERE — keep moving and your past is empty.',
+    boss9: 'Gap colour is the instruction: cyan stay low, orange jump through.',
+    boss10: 'Shadows show the mirrored room — stand where it is ABOUT to be safe.',
+    boss11: 'Shielded while the choir lives — kill the mobs, burst the conductor.',
+    boss12: 'One shared HP pool — hit whichever live body is closest.',
+    boss13: 'Glowing pad drags it down shield-down — SEALING flash means move routes.',
+    boss14: 'Only vulnerable stuck gold in the floor after the drop — save burst for it.',
+    boss15: 'Flood line is drawn — be above it, hit the core when the wheel winches down.',
+    boss16: 'Columns toll ceiling-to-floor — stand BETWEEN bands, hit the lowered core.',
+    boss17: 'Corners and side ledges dodge the ellipse — hit the core at eclipse.',
+    boss18: 'Threads snap where drawn — stand off every line, hit the sunk spool-core.',
+    boss19: 'Ring band only — inside or outside, hit the core when the kiln opens.',
+    boss20: 'The hand points where it will sweep — stay ahead of it or slip behind.',
+    boss21: 'Inverse ring: get IN the light pool before the dark flashes.',
+    boss22: 'Arc gap moves — stand in the gap, hit the bell core when it sinks.',
+    boss23: 'Slash then mirrored echo — hold a corner neither line crosses.',
+    boss24: 'Gate opening moves — stand in it or change height tier, hit the raised core.',
+};
+export function weaknessFor(key) {
+    return BESTIARY_WEAKNESS[key] ?? null;
+}
+
+// Tier for one entry from a (sanitized) record. Returns
+// { tier: null|'bronze'|'silver'|'gold', kills, next: {...}|null }
+// where next describes the remaining requirement for the panel
+// progress line. Pure; record may be a raw save slice (it is
+// sanitized here so callers cannot read unclamped values).
+export function masteryFor(record, key) {
+    const entry = BESTIARY_BY_KEY[key];
+    if (!entry) return null;
+    const b = sanitizeBestiary(record);
+    const kills = b.kills[key] ?? 0;
+    if (entry.kind === 'enemy') {
+        const tier = kills >= ENEMY_MASTERY_KILLS.gold ? 'gold'
+            : kills >= ENEMY_MASTERY_KILLS.silver ? 'silver'
+            : kills >= ENEMY_MASTERY_KILLS.bronze ? 'bronze' : null;
+        const nextTier = tier === 'gold' ? null
+            : tier === 'silver' ? 'gold'
+            : tier === 'bronze' ? 'silver' : 'bronze';
+        return { tier, kills, next: nextTier ? {
+            tier: nextTier,
+            killsNeeded: ENEMY_MASTERY_KILLS[nextTier] - kills,
+        } : null };
+    }
+    const fastestMs = b.fastestMs[key] ?? null;
+    const noHit = b.noHit[key] === true;
+    const silver = kills >= BOSS_MASTERY.silverKills
+        && fastestMs !== null && fastestMs <= BOSS_MASTERY.silverFastMs;
+    const gold = kills >= BOSS_MASTERY.goldKills
+        && fastestMs !== null && fastestMs <= BOSS_MASTERY.goldFastMs
+        && noHit;
+    const tier = gold ? 'gold' : silver ? 'silver'
+        : kills >= BOSS_MASTERY.bronzeKills ? 'bronze' : null;
+    let next = null;
+    if (!tier) {
+        next = { tier: 'bronze', killsNeeded: 1 - kills };
+    } else if (tier === 'bronze') {
+        next = { tier: 'silver',
+            killsNeeded: Math.max(0, BOSS_MASTERY.silverKills - kills),
+            fastMs: BOSS_MASTERY.silverFastMs,
+            fastMet: fastestMs !== null
+                && fastestMs <= BOSS_MASTERY.silverFastMs };
+    } else if (tier === 'silver') {
+        next = { tier: 'gold',
+            killsNeeded: Math.max(0, BOSS_MASTERY.goldKills - kills),
+            fastMs: BOSS_MASTERY.goldFastMs,
+            fastMet: fastestMs !== null
+                && fastestMs <= BOSS_MASTERY.goldFastMs,
+            noHitNeeded: !noHit };
+    }
+    return { tier, kills, fastestMs, noHit, next };
+}
+
+// Aggregate mastery over the whole book: tier counts, the
+// Gold titles earned, and the breakdown-card badge lines.
+// Title per Gold entry: bosses grant "<NAME> BANE", enemies
+// "<NAME> HUNTER" (provisional flavour, Evan may rename).
+export function masterySummary(record) {
+    const b = sanitizeBestiary(record);
+    const counts = { bronze: 0, silver: 0, gold: 0 };
+    const titles = [];
+    for (const entry of BESTIARY) {
+        const m = masteryFor(b, entry.key);
+        if (!m.tier) continue;
+        counts[m.tier]++;
+        if (m.tier === 'gold') {
+            titles.push(entry.kind === 'boss'
+                ? `${entry.name.replace('THE ', '')} BANE`
+                : `${entry.name} HUNTER`);
+        }
+    }
+    return { counts, goldCount: counts.gold, titles,
+        waveDrafts: b.waveDrafts };
+}
+
+// Breakdown-card mastery badges (Silver emblem / Gold title):
+// one emblem line when any Silver+ exists, plus the most
+// recent-feeling title (last Gold in roster order — derivation
+// has no earn order, so roster order is the stable pick).
+export function masteryBadges(record) {
+    const s = masterySummary(record);
+    const out = [];
+    if (s.counts.gold > 0) {
+        out.push(`${MASTERY_EMBLEM.gold} GOLD MASTER ×${s.counts.gold}`);
+    } else if (s.counts.silver > 0) {
+        out.push(`${MASTERY_EMBLEM.silver} SILVER MASTER ×${s.counts.silver}`);
+    }
+    if (s.titles.length) out.push(`♛ ${s.titles[s.titles.length - 1]}`);
+    return out;
+}
+
+// Lifetime Draft Pick counter (v2 field). Host picks only —
+// guests mirror the pick, they do not take it, so their
+// counter does not move (documented in BossArena).
+export function recordWaveDraft(flags) {
+    if (!flags) return false;
+    ensureBestiary(flags);
+    flags.bestiary.waveDrafts = Math.min(BESTIARY_MAX_KILLS,
+        flags.bestiary.waveDrafts + 1);
+    return true;
+}
+
+// ---- Endless Wave Survival composition (Wave 2.0) -----------
 // Deterministic escalating mixed waves from the full enemy
-// roster; every 5th wave is a boss wave (the Arena rotation).
+// roster. Cadence (provisional, flagged for Evan):
+//   every 3rd wave  — mini-boss (the Bombardier) + escort
+//                     from wave 9 (2-4 mixed adds);
+//   every 5th wave  — full Arena boss (the rotation);
+//   boss waves from wave 10 — DUO: two Arena bosses at once
+//                     (rotation boss + the next roster boss).
+// A wave that is both 3rd and 5th (15, 30, ...) is the boss/
+// duo wave — the bigger set piece wins, mini-boss skips it.
+// Modifier-free rule kept: wave runs standard terms only,
+// Draft Pick perks are the wave-only power layer instead.
 // Pure function of the wave number so host/guest/tests agree on
 // what a wave IS (guests still receive the spawns as puppets —
 // composition agreement is for the banner/PB, not the sync).
@@ -236,9 +465,23 @@ export const WAVE_ROSTER = [
     ['needler', 7, 1], ['percher', 8, 1], ['serpent', 9, 1],
     ['bellcrab', 11, 1], ['strider', 12, 1], ['spool', 13, 1],
     ['cinder', 14, 1], ['tick', 16, 1], ['gloam', 18, 1],
+    ['clapper', 20, 1], ['mirrorling', 22, 1], ['latch', 24, 1],
 ];
 export const WAVE_BOSS_EVERY = 5;
+export const WAVE_MINIBOSS_EVERY = 3;
+export const WAVE_DUO_FROM = 10; // boss waves at/after this are duos
 export const WAVE_MAX_CONCURRENT = 8; // provisional mob cap
+
+// Cadence kind for a wave number: 'wave' | 'miniboss' |
+// 'boss' | 'duo'. Single source for spawn, banner, tests.
+export function waveKind(wave) {
+    const w = Math.max(1, Math.floor(wave) || 1);
+    if (w % WAVE_BOSS_EVERY === 0) {
+        return w >= WAVE_DUO_FROM ? 'duo' : 'boss';
+    }
+    if (w % WAVE_MINIBOSS_EVERY === 0) return 'miniboss';
+    return 'wave';
+}
 
 // Small deterministic PRNG (mulberry32) seeded by wave, so the
 // composition is stable across clients/restarts for a given
@@ -256,15 +499,25 @@ function waveRng(wave) {
 
 export function waveComposition(wave) {
     const w = Math.max(1, Math.floor(wave) || 1);
-    if (w % WAVE_BOSS_EVERY === 0) {
-        return { wave: w, boss: true, enemies: [] };
+    const kind = waveKind(w);
+    if (kind === 'boss' || kind === 'duo') {
+        // boss:true kept for the tickWave/onBossKilled contract
+        // (boss waves advance on the boss die hook, not the
+        // queue-empty check). Duo adds the second boss.
+        return { wave: w, kind, boss: true, duo: kind === 'duo',
+            miniboss: false, enemies: [] };
     }
     const pool = WAVE_ROSTER.filter(([, unlock]) => w >= unlock);
     const totalWeight = pool.reduce((s, [, , wt]) => s + wt, 0);
     // 3 + wave bodies, capped — escalation after the cap comes
     // from the unlock pool widening, not raw count (phone perf
-    // + readability; provisional, flagged for Evan).
-    const count = Math.min(3 + w, 14);
+    // + readability; provisional, flagged for Evan). Mini-boss
+    // waves carry a small escort instead of a full wave (none
+    // before wave 9, so the first two Bombardier fights teach
+    // the mini-boss alone): 2 + 1 per 6 waves past 9, cap 4.
+    const count = kind === 'miniboss'
+        ? (w < 9 ? 0 : Math.min(4, 2 + Math.floor((w - 9) / 6)))
+        : Math.min(3 + w, 14);
     const rng = waveRng(w);
     const enemies = [];
     for (let i = 0; i < count; i++) {
@@ -279,9 +532,11 @@ export function waveComposition(wave) {
     // Mixed-room guarantee (procgen precedent): from wave 3 a
     // wave is never a single type — force the last slot to a
     // different counter family if the roll made it mono.
-    if (w >= 3 && new Set(enemies).size === 1 && pool.length > 1) {
+    if (kind === 'wave' && w >= 3 && enemies.length > 1
+        && new Set(enemies).size === 1 && pool.length > 1) {
         enemies[enemies.length - 1] =
             pool.find(([key]) => key !== enemies[0])[0];
     }
-    return { wave: w, boss: false, enemies };
+    return { wave: w, kind, boss: false, duo: false,
+        miniboss: kind === 'miniboss', enemies };
 }

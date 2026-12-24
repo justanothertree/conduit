@@ -53,7 +53,7 @@ export default class WeaponProjectile extends Phaser.Physics.Arcade.Sprite {
         const vx = this.body.velocity.x * .2;
         const vy = this.body.velocity.y * .2;
 
-        if (enemy.TakeDamage(vx, vy, this.damage(), stunDuration, true, true)) {
+        if (enemy.TakeDamage(vx, vy, this.damage(), stunDuration, true, true, this.weapon?.name ?? null)) {
             playHitSound(this.scene, this.hitSoundId);
             return;
         }

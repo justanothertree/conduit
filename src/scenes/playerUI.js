@@ -3,6 +3,7 @@ import NetworkManager from "../things/NetworkManager.js";
 import { getRank } from "../things/RankSystem.js";
 import { isTouchDevice, loadTouchSettings } from "../domStuff/TouchControls.js";
 import { minimapBox } from "../domStuff/minimap.js";
+import { activeSynergyName } from "../things/synergyRuntime.js";
 
 // Reads env(safe-area-inset-*) — 0 on devices without a notch. The
 // Phaser canvas is full-bleed (viewport-fit=cover), so HUD elements
@@ -52,6 +53,17 @@ function resetSafeAreaCache() {
 // touchControls.css: 190px tall, 16px off the bottom, scaled by the touch
 // Size setting) plus a margin. Used to lift the Slot 2 weapon icon above
 // the buttons on touch devices; 0 on desktop.
+// Boss Arena menu button footprint (DOM, BossArena.js
+// placeMenuBtn), or null outside the arena. Boss-bar layout
+// clears it like the minimap.
+function arenaBtnBox() {
+    const el = document.getElementById('boss-arena-menubtn');
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (!r.width) return null;
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+}
+
 function touchClusterLift() {
     if (!isTouchDevice()) return 0;
     // Clamped reader: a raw size here bypassed TouchControls' clamp,
@@ -93,6 +105,7 @@ export default class PlayerUI extends Phaser.Scene {
         this.player.on('updateHealth', this._healthHandler);
         this.player.on('moneyChanged', this._moneyHandler);
         // A leftover boss bar from a previous level must not survive a restart.
+        this.duoBarsActive = false;
         this.hideBossBar();
         // Same for the shard HUD: shard levels rebuild it below, other
         // levels show nothing.
@@ -111,6 +124,8 @@ export default class PlayerUI extends Phaser.Scene {
         this.rightWeaponIcon = null;
         this.leftWeaponBox = null;
         this.rightWeaponBox = null;
+        this.synergyBadge = null;
+        this._synergyBadgeName = undefined;
         this.scoreText = null;
         this.fpsText = null;
         this.healthBg = null;
@@ -123,6 +138,7 @@ export default class PlayerUI extends Phaser.Scene {
             this.rightWeaponIcon = null;
             this.leftWeaponBox = null;
             this.rightWeaponBox = null;
+            this.synergyBadge = null;
             this.scoreText = null;
             this.fpsText = null;
             this.healthBg = null;
@@ -147,6 +163,25 @@ export default class PlayerUI extends Phaser.Scene {
 
         this.leftWeaponBox = this.add.graphics().setDepth(1);
         this.rightWeaponBox = this.add.graphics().setDepth(1);
+
+        // Synergy badge (Pillar 2): a small bottom-center pill
+        // naming the active pair synergy; flashes the proc name
+        // on a proc. Sized for 360px portrait: 12px text, capped
+        // width via wordWrap, clear of both weapon icons (48px
+        // each side) and lifted above the touch cluster on touch
+        // devices like the Slot 2 icon.
+        this.synergyBadge = this.add.text(
+            this.scale.width / 2,
+            this.scale.height - 6 - touchClusterLift(), '', {
+                fontSize: '12px', color: '#facc15',
+                fontStyle: 'bold', align: 'center',
+                backgroundColor: 'rgba(10,10,20,0.72)',
+                padding: { x: 8, y: 3 },
+                stroke: '#000000', strokeThickness: 3,
+                wordWrap: { width: 220 },
+            }).setOrigin(0.5, 1).setScrollFactor(0).setDepth(1000);
+        this._synergyBadgeName = undefined;
+        this._synergyFlashUntil = 0;
 
 
 
@@ -194,8 +229,36 @@ export default class PlayerUI extends Phaser.Scene {
         this.cooldownRed(true);
         this.cooldownRed(false);
         this.updateBossBar();
+        this.updateSynergyBadge();
+    }
 
+    // Badge shows the active pair synergy name; a proc flash
+    // (flashSynergyBadge) overrides it briefly. Cheap: only
+    // touches the text object when the shown string changes.
+    updateSynergyBadge() {
+        if (!this.synergyBadge?.active) return;
+        const flashing = this.time.now < (this._synergyFlashUntil ?? 0);
+        const name = flashing ? this._synergyFlashName
+            : activeSynergyName(this.gameScene);
+        if (name === this._synergyBadgeName) return;
+        this._synergyBadgeName = name;
+        this.synergyBadge.setText(name ? `✦ ${name}` : '');
+        this.synergyBadge.setVisible(!!name);
+        this.synergyBadge.setColor(flashing ? '#ffffff' : '#facc15');
+    }
 
+    flashSynergyBadge(name) {
+        if (!this.synergyBadge?.active || !name) return;
+        this._synergyFlashName = name;
+        this._synergyFlashUntil = this.time.now + 1400;
+        this._synergyBadgeName = undefined; // force redraw
+        this.updateSynergyBadge();
+        this.tweens.killTweensOf(this.synergyBadge);
+        this.synergyBadge.setScale(1.25);
+        this.tweens.add({
+            targets: this.synergyBadge, scale: 1, duration: 260,
+            ease: 'Cubic.easeOut',
+        });
     }
 
     // Left HUD column x offset: score text, shard counter, and health
@@ -239,6 +302,14 @@ export default class PlayerUI extends Phaser.Scene {
             bw = Math.min(bw, right - 20);
             cx = 20 + bw / 2;
         }
+        // Same for the Boss Arena menu button (top row, wide):
+        // the bar fits left of it instead of under it.
+        const btn = arenaBtnBox();
+        if (btn && btn.top < 180 && cx + bw / 2 > btn.left - 8) {
+            const right = btn.left - 8;
+            bw = Math.min(bw, right - 20);
+            cx = 20 + bw / 2;
+        }
         return { cx, w: Math.max(80, bw) };
     }
 
@@ -263,6 +334,8 @@ export default class PlayerUI extends Phaser.Scene {
         // is the belt-and-braces drop-below if they still overlap).
         const box = minimapBox();
         if (box && box.top < 180) boxes.push(box);
+        const btn = arenaBtnBox();
+        if (btn && btn.top < 180) boxes.push(btn);
         for (const b of boxes) {
             if (b.right > left && b.left < right) {
                 y = Math.max(y, b.bottom + 34);
@@ -310,7 +383,19 @@ export default class PlayerUI extends Phaser.Scene {
             - Math.max(26, safeAreaInsets().right + 24);
     }
 
+    // Tag-Team Duo (Arena 3.0): BossArena owns a stacked dual
+    // DOM bar pair while two arena bosses are live. While it is
+    // up, the single canvas bar stays down so the two never
+    // stack on each other; showBossBar returns false and the
+    // boss's per-frame bar check retries, so the survivor's
+    // single bar returns on its own when the duo ends.
+    setDuoBarsActive(active) {
+        this.duoBarsActive = !!active;
+        if (this.duoBarsActive) this.hideBossBar();
+    }
+
     showBossBar(boss, label = 'BOSS') {
+        if (this.duoBarsActive) return false;
         // Two bosses can be live at once (the Bombardier sits ~544px
         // from the Iron Warden, both inside the 900px bar range): only
         // the nearest active boss owns the bar, so the Warden's bar
@@ -346,6 +431,10 @@ export default class PlayerUI extends Phaser.Scene {
     }
 
     updateBossBar() {
+        if (this.duoBarsActive) {
+            if (this._boss) this.hideBossBar();
+            return;
+        }
         if (!this._boss || this._boss.dead || !this.bossBar) {
             if (this._boss) this.hideBossBar();
             return;
@@ -463,6 +552,10 @@ export default class PlayerUI extends Phaser.Scene {
         this.rightWeaponIcon.y = height - touchClusterLift();
         this.textBoxX = width / 2;
         this.textBoxY = height / 2 + 100;
+        if (this.synergyBadge) {
+            this.synergyBadge.setPosition(width / 2,
+                height - 6 - touchClusterLift());
+        }
         // Keep the boss bar fitted if the window/phone rotates
         // mid-fight: center, width, AND height all recalculate
         // (portrait<->landscape changes which HUD text the bar must

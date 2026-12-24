@@ -1,6 +1,11 @@
 import { getProperty } from "../myFunctions";
+import { onPuzzleSignal } from "../things/puzzlePieces.js";
 
 //Properties: int length, bool doesFlicker, int start, int onTime, int offTime
+//Editor Studio wiring: optional link + invert — a wired laser is
+//live only while its link is ON (invert: live while OFF), composed
+//with the flicker cycle. A wire-off laser draws as a dim emitter
+//dot with its link label, never an invisible hazard.
 export default class LaserSprite extends Phaser.GameObjects.TileSprite {
     constructor(scene, x, y, player, obj) {
         super(scene, x, y, 0, 16, 'zap');
@@ -10,6 +15,13 @@ export default class LaserSprite extends Phaser.GameObjects.TileSprite {
         const props = this.props;
 
         this.length = props.length;
+        this.link = props?.link
+            ? String(props.link).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32)
+            : '';
+        this.invert = props?.invert === true || props?.invert === 'true'
+            || props?.invert === 1;
+        this.wireOn = !this.link || this.invert;
+        this.flickerOn = true;
 
         if (!this.scene.laserList) {
             this.scene.laserList = {}
@@ -24,6 +36,18 @@ export default class LaserSprite extends Phaser.GameObjects.TileSprite {
         this.setOrigin(0, 0.5);
         this.setTint('0xFF0000');
         scene.add.existing(this);
+        if (this.link) {
+            this.linkLabel = scene.add.text(x, y - 26, this.link.slice(0, 8), {
+                fontSize: '13px', fontStyle: 'bold', color: '#fca5a5',
+                backgroundColor: 'rgba(10,10,20,0.7)',
+                padding: { x: 4, y: 1 },
+            }).setOrigin(0.5).setDepth(6);
+            onPuzzleSignal(scene, this.link, (on) => {
+                this.wireOn = this.invert ? !on : on;
+                this.syncActive();
+            });
+            scene.events.once('shutdown', () => this.linkLabel?.destroy());
+        }
 
         // Scratch objects reused by the per-frame boxTrace() — allocating a
         // fresh Vector2/Line/Rectangle every frame (60x/sec per active laser)
@@ -47,14 +71,28 @@ export default class LaserSprite extends Phaser.GameObjects.TileSprite {
         this.boxTrace();
     }
 
+    // Effective state = flicker cycle AND wire gate. activate /
+    // deactivate keep their old meaning for the flicker timer;
+    // syncActive applies the composition. Wire-off shows a dim
+    // emitter stub (visible, harmless) instead of vanishing.
     deactivate() {
-        this.setVisible(false);
-        this.setActive(false);
+        this.flickerOn = false;
+        this.syncActive();
     }
 
     activate() {
-        this.setActive(true);
-        this.setVisible(true);
+        this.flickerOn = true;
+        this.syncActive();
+    }
+
+    syncActive() {
+        const live = this.flickerOn && this.wireOn;
+        this.setActive(live);
+        // Unwired flicker-off keeps the legacy fully-hidden look;
+        // wired-off shows the dim emitter stub.
+        this.setVisible(live || !!this.link);
+        this.setAlpha(live ? 1 : 0.18);
+        if (!live && this.link) this.displayWidth = 24;
     }
 
 boxTrace() {
@@ -99,7 +137,7 @@ boxTrace() {
             startAt: start,
             loop: true,
             callback: () => {
-                if (this.active) {
+                if (this.flickerOn) {
                     this.deactivate();
                     this.flickerTimer.delay = offTime;
                 } else {

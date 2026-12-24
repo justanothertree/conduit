@@ -2,19 +2,29 @@
 //
 // DESIGN CALLS (provisional balance, Yaya/Evan to tune):
 // * One relic per WORLD boss, guaranteed on first kill — no rematch
+//   (Pillar 2 adds four TRIGGER relics with no world boss: they
+//   are Boss Arena / Wave Survival milestone grants, provisional
+//   sourcing flagged for Evan — see the arena entries below.
+//   Their proc logic lives in loadoutSynergy.js under the shared
+//   proc budget; they carry no passive multipliers, so the
+//   worst-pair damage cap is unchanged.)
 //   RNG: a missed roll would just be a grind gate, and first-kill
 //   flags already exist per boss (payBossBounty in _baseEnemy.js).
-//   World 2 has no boss, so it has no relic (10 relics: Flowline,
-//   Worlds 1, 3, 4, 5, 6, 7, 8, 9, 10). Portal/tower bosses (boss4-8, 10-12,
-//   miniboss) drop no relic — relics mark world completion.
-// * Own all 10, EQUIP at most 2 (loadout screen in the pause menu).
+//   World 2 has no boss, so it has no relic (10 world relics:
+//   Flowline, Worlds 1, 3, 4, 5, 6, 7, 8, 9, 10, plus the 4
+//   Pillar 2 trigger relics). Portal/tower bosses (boss4-8,
+//   10-12, miniboss) drop no relic — relics mark completion.
+// * Own all 14, EQUIP at most 2 (loadout screen in the pause menu).
 //   The cap is the build choice and keeps stacking bounded: worst
 //   case pair is Sniper Lens + Floodwarden Seal = x1.21 damage.
-// * Effects are passive multipliers on EXISTING hooks only — weapon
+// * World-relic effects are passive multipliers on EXISTING hooks
+//   only — weapon
 //   damage/cooldown (WeaponBase.shardDamageMult/shardCooldownMult),
 //   damage taken (playerHealth), money gain (Player.updateMoney),
 //   boss-card rarity floor (cardPickup.rollBossCard), max HP
-//   (Player.setStats). Nothing touches movement/physics, ever.
+//   (Player.setStats). Trigger relics proc through the shared
+//   budget in loadoutSynergy.js. Nothing touches movement/
+//   physics, ever.
 // * Unlike weapon mods (inert outside Worlds 6+7), relics work in
 //   every campaign world — carrying between worlds is their point.
 //   Timed-run impact: campaign timed runs/leaderboards DO see them,
@@ -26,7 +36,8 @@
 //   best-times board is a leaderboard too, so relics are inert
 //   there even though it is a procgen campaign-style scene.
 // * Veterans: ownership is derived from the first-kill flags too,
-//   so a save that beat a boss before relics existed already owns
+//   so a save that beat a boss (or hit an Arena milestone) before
+//   relics existed already owns
 //   that relic — no migration, no re-kill needed.
 //
 // Save shape: upgrades.relics = { owned: [key...], equipped: [key...] }
@@ -82,6 +93,38 @@ export const RELICS = [
       boss: 'the Loomweaver', flag: 'boss18RewardPaid',
       desc: '−5% weapon cooldowns, +8% money gained',
       cd: 0.95, money: 1.08 },
+    // --- Pillar 2 trigger relics (provisional sourcing) ---
+    // No world boss exists for these (no World 11, by ruling):
+    // Arena/Wave milestones grant them instead. Flags are
+    // milestone flags in GameManager DEFAULT_FLAGS +
+    // sanitizeFlags (both lists — the 7-of-9 bug class), so
+    // ownership is flag-derived exactly like boss relics and
+    // grantRelicForFlag works unchanged. Build-defining
+    // triggers, no passive multipliers, no movement effects.
+    { key: 'galvanicheart', name: 'Galvanic Heart',
+      world: 'Boss Arena', boss: 'Wave Survival',
+      flag: 'arenaWave5',
+      claim: 'Clear Wave Survival wave 5 to claim it',
+      desc: 'Kills arc lightning to the nearest other enemy',
+      trigger: 'kill' },
+    { key: 'echobell', name: 'Echo Bell',
+      world: 'Boss Arena', boss: 'Wave Survival',
+      flag: 'arenaWave10',
+      claim: 'Clear Wave Survival wave 10 to claim it',
+      desc: 'Every 5th direct weapon hit rings a shockwave around the target',
+      trigger: 'count' },
+    { key: 'overchargecell', name: 'Overcharge Cell',
+      world: 'Boss Arena', boss: 'Boss Rush',
+      flag: 'arenaRushClear',
+      claim: 'Clear the Boss Rush gauntlet to claim it',
+      desc: 'Every 10th direct weapon hit discharges bonus damage',
+      trigger: 'count' },
+    { key: 'thornplatesigil', name: 'Thornplate Sigil',
+      world: 'Boss Arena', boss: 'Boss Rush',
+      flag: 'arenaRushSilver',
+      claim: 'Earn a Silver medal (or better) in Boss Rush to claim it',
+      desc: 'Taking a hit novas thorns around you and stuns nearby enemies',
+      trigger: 'playerHit' },
 ];
 
 export { RELIC_KEYS };

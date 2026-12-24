@@ -1,5 +1,6 @@
-// weaponTextures.js — generated silhouettes for the Pillar 1
-// weapons (Prism Lance, Returning Chakram). Same pattern as the
+// weaponTextures.js — generated silhouettes for the Pillar 1/2
+// weapons (Prism Lance, Returning Chakram, Voltaic Coil, Echo
+// Mortar). Same pattern as the
 // boss textures (enemyCinder.ensureTextures): drawn once with
 // Graphics, no new asset files. playerUI.setWeaponIcon reads
 // `${name}icon`, so the icon keys must exist before equipWeapon
@@ -55,4 +56,61 @@ export function ensureWeaponTextures(scene) {
     };
     make('chakram', 64, (g, c) => ring(g, c, 30));
     make('chakramicon', 96, (g, c) => ring(g, c, 44));
+    // Voltaic Coil bolt: a horizontal lightning shard (rotated
+    // to the throw direction in flight).
+    make('coilbolt', 48, (g, c) => {
+        g.fillStyle(0x164e63, 1);
+        g.fillTriangle(46, c, 8, c - 11, 18, c);
+        g.fillTriangle(46, c, 8, c + 11, 18, c);
+        g.fillStyle(0x67e8f9, 1);
+        g.fillTriangle(46, c, 14, c - 7, 22, c);
+        g.fillTriangle(46, c, 14, c + 7, 22, c);
+        g.fillStyle(0xffffff, 1);
+        g.fillTriangle(44, c, 24, c - 3, 28, c + 3);
+    });
+    // Coil icon: a rod diamond wound with coil rings, arcing.
+    make('voltaiccoilicon', 96, (g, c) => {
+        g.lineStyle(5, 0x67e8f9, 1);
+        for (let i = 0; i < 3; i++) {
+            g.strokeEllipse(c, 34 + i * 16, 44 - i * 6, 16);
+        }
+        g.fillStyle(0x164e63, 1);
+        g.fillTriangle(c, 6, c - 13, 34, c + 13, 34);
+        g.fillStyle(0xa5f3fc, 1);
+        g.fillTriangle(c, 6, c - 13, 34, c, 34);
+        g.fillStyle(0xfacc15, 1);
+        g.fillRect(c - 4, 34, 8, 48);
+        g.fillStyle(0xffffff, 1);
+        g.fillCircle(c, 22, 5);
+    });
+    // Mortar shell: a banded round bomb with a fuse nub.
+    make('mortarshell', 48, (g, c) => {
+        g.fillStyle(0x431407, 1);
+        g.fillCircle(c, c + 4, 17);
+        g.fillStyle(0x9a3412, 1);
+        g.fillCircle(c - 4, c, 13);
+        g.fillStyle(0xfb923c, 1);
+        g.fillRect(c - 17, c + 2, 34, 6);
+        g.fillStyle(0xfacc15, 1);
+        g.fillRect(c - 3, c - 20, 6, 9);
+        g.fillStyle(0xffffff, 1);
+        g.fillCircle(c - 7, c - 4, 4);
+    });
+    // Mortar icon: a stubby tube lobbing a shell on a dotted arc.
+    make('echomortaricon', 96, (g, c) => {
+        g.fillStyle(0xfb923c, 1);
+        for (let i = 0; i < 5; i++) {
+            const t = i / 4;
+            g.fillCircle(24 + t * 52, 58 - Math.sin(t * Math.PI) * 38, 3.5);
+        }
+        g.fillStyle(0x431407, 1);
+        g.fillCircle(80, 58, 11);
+        g.fillStyle(0xfb923c, 1);
+        g.fillRect(69, 58, 22, 5);
+        g.fillStyle(0x78350f, 1);
+        g.fillTriangle(10, 88, 34, 88, 30, 58);
+        g.fillTriangle(10, 88, 30, 58, 16, 54);
+        g.fillStyle(0xfacc15, 1);
+        g.fillRect(12, 50, 22, 8);
+    });
 }

@@ -1,4 +1,5 @@
 import BaseEnemy from "./_baseEnemy.js";
+import { onShieldBlock } from "./combatFeel.js";
 
 // WORLD 3 — the Aegis: a shield-bearer that forces BURST builds.
 //
@@ -65,20 +66,23 @@ export default class Aegis extends BaseEnemy {
     // knockback x pointing against the facing direction), minus the
     // charger's shieldDown state — the Aegis shield never drops.
     // allowLifesteal passes straight through to BaseEnemy.TakeDamage.
-    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false) {
+    TakeDamage(x, y, damage = 1, stunDuration = 300, allowLifesteal = true, projectile = false, source = null) {
         // Puppet: route and let the host's Aegis judge frontal vs
         // rear — the puppet's direction can lag the host's turn.
-        if (this.isRemote) return super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile);
+        if (this.isRemote) return super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile, source);
         if (this.dead || !this.canDamage) return false;
         const frontal = x !== 0 && Math.sign(x) === -this.direction;
         if (frontal) {
             this.flashShield();
             return true; // registered as a hit, deals nothing
         }
-        return super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile);
+        return super.TakeDamage(x, y, damage, stunDuration, allowLifesteal, projectile, source);
     }
 
     flashShield() {
+        // Pillar 7: clang + arc flash on the shield side, so an
+        // absorbed hit reads/sounds different from a landed one.
+        onShieldBlock(this);
         this.setTint(0xbbdefb);
         this.scene?.time.delayedCall(120, () => {
             if (!this.dead) this.restoreTint();

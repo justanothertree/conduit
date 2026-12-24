@@ -18,8 +18,10 @@ globalThis.localStorage = {
 
 const { default: GameManager } = await import('../src/things/GameManager.js');
 const R = await import('../src/things/relics.js');
-const { synergyCallouts } = await import('../src/things/loadoutSynergy.js');
+const SY = await import('../src/things/loadoutSynergy.js');
+const { synergyCallouts } = SY;
 const { WEAPON_DEFS } = await import('../src/weapons/weaponDefs.js');
+const WD = await import('../src/things/waveDraft.js');
 
 let failures = 0;
 function check(name, ok, detail = '') {
@@ -118,10 +120,29 @@ check('no scene: active (boss-card roll path)', R.relicCardLuck() === 0
 // --- every relic def is movement-free by construction ---
 check('no relic carries movement fields', R.RELICS.every((r) =>
     !('speed' in r) && !('jump' in r) && !('dash' in r) && !('gravity' in r)));
-check('10 relics, unique keys/flags',
-    R.RELICS.length === 10
-    && new Set(R.RELICS.map((r) => r.key)).size === 10
-    && new Set(R.RELICS.map((r) => r.flag)).size === 10);
+check('14 relics, unique keys/flags',
+    R.RELICS.length === 14
+    && new Set(R.RELICS.map((r) => r.key)).size === 14
+    && new Set(R.RELICS.map((r) => r.flag)).size === 14);
+// Pillar 2 trigger relics: Arena/Wave milestone grants, no
+// passive multipliers (cap untouched), claim text for the panel.
+loadSave(base());
+for (const [flag, key] of [['arenaWave5', 'galvanicheart'],
+    ['arenaWave10', 'echobell'], ['arenaRushClear', 'overchargecell'],
+    ['arenaRushSilver', 'thornplatesigil']]) {
+    const def = R.grantRelicForFlag(flag);
+    check(`milestone ${flag} grants ${key}`,
+        def?.key === key && R.ownsRelic(key)
+        && typeof def.claim === 'string'
+        && def.dmg === undefined && def.cd === undefined);
+    check(`milestone ${flag} re-grant is a no-op`,
+        R.grantRelicForFlag(flag) === null);
+}
+// Milestone flags survive save -> load (both GameManager lists).
+loadSave({ ...base(), flags: { arenaWave5: true, arenaRushSilver: true } });
+check('milestone flags derive ownership after reload',
+    R.ownsRelic('galvanicheart') && R.ownsRelic('thornplatesigil')
+    && !R.ownsRelic('echobell'));
 check('World 8 relic grants on boss16 first kill',
     R.grantRelicForFlag('boss16RewardPaid')?.key === 'bellwrightchime'
     && R.ownsRelic('bellwrightchime'));
@@ -181,24 +202,113 @@ check('daily map: max HP + card luck inert',
 check('campaign scene still active after daily check',
     R.relicDamageMult(campaign) > 1 && R.relicMaxHp(campaign) === 5);
 
-// --- synergy callouts (Pillar 1): descriptive only, cap named ---
+// --- synergies (Pillar 2): real procs, budget-capped ---
 {
     const lines = synergyCallouts({ left: 'prismlance',
         right: 'chakram', relicKeys: ['sniperlens', 'floodwardenseal'] });
-    check('synergy: lance+chakram pair line first',
-        lines[0]?.includes('Lance + Chakram'), lines[0]);
+    check('synergy: prismatic return pair line first',
+        lines[0]?.includes('Prismatic Return'), lines[0]);
     check('synergy: cap pair named x1.21',
         lines.some((l) => l.includes('x1.21')), lines.join(' | '));
     check('synergy: every weapon pair yields a callout',
         WEAPON_DEFS.every((a) => WEAPON_DEFS.every((b) =>
             synergyCallouts({ left: a.key, right: b.key }).length >= 1)));
+    check('synergy: every pair has a real synergy def',
+        WEAPON_DEFS.every((a) => WEAPON_DEFS.every((b) =>
+            !!SY.pairSynergyFor(a.key, b.key))));
     check('synergy: no relics, no cap claim',
         !synergyCallouts({ left: 'sword', right: 'whip' })
             .some((l) => l.includes('x1.21')));
-    check('weapon defs include prismlance + chakram',
-        WEAPON_DEFS.some((w) => w.key === 'prismlance')
-        && WEAPON_DEFS.some((w) => w.key === 'chakram'));
+    check('weapon defs include coil + mortar (8 weapons)',
+        WEAPON_DEFS.length === 8
+        && WEAPON_DEFS.some((w) => w.key === 'voltaiccoil')
+        && WEAPON_DEFS.some((w) => w.key === 'echomortar'));
+    // No synergy/trigger touches movement by construction.
+    check('no synergy/trigger carries movement fields',
+        [...SY.PAIR_SYNERGIES, ...SY.RELIC_SYNERGIES,
+            ...SY.RELIC_TRIGGERS].every((d) =>
+            !('speed' in d) && !('jump' in d) && !('dash' in d)
+            && !('gravity' in d)));
+    // Proc damage caps.
+    check('proc damage capped (3, overcharge 4)',
+        [...SY.PAIR_SYNERGIES, ...SY.RELIC_SYNERGIES,
+            ...SY.RELIC_TRIGGERS].every((d) =>
+            d.damage <= (d.id === 'overchargecell' ? 4 : 3)));
 }
+// Engine: alternate proc, shared budget, count triggers, kill,
+// anchored, playerHit, non-trigger sources.
+{
+    const e = SY.createProcEngine();
+    const ctx = (now, source, extra = {}) => ({
+        now, source, enemy: 'dummy', left: 'voltaiccoil',
+        right: 'chakram', relicKeys: [], ...extra,
+    });
+    check('engine: first hit no proc',
+        SY.evaluateHit(e, ctx(0, 'voltaiccoil')).length === 0);
+    const p1 = SY.evaluateHit(e, ctx(500, 'chakram'));
+    check('engine: alternating hit procs Tesla Loop arc',
+        p1.length === 1 && p1[0].id === 'teslaloop'
+        && p1[0].effect === 'arc' && p1[0].damage === 3);
+    check('engine: shared budget blocks immediate re-proc',
+        SY.evaluateHit(e, ctx(600, 'voltaiccoil')).length === 0
+        && SY.evaluateHit(e, ctx(700, 'chakram')).length === 0);
+    const p2 = SY.evaluateHit(e, ctx(3600, 'voltaiccoil'));
+    check('engine: proc again after budget window',
+        p2.length === 1 && p2[0].id === 'teslaloop');
+    check('engine: non-trigger sources never proc/count',
+        SY.evaluateHit(e, ctx(8000, 'zap')).length === 0
+        && SY.evaluateHit(e, ctx(8100, 'synergy')).length === 0
+        && SY.evaluateHit(e, ctx(8200, 'voltaicarc')).length === 0);
+}
+{
+    // Echo Bell count trigger + Overcharge armed-hold.
+    const e = SY.createProcEngine();
+    let procs = [];
+    for (let i = 0; i < 5; i++) {
+        procs = SY.evaluateHit(e, {
+            now: i * 100, source: 'sword', enemy: 'd',
+            left: 'sword', right: 'whip', relicKeys: ['echobell'],
+        });
+    }
+    check('engine: echo bell rings on 5th direct hit',
+        procs.some((p) => p.id === 'echobell' && p.effect === 'nova'));
+}
+{
+    const e = SY.createProcEngine();
+    const kill = SY.evaluateHit(e, {
+        now: 0, source: 'sword', enemy: 'd', killed: true,
+        left: 'sword', right: 'whip', relicKeys: ['galvanicheart'],
+    });
+    check('engine: galvanic heart arcs on kill',
+        kill.some((p) => p.id === 'galvanicheart'));
+    const e2 = SY.createProcEngine();
+    const anchored = SY.evaluateHit(e2, {
+        now: 0, source: 'echomortar', enemy: 'd', anchored: true,
+        left: 'voltaiccoil', right: 'echomortar', relicKeys: [],
+    });
+    check('engine: storm barrage forces pulse on anchored hit',
+        anchored.some((p) => p.id === 'stormbarrage'
+            && p.effect === 'anchorPulse'));
+    const thorn = SY.evaluatePlayerHit(SY.createProcEngine(),
+        { now: 0, relicKeys: ['thornplatesigil'] });
+    check('engine: thornplate novas on player hit',
+        thorn.length === 1 && thorn[0].effect === 'novaSelf');
+    check('engine: thornplate inert without relic',
+        SY.evaluatePlayerHit(SY.createProcEngine(),
+            { now: 0, relicKeys: [] }).length === 0);
+}
+
+// Wave Draft Pick scope vs the relic damage cap: perk
+// multipliers are exactly 1 on every non-wave scene (campaign,
+// race, Daily, arena practice), so the worst-pair x1.21 cap
+// and proc budget above are untouched. Wave-run-only bound is
+// documented in waveDraft.js (PERK_DAMAGE_CAP_NOTE).
+check('wave perks inert outside wave runs (relic cap intact)',
+    WD.perkDamageMult({}) === 1
+    && WD.perkDamageMult({ bossArena: true }) === 1
+    && WD.perkDamageMult({ wavePerks: { overdrive: 3 } }) === 1
+    && WD.perkDamageMult(
+        { bossArena: true, wavePerks: { overdrive: 3 } }) === 1.3);
 
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nall relic tests passed');
 process.exit(failures ? 1 : 0);
