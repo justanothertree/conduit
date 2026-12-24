@@ -84,8 +84,12 @@ export function sampleAt(run, timeSeconds) {
 }
 
 export class TimeTrialRecorder {
-    constructor(scene) {
+    // maxSamples: world levels keep the 6-minute default; the
+    // PB ghost (pbGhost.js) passes a larger cap because a
+    // twelve-boss Rush PB legitimately runs longer.
+    constructor(scene, maxSamples = TRIAL_MAX_SAMPLES) {
         this.scene = scene;
+        this.maxSamples = maxSamples;
         this.startX = scene.player.x;
         this.startY = scene.player.y;
         this.x = [];
@@ -108,7 +112,7 @@ export class TimeTrialRecorder {
         const y = Math.round(player.y);
         const f = player.flipX ? '1' : '0';
         for (let i = this.lastIndex + 1; i <= index; i++) {
-            if (this.x.length >= TRIAL_MAX_SAMPLES) {
+            if (this.x.length >= this.maxSamples) {
                 this.capped = true;
                 return;
             }
@@ -136,9 +140,16 @@ export class TimeTrialRecorder {
 }
 
 export class TimeTrialGhost extends Phaser.GameObjects.Container {
-    constructor(scene, bestRun) {
+    // opts.clock: () => elapsed seconds | null — the PB ghost
+    // (pbGhost.js) syncs to the arena/daily run clock instead
+    // of the world levels' raceTimer/raceTime. opts.label
+    // overrides the default BEST m:ss.cc tag.
+    constructor(scene, bestRun, opts = {}) {
         super(scene, bestRun.x[0], bestRun.y[0]);
         this.bestRun = bestRun;
+        this.clockFn = typeof opts.clock === 'function'
+            ? opts.clock : null;
+        this.labelText = opts.label ?? null;
         this.setDepth(7);
         scene.add.existing(this);
 
@@ -153,7 +164,7 @@ export class TimeTrialGhost extends Phaser.GameObjects.Container {
         this.add(this.sprite);
 
         this.label = scene.add.text(0, -this.sprite.displayHeight * 0.75,
-            'BEST ' + formatTrialTime(bestRun.time), {
+            this.labelText ?? ('BEST ' + formatTrialTime(bestRun.time)), {
                 fontSize: '12px',
                 align: 'center',
                 fill: '#66ffee',
@@ -165,12 +176,17 @@ export class TimeTrialGhost extends Phaser.GameObjects.Container {
     preUpdate() {
         const scene = this.scene;
         // The race clock is the sync source: no timer (finished, or the
-        // scene moved on) means the ghost's run is over.
-        if (!scene.raceTimer || typeof scene.raceTime !== 'number') {
+        // scene moved on) means the ghost's run is over. PB-ghost
+        // sessions pass their own clock (arena startedAt / daily
+        // raceTime) with the same null-means-over contract.
+        const elapsed = this.clockFn ? this.clockFn()
+            : (scene.raceTimer && typeof scene.raceTime === 'number'
+                ? scene.raceTime : null);
+        if (!Number.isFinite(elapsed)) {
             this.destroy();
             return;
         }
-        const pos = sampleAt(this.bestRun, scene.raceTime);
+        const pos = sampleAt(this.bestRun, elapsed);
         if (!pos) {
             // Recording ended (or the player outran it) — vanish.
             this.destroy();

@@ -30,6 +30,10 @@ import {
 import {
     dailyBoardErrorMessage, createErrorDeduper,
 } from './dailyBoard.js';
+// PB ghost toggle (pbGhost.js is Phaser/GameManager-free, so
+// the editor import path stays clean).
+import { pbGhostEnabled, setPbGhostEnabled }
+    from '../things/pbGhost.js';
 
 export const COMMUNITY_META_KEY = 'conduit-community-map';
 // Beat-it-to-publish: editor playtest stores {fingerprint, time}
@@ -464,6 +468,21 @@ export function openDailyMap(openerOverride) {
         navigateWithReload(
             `${window.location.pathname}#proc=${dailyProcSeed()}`);
     });
+    // PB ghost toggle: persisted, shared with the Boss Arena
+    // menu. Panel-only — no extra in-run HUD on a 360px phone.
+    const ghostBtn = el('button', 'cm-daily-ghost');
+    ghostBtn.type = 'button';
+    const renderGhostBtn = () => {
+        const on = pbGhostEnabled();
+        ghostBtn.textContent = `👻 PB ghost replay: ${on ? 'ON' : 'OFF'}`
+            + ' (visual only)';
+        ghostBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    };
+    ghostBtn.addEventListener('click', () => {
+        setPbGhostEnabled(!pbGhostEnabled());
+        renderGhostBtn();
+    });
+    renderGhostBtn();
     const boardHead = el('div', 'cm-daily-board-head', "Today's best times");
     const boardBox = el('div', 'cm-body');
     const actions = el('div', 'cm-actions');
@@ -471,7 +490,7 @@ export function openDailyMap(openerOverride) {
     refreshBtn.type = 'button';
     actions.appendChild(refreshBtn);
     panel.append(meta, countdown, themeBox, bestLine, playBtn,
-        boardHead, boardBox, actions);
+        ghostBtn, boardHead, boardBox, actions);
     root.append(backdrop, panel);
     document.body.appendChild(root);
     backdrop.addEventListener('click', () => closePanel());

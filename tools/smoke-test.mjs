@@ -999,7 +999,7 @@ try {
     const menuOk = !!menu && menu.style.display !== 'none'
       && menu.getAttribute('role') === 'dialog'
       && menu.getAttribute('aria-modal') === 'true'
-      && btns.length === 58 // 42 arena (rush/daily/random5/wave4+phase3+mods6 incl. mastery-gated+custom picker12+clear/start2+practice12+bestiary/exit/close) + 16 loadout weapon picks (no relics owned; solo = no ready-up section)
+      && btns.length === 60 // 44 arena (rush/daily/random5/wave4+phase3+mods6 incl. mastery-gated+custom picker12+clear/start2+practice12+bestiary/training-dummy/pb-ghost-toggle/exit/close) + 16 loadout weapon picks (no relics owned; solo = no ready-up section)
       && btns.every((b) => b.getBoundingClientRect().height >= 44);
     // Lobby loadout swap (Pillar 1): tap Prism Lance for Slot 1
     // in the arena menu — equips immediately, menu stays open,
@@ -1017,6 +1017,116 @@ try {
     chakBtn?.click();
     await sleep(200);
     const loadoutSwap2 = scene.player.leftWeapon?.name === 'chakram';
+    // PB ghost toggle (arena menu): persisted off/on, then a
+    // seeded 60s Sniper-practice ghost for the playback /
+    // PB-replace checks below.
+    document.getElementById('arena-pb-ghost-toggle')?.click();
+    await sleep(150);
+    const ghostToggleOff = JSON.parse(
+      localStorage.getItem('conduit-pb-ghosts'))?.enabled === false
+      && document.getElementById('arena-pb-ghost-toggle')
+        ?.textContent.includes('OFF');
+    document.getElementById('arena-pb-ghost-toggle')?.click();
+    await sleep(150);
+    const ghostToggleOn = JSON.parse(
+      localStorage.getItem('conduit-pb-ghosts'))?.enabled === true
+      && document.getElementById('arena-pb-ghost-toggle')
+        ?.textContent.includes('ON');
+    localStorage.setItem('conduit-pb-ghosts', JSON.stringify({
+      v: 1, enabled: true,
+      ghosts: {
+        'arena:practice:boss9:p1:standard': {
+          timeMs: 60000, savedAt: 1,
+          x: Array.from({ length: 600 }, (_, i) => 300 + i * 2),
+          y: Array.from({ length: 600 }, () => 1080),
+          f: '0'.repeat(600),
+        },
+      },
+    }));
+    const pbGhostKeyOk = scene.pbGhostKeyForSpec({
+      mode: 'practice', order: [0], phase: 1, mods: [],
+    }) === 'arena:practice:boss9:p1:standard'
+      && scene.pbGhostKeyForSpec({
+        mode: 'gauntlet', variant: 'standard', order: [], mods: [],
+      }) === 'arena:rush:standard'
+      && scene.pbGhostKeyForSpec({
+        mode: 'gauntlet', variant: 'daily',
+        dateKey: '2026-12-24', mods: [],
+      }) === 'arena:daily:2026-12-24:standard'
+      && scene.pbGhostKeyForSpec({ mode: 'wave' }) === null;
+    // Training dummy / DPS meter (lobby east corner): visible,
+    // labelled, local-only (no netId, not in netEnemies), takes
+    // a real sword hit + proc/crit hits, HUD readout updates,
+    // RESET clears it, and none of it touches money, PBs,
+    // mod-bests, or the bestiary.
+    const td = scene.trainingDummy;
+    const dummyPresent = !!td && td.visible && !td.dead
+      && td.x === 400 && td.label?.text === 'TRAINING DUMMY'
+      && td.netId === null && td.isRemote === false
+      && ![...scene.spawnManager.netEnemies.values()].includes(td)
+      && scene.dummyLive === true;
+    scene.hideMenu();
+    await sleep(300);
+    const dummyHud = document.getElementById('training-dummy-hud');
+    const dummyHudShown = !!dummyHud
+      && dummyHud.style.display !== 'none'
+      && dummyHud.textContent.includes('TRAINING DUMMY')
+      && dummyHud.textContent.includes('DPS')
+      && document.getElementById('training-dummy-reset')
+        ?.getBoundingClientRect().height >= 44;
+    const dummySword = scene.player.equipWeapon('sword', 0);
+    scene.player.setPosition(320, 1080);
+    scene.player.setVelocity(0, 0);
+    // Snapshot AFTER the equip (equipWeapon saves the loadout):
+    // from here, dummy hits must not write the save at all.
+    const saveBeforeDummy = localStorage.getItem('webConduitSave');
+    const moneyBeforeDummy = scene.player.money;
+    dummySword.fire({ positionToCamera: () => ({ x: 400, y: 1070 }) });
+    await sleep(300);
+    const afterSword = td.dps();
+    // bySource, not lastSource: the aura zap may tick the
+    // dummy in the same window and legitimately be last.
+    const dummySwordHit = afterSword.hits >= 1
+      && afterSword.total > 0 && afterSword.dpsWindow > 0
+      && (afterSword.bySource.sword ?? 0) > 0;
+    // Proc-source hit counts as a proc; stormcrit stacks
+    // (fixture only — perks are inert in the real lobby, and
+    // sanitize caps them at 3 = 36% crit) prove the crit
+    // counter reads the wave-perk crit signal. Bounded loop:
+    // 40 hits at 36% makes a no-crit run ~2e-8, not a flake.
+    td.TakeDamage(0, 0, 3, 150, false, true, 'synergy');
+    scene.wavePerks = { stormcrit: 3 };
+    for (let i = 0; i < 40 && td.dps().crits < 1; i++) {
+      td.TakeDamage(0, 0, 10, 150, true, true, 'sword');
+    }
+    scene.wavePerks = {};
+    await sleep(300);
+    const afterProcs = td.dps();
+    const dummyProcCrit = afterProcs.procs >= 1
+      && afterProcs.crits >= 1
+      && (afterProcs.bySource.synergy ?? 0) >= 3
+      && afterProcs.total > afterSword.total;
+    const dummyHudUpdated = dummyHud.textContent.includes('total')
+      && dummyHud.textContent.includes('crits 1')
+      && dummyHud.textContent.includes('procs');
+    const dummyNoPollution = scene.player.money === moneyBeforeDummy
+      && localStorage.getItem('webConduitSave') === saveBeforeDummy;
+    document.getElementById('training-dummy-reset')?.click();
+    await sleep(200);
+    const afterReset = td.dps();
+    const dummyReset = afterReset.total === 0
+      && afterReset.hits === 0 && afterReset.dpsWindow === 0
+      && dummyHud.textContent.includes('0.0 DPS');
+    const dummyDiag = `hits ${afterProcs.hits}`
+      + ` total ${afterProcs.total.toFixed(1)}`
+      + ` dps ${afterProcs.dpsWindow.toFixed(1)}`
+      + ` crits ${afterProcs.crits} procs ${afterProcs.procs}`;
+    // Restore the loadout the lobby-swap checks left behind:
+    // later fixtures (perk boss-buster, synergy) are calibrated
+    // against chakram in slot 1, not the dummy-test sword.
+    scene.player.equipWeapon('chakram', 0);
+    scene.showMenu();
+    await sleep(200);
     // Practice: Sniper spawns, intro locks on entry, kill returns
     // the menu and pays nothing.
     const money0 = scene.player.money ?? null;
@@ -1027,11 +1137,39 @@ try {
     // Modal menu leaves the DOM for the fight, so the
     // isDomPanelOpen input gate lifts.
     const menuGone = !document.getElementById('boss-arena-menu');
+    // PB ghost playback: seeded shadow is up, translucent,
+    // labelled, and visual-only (no body, no netId, not in
+    // netEnemies — it cannot collide/block/damage).
+    const pbGhostObj = () => scene.children.list
+      .find((o) => o.pbGhost === true);
+    const pbGhost0 = pbGhostObj();
+    const pbGhostX0 = pbGhost0?.x ?? null;
+    const pbGhostVisualOnly = !!pbGhost0
+      && !pbGhost0.body
+      && pbGhost0.netId === undefined
+      && ![...scene.spawnManager.netEnemies.values()]
+        .includes(pbGhost0)
+      && pbGhost0.sprite?.alpha < 1
+      && (pbGhost0.label?.text ?? '').startsWith('PB ');
+    const pbGhostVisualDiag = `body ${pbGhost0?.body} netId `
+      + `${pbGhost0?.netId} alpha ${pbGhost0?.sprite?.alpha} `
+      + `label ${pbGhost0?.label?.text}`;
+    // Training dummy is inert while a run is live: no damage,
+    // no meter movement, HUD hidden (no mid-run proc farming).
+    await sleep(200);
+    const dummyInertInRun = scene.dummyLive === false
+      && td.dead === true && td.body?.enable === false
+      && td.TakeDamage(0, 0, 10, 150, true, true, 'sword') === false
+      && td.dps().total === 0
+      && document.getElementById('training-dummy-hud')
+        ?.style.display === 'none';
     scene.player.setPosition(700, 1080);
     scene.player.setVelocity(0, 0);
     await sleep(600);
     const locked = boss?.introShown === true
       && (boss._arenaLockZones?.length ?? 0) > 0;
+    const pbGhostMoved = pbGhostX0 !== null
+      && (pbGhostObj()?.x ?? 0) > pbGhostX0 + 5;
     boss?.die(scene.player);
     let menuBack = false;
     for (let i = 0; i < 20 && !menuBack; i++) {
@@ -1040,6 +1178,20 @@ try {
       menuBack = !!m && m.style.display !== 'none';
     }
     const noPay = money0 === null || scene.player.money === money0;
+    // PB ghost record: the kill beat the (first) PB, so the
+    // seeded 60s ghost was replaced by this run's recording.
+    const pbGhostStored1 = JSON.parse(
+      localStorage.getItem('conduit-pb-ghosts'))
+      ?.ghosts?.['arena:practice:boss9:p1:standard'];
+    const pbGhostRecorded = !!pbGhostStored1
+      && pbGhostStored1.timeMs > 0 && pbGhostStored1.timeMs < 60000
+      && pbGhostStored1.x.length >= 5
+      && pbGhostStored1.x.length === pbGhostStored1.y.length
+      && pbGhostStored1.f.length === pbGhostStored1.x.length;
+    // Run over: the dummy re-arms for lobby testing.
+    await sleep(300);
+    const dummyRearmed = scene.dummyLive === true
+      && td.dead === false && td.body?.enable === true;
     // Bestiary (Pillar 5): the practice kill credited boss9
     // with a fastest time (standard terms, iFrame = no-hit),
     // persisted in the versioned save record; the panel opens
@@ -1097,6 +1249,45 @@ try {
       // its weakness callout; header shows mastery counts.
       && bestPanel.textContent.includes('Mastery')
       && bestPanel.textContent.includes('Weakness:');
+    // PB ghost PB-only replace: a slower Sniper clear races
+    // the stored shadow but must not overwrite it; mid-run
+    // (partial) the store is untouched too.
+    scene.startPractice(0);
+    await sleep(300);
+    const pbGhostReplay = !!pbGhostObj();
+    const pbGhostMidRunUnchanged = JSON.parse(
+      localStorage.getItem('conduit-pb-ghosts'))
+      ?.ghosts?.['arena:practice:boss9:p1:standard']?.timeMs
+      === pbGhostStored1?.timeMs;
+    // Outlast the stored PB (first clear ran ~3.8s under
+    // smoke load) so this clear is genuinely slower.
+    await sleep((pbGhostStored1?.timeMs ?? 2000) + 600);
+    scene.currentBoss?.die(scene.player);
+    for (let i = 0; i < 20
+      && !document.getElementById('boss-arena-menu'); i++) {
+      await sleep(250);
+    }
+    const pbGhostSlowerKept = JSON.parse(
+      localStorage.getItem('conduit-pb-ghosts'))
+      ?.ghosts?.['arena:practice:boss9:p1:standard']?.timeMs
+      === pbGhostStored1?.timeMs;
+    // Corruption guard: garbage in the ghost store degrades
+    // to defaults (on) and the toggle rewrites a valid
+    // versioned record instead of throwing.
+    localStorage.setItem('conduit-pb-ghosts', '{corrupt');
+    scene.showMenu();
+    await sleep(150);
+    document.getElementById('arena-pb-ghost-toggle')?.click();
+    await sleep(150);
+    const pbGhostCorruptGuard = (() => {
+      try {
+        const parsed = JSON.parse(
+          localStorage.getItem('conduit-pb-ghosts'));
+        return parsed?.v === 1 && parsed?.enabled === false;
+      } catch { return false; }
+    })();
+    document.getElementById('arena-pb-ghost-toggle')?.click();
+    await sleep(150);
     // Practice: Glasswright (boss19, seventh roster boss) —
     // ring telegraph/live rows, kiln window, guarded outside it.
     scene.startPractice(6);
@@ -1705,7 +1896,7 @@ try {
     // Lance wall rule: beam east at y1000 meets the divider
     // wall (x448..480 solid) — dummy behind it takes nothing
     // and the wall sparks.
-    for (let i = 0; i < 40 && !lance.canFire(); i++) await sleep(50);
+    for (let i = 0; i < 200 && !lance.canFire(); i++) await sleep(50);
     dummy.setPosition(560, 1000); dummy.setVelocity(0, 0);
     scene.player.setPosition(300, 1010); scene.player.setVelocity(0, 0);
     const dummyHp1 = dummy.health;
@@ -1821,10 +2012,15 @@ try {
     dummy2.health = 999;
     dummy2.body.setSize(140, 160);
     const coil = scene.player.equipWeapon('voltaiccoil', 0);
+    // Pins east of the divider + west ledge (x576..736): the
+    // training dummy now stands in the lobby line of fire from
+    // x300 and would take the bolt first (that is its job in
+    // the real lobby), and a chakram thrown under the ledge
+    // grazes its underside and bounces west.
     const pinCoil = () => {
-      dummy.setPosition(450, 1080); dummy.setVelocity(0, 0);
-      dummy2.setPosition(560, 1080); dummy2.setVelocity(0, 0);
-      scene.player.setPosition(300, 1080); scene.player.setVelocity(0, 0);
+      dummy.setPosition(870, 1080); dummy.setVelocity(0, 0);
+      dummy2.setPosition(980, 1080); dummy2.setVelocity(0, 0);
+      scene.player.setPosition(760, 1080); scene.player.setVelocity(0, 0);
     };
     const pinTick = () => pinCoil();
     scene.events.on('update', pinTick);
@@ -1887,9 +2083,9 @@ try {
     const sword2 = scene.player.equipWeapon('sword', 1);
     scene.events.off('update', pinTick);
     const pinPulse = () => {
-      dummy.setPosition(450, 1080); dummy.setVelocity(0, 0);
-      dummy2.setPosition(560, 1080); dummy2.setVelocity(0, 0);
-      scene.player.setPosition(380, 1080); scene.player.setVelocity(0, 0);
+      dummy.setPosition(870, 1080); dummy.setVelocity(0, 0);
+      dummy2.setPosition(980, 1080); dummy2.setVelocity(0, 0);
+      scene.player.setPosition(820, 1080); scene.player.setVelocity(0, 0);
     };
     scene.events.on('update', pinPulse);
     await sleep(700); // pulse ICD / arc settle
@@ -2047,9 +2243,9 @@ try {
     const coil2 = scene.player.equipWeapon('voltaiccoil', 0);
     const chak2 = scene.player.equipWeapon('chakram', 1);
     const pinSyn = () => {
-      dummy.setPosition(450, 1080); dummy.setVelocity(0, 0);
-      dummy3.setPosition(560, 1080); dummy3.setVelocity(0, 0);
-      scene.player.setPosition(300, 1080); scene.player.setVelocity(0, 0);
+      dummy.setPosition(870, 1080); dummy.setVelocity(0, 0);
+      dummy3.setPosition(980, 1080); dummy3.setVelocity(0, 0);
+      scene.player.setPosition(760, 1080); scene.player.setVelocity(0, 0);
     };
     scene.events.on('update', pinSyn);
     // Bounded retry on hitch-invalidated trials (same class as
@@ -2325,6 +2521,16 @@ try {
       cinderRing, cinderRingRow, cinderLos, cinderFlash,
       cinderStunTick, cinderWindupStun, cinderWallCover,
       waveThroughWall, waveMaxX, loadoutSwap, loadoutSwap2,
+      dummyPresent, dummyHudShown, dummySwordHit, dummyProcCrit,
+      dummyHudUpdated, dummyNoPollution, dummyReset,
+      dummyInertInRun, dummyRearmed, dummyDiag,
+      ghostToggleOff, ghostToggleOn, pbGhostKeyOk,
+      pbGhostVisualOnly, pbGhostMoved, pbGhostRecorded,
+      pbGhostReplay, pbGhostMidRunUnchanged, pbGhostSlowerKept,
+      pbGhostCorruptGuard,
+      pbGhostVisualDiag,
+      pbGhostDiag: `stored ${pbGhostStored1?.timeMs}ms`
+        + ` ${pbGhostStored1?.x?.length} samples`,
       cw, ll, tk, mw, gw2, tick, gloam, clapper, mirrorling, latch,
       phaseEntry, glassCannon, overclocked, overclockedRename,
       duoSpawned, duoContinues, duoBreakdown, duoBars, duoBarsGone,
@@ -2342,7 +2548,16 @@ try {
       best: save.flags?.bossRushBestMs ?? 0,
     };
   });
-  for (const [name, ok] of [['menu modal with 58 44px+ buttons (arena + random5 + custom builder + wave + bestiary + terms incl. mastery mods + loadout swap, solo no ready-up)', ba.menuOk],
+  for (const [name, ok] of [['menu modal with 60 44px+ buttons (arena + random5 + custom builder + wave + bestiary + terms incl. mastery mods + loadout swap + pb-ghost toggle, solo no ready-up)', ba.menuOk],
+      ['pb ghost toggle persists off/on in arena menu', ba.ghostToggleOff && ba.ghostToggleOn],
+      ['pb ghost keys mirror PB keys (practice/rush/daily, wave none)', ba.pbGhostKeyOk],
+      [`pb ghost playback visual-only (no body/netId, translucent, PB label; ${ba.pbGhostVisualDiag})`, ba.pbGhostVisualOnly],
+      ['pb ghost playback moves with run clock', ba.pbGhostMoved],
+      [`pb ghost recorded on PB clear, replaces seeded ghost (${ba.pbGhostDiag})`, ba.pbGhostRecorded],
+      ['pb ghost replays stored PB on next run', ba.pbGhostReplay],
+      ['pb ghost store untouched mid-run (partial)', ba.pbGhostMidRunUnchanged],
+      ['pb ghost slower clear never overwrites', ba.pbGhostSlowerKept],
+      ['pb ghost corrupt store degrades + toggle rewrites valid record', ba.pbGhostCorruptGuard],
       ['bestiary records practice kill + fastest + no-hit', ba.bestiaryRecord],
       ['bestiary panel 49 entries, search filters, Esc closes top only', ba.bestiaryPanelOk],
       ['wave survival: no modifier leak (incl. death restart), spawns, clears to wave 2, PB + kill credit saved', ba.waveOk],
@@ -2434,6 +2649,14 @@ try {
       [`sword wave passes through tile wall (maxX ${Math.round(ba.waveMaxX ?? 0)})`, ba.waveThroughWall],
       ['arena lobby loadout swap equips Prism Lance + synergy', ba.loadoutSwap],
       ['arena lobby loadout swap equips Chakram', ba.loadoutSwap2],
+      ['training dummy present, labelled, local-only in lobby', ba.dummyPresent],
+      ['training dummy DPS HUD shows with 44px RESET', ba.dummyHudShown],
+      [`training dummy takes a real sword hit, DPS > 0 (${ba.dummyDiag})`, ba.dummySwordHit],
+      ['training dummy counts proc + crit hits', ba.dummyProcCrit],
+      ['training dummy HUD readout updates', ba.dummyHudUpdated],
+      ['training dummy hits never touch money/save/PBs', ba.dummyNoPollution],
+      ['training dummy RESET clears the meter', ba.dummyReset],
+      ['training dummy inert + HUD hidden during a run, re-arms after', ba.dummyInertInRun && ba.dummyRearmed],
       ['prism lance charges while held', ba.sawCharge && ba.fullCharge],
       ['prism lance full-charge beam hits', ba.lanceHit],
       ['prism lance full-charge ray is 22px wide', ba.lanceFullWidth],

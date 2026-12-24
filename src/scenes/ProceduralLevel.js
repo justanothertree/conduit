@@ -7,8 +7,13 @@ import {
 import {
     decideDailyEntry, finishDailyRun, dailyRunElapsed,
 } from "../things/dailyRun.js";
-import { showDailyFinishPanel } from "../domStuff/communityMaps.js";
+import { showDailyFinishPanel, dailyLocalBest }
+    from "../domStuff/communityMaps.js";
 import { loadTouchSettings } from "../domStuff/TouchControls.js";
+import { PbGhostSession, dailyMapPbGhostKey }
+    from "../things/pbGhost.js";
+import { TimeTrialRecorder, TimeTrialGhost }
+    from "../things/timeTrialGhost.js";
 
 // Procedural run scene (#proc=SEED, Part 19 D3 C5). The map is
 // derived from the seed alone, so every client builds the
@@ -34,6 +39,15 @@ const SNAPSHOT_FIELDS = ['power', 'upgrades', 'collectedItems', 'cards', 'bestRu
 // checkpoint, so post-finish death/R can never pair a 0.00s timer
 // with a late checkpoint respawn (the timer exploit).
 let dailyRun = null;
+
+// PB ghost session for the Daily Map run (pbGhost.js):
+// module-level like dailyRun so the recording + shadow
+// survive the death-restart scene rebuild on the same clock.
+// Ordinary proc seeds never build one (inert), and neither
+// do race/community maps (EditorLevel, untouched). The
+// ghost store is its own localStorage record — bestRuns/
+// flags are snapshot-restored on shutdown and would wipe it.
+let dailyPbGhost = null;
 
 export function procSeedFromHash(hash = window.location.hash) {
     const match = hash.match(/^#proc=([A-Za-z0-9_-]{1,32})$/);
@@ -110,12 +124,56 @@ export default class ProceduralLevel extends BaseGame {
             this.raceTime = dailyRunElapsed(dailyRun, performance.now());
             this.raceTimeText?.setText(this.raceTime.toFixed(2));
         }
+        // PB ghost: a fresh run records from spawn and races
+        // today's stored best; a death-continuing run keeps
+        // its session (same clock). A continuing run with no
+        // session (should not happen — sessions are
+        // module-level) still races the shadow but does not
+        // record: a late-start recording would be out of sync
+        // and must never replace the ghost.
+        if (this.dailyMap) {
+            const key = dailyMapPbGhostKey(this.dailyMap.date);
+            if (!continuingRun || !dailyPbGhost
+                || dailyPbGhost.key !== key) {
+                dailyPbGhost?.cancel();
+                dailyPbGhost = key ? new PbGhostSession({
+                    scene: this,
+                    key,
+                    clock: () => (typeof this.raceTime === 'number'
+                        ? this.raceTime : null),
+                    Recorder: TimeTrialRecorder,
+                    Ghost: TimeTrialGhost,
+                    record: !continuingRun,
+                }) : null;
+            } else {
+                dailyPbGhost.scene = this;
+            }
+        } else {
+            dailyPbGhost?.cancel();
+            dailyPbGhost = null;
+        }
+    }
+
+    update(time, delta) {
+        super.update(time, delta);
+        if (this.dailyMap) dailyPbGhost?.tick();
     }
 
     // Finish line reached on the Daily Map (finishLine.js routes
     // here instead of the score boards): local best + shared board.
     onDailyFinish(time) {
         if (!this.dailyMap || !finishDailyRun(dailyRun)) return;
+        // PB ghost: replace only when this finish beats the
+        // local daily best (the same verdict
+        // recordDailyLocalBest reaches inside the finish
+        // panel, rounded the same way). Slower finishes and
+        // partial/death-abandoned runs never overwrite.
+        const rounded = Math.round(Number(time) * 100) / 100;
+        const prevBest = dailyLocalBest(this.dailyMap.date);
+        dailyPbGhost?.finish(Math.round(time * 1000),
+            Number.isFinite(rounded) && rounded > 0
+            && (prevBest === null || rounded < prevBest));
+        dailyPbGhost = null;
         // A finished run owns no respawn point: clear it now so a
         // post-finish death/R starts a genuine fresh run from the
         // map spawn (decideDailyEntry also clears on re-entry).
@@ -141,6 +199,10 @@ export default class ProceduralLevel extends BaseGame {
     // keeps each player's best.
     restartDailyRun() {
         dailyRun = null;
+        // Abandoned run: shadow down, recording discarded —
+        // a partial run never replaces the stored ghost.
+        dailyPbGhost?.cancel();
+        dailyPbGhost = null;
         GameManager.checkpoint = null;
         GameManager.useLastLocation = false;
         this.scene.restart();

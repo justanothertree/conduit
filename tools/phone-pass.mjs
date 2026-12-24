@@ -564,6 +564,31 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
       fail(D, 'daily-map',
         `theme lines missing/malformed: ${dailyText.themeLines}`);
     }
+    // PB ghost toggle: in-panel only (no in-run HUD), 44px+,
+    // persisted shared with the Boss Arena menu.
+    const ghostToggle = await page.evaluate(() => {
+      const btn = document.querySelector('#daily-map .cm-daily-ghost');
+      if (!btn) return null;
+      const r = btn.getBoundingClientRect();
+      const before = btn.textContent;
+      btn.click();
+      const after = btn.textContent;
+      const stored = JSON.parse(
+        localStorage.getItem('conduit-pb-ghosts') || 'null');
+      btn.click(); // restore
+      return {
+        height: r.height, before, after,
+        enabledAfterTap: stored?.enabled,
+        pressed: btn.getAttribute('aria-pressed'),
+      };
+    });
+    if (!ghostToggle || ghostToggle.height < 44
+      || !/PB ghost replay: (ON|OFF)/.test(ghostToggle.before)
+      || ghostToggle.before === ghostToggle.after
+      || typeof ghostToggle.enabledAfterTap !== 'boolean') {
+      fail(D, 'daily-ghost-toggle',
+        `bad toggle: ${JSON.stringify(ghostToggle)}`);
+    }
     await audit(page, D, 'daily-map', '#daily-map');
     await shot(page, D, '06c-daily-map');
     await tap(page, '#daily-map .cm-close');
@@ -861,6 +886,84 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
       fail(D, 'boss-arena-menubtn', 'overlaps minimap');
     }
 
+    // Training dummy DPS HUD (lobby, menu closed): readable
+    // readout + 44px RESET inside the viewport, overlapping no
+    // HUD box (pause, minimap, Arena button, touch actions,
+    // health bar). At max minimap scale in portrait the HUD
+    // hides the minimap instead (duo-bars precedent) — either
+    // way there must be no visible overlap.
+    const dummyHudCheck = async (label) => {
+      await page.waitForFunction(
+        () => document.getElementById('training-dummy-hud')
+          ?.style.display === 'block',
+        null, { timeout: 10000 })
+        .catch(() => fail(D, label, 'dummy HUD did not appear'));
+      await page.waitForTimeout(400);
+      const hud = await page.evaluate(() => {
+        const el = document.getElementById('training-dummy-hud');
+        if (!el) return { missing: true };
+        const r = el.getBoundingClientRect();
+        const rect = (sel) => {
+          const n = document.querySelector(sel);
+          if (!n) return null;
+          const b = n.getBoundingClientRect();
+          if (!b.width || getComputedStyle(n).display === 'none'
+              || getComputedStyle(n).visibility === 'hidden') {
+            return null;
+          }
+          return { left: b.left, right: b.right,
+            top: b.top, bottom: b.bottom };
+        };
+        const boxes = {
+          pause: rect('#tc-pause'), minimap: rect('#minimap'),
+          arenaBtn: rect('#boss-arena-menubtn'),
+          actions: rect('#tc-actions'),
+          health: { left: 0, right: 300, top: 150, bottom: 175 },
+        };
+        const overlaps = Object.entries(boxes)
+          .filter(([, b]) => b && r.left < b.right
+            && r.right > b.left && r.top < b.bottom
+            && r.bottom > b.top)
+          .map(([name]) => name);
+        const reset = document.getElementById(
+          'training-dummy-reset')?.getBoundingClientRect();
+        const scene = window.__conduitGame.scene
+          .getScene('BossArena');
+        return {
+          text: el.textContent,
+          left: r.left, right: r.right, top: r.top,
+          bottom: r.bottom, width: r.width,
+          resetW: reset?.width ?? 0, resetH: reset?.height ?? 0,
+          vw: window.innerWidth, vh: window.innerHeight,
+          overlaps,
+          dummyVisible: !!scene.trainingDummy?.visible,
+          dummyLabel: scene.trainingDummy?.label?.text ?? '',
+        };
+      });
+      if (hud.missing || !hud.text.includes('TRAINING DUMMY')
+          || !hud.text.includes('DPS')
+          || hud.left < 0 || hud.right > hud.vw + 1
+          || hud.top < 0 || hud.bottom > hud.vh + 1
+          || hud.resetW < 43.5 || hud.resetH < 43.5
+          || !hud.dummyVisible
+          || hud.dummyLabel !== 'TRAINING DUMMY'
+          || hud.overlaps.length) {
+        fail(D, label,
+          `dummy HUD wrong/overlapping: ${JSON.stringify(hud)}`);
+      }
+      await tap(page, '#training-dummy-reset');
+      await page.waitForTimeout(200);
+      const afterTap = await page.evaluate(() =>
+        document.getElementById('training-dummy-hud')
+          ?.textContent ?? '');
+      if (!afterTap.includes('0.0 DPS')) {
+        fail(D, label, `RESET tap did not clear: ${afterTap}`);
+      }
+      return hud;
+    };
+    await dummyHudCheck('training-dummy-hud');
+    await shot(page, D, '09d2-training-dummy');
+
     // Stacked dual HP bars (Tag-Team Duo): two readable rows,
     // inside the viewport, overlapping no HUD box (pause,
     // minimap, Arena button, touch actions, score/FPS text,
@@ -994,6 +1097,7 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
       fail(D, 'boss-arena-menubtn-max',
         `overlaps minimap at max scales: ${JSON.stringify(arenaBtnMax)}`);
     }
+    await dummyHudCheck('training-dummy-hud-max');
     await shot(page, D, '09c-arena-max-scales');
     await duoCheck('boss-arena-duo-bars-max');
     await shot(page, D, '09e-duo-bars-max');

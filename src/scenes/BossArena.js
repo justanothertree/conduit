@@ -23,6 +23,11 @@ import { grantWaveShield } from "../things/wavePerkRuntime.js";
 import { hasLineOfSight } from "../things/combatFeel.js";
 import { playCombatCue } from "../things/combatAudio.js";
 import { loadTouchSettings } from "../domStuff/TouchControls.js";
+import TrainingDummy from "../things/trainingDummy.js";
+import { PbGhostSession, pbGhostEnabled, setPbGhostEnabled }
+    from "../things/pbGhost.js";
+import { TimeTrialRecorder, TimeTrialGhost }
+    from "../things/timeTrialGhost.js";
 
 // BOSS ARENA / BOSS RUSH (Part 2; Arena 2.0). One generic arena
 // reusing the existing boss classes through SpawnManager, entered
@@ -101,6 +106,27 @@ import { loadTouchSettings } from "../domStuff/TouchControls.js";
 //     the host can cancel, a guest leaving clears it, and solo
 //     is unaffected. Single practice + Wave stay host-immediate
 //     (flagged).
+//   * Training dummy (provisional, flagged for Evan): a
+//     labelled DPS-meter target in the lobby's east corner for
+//     live-testing weapons/synergies/relics between runs. It
+//     is local-only (never spawned through SpawnManager, no
+//     netId/sync, each client builds its own), armed only
+//     while no run/guestRun is live, and hitting it can never
+//     touch PBs, medals, milestones, bestiary, money, or
+//     hits-landed — see trainingDummy.js / dpsMeter.js.
+//   * PB ghost replay (provisional, flagged for Evan): the
+//     best run's positions race you as a translucent,
+//     visual-only shadow (no body, no netId, no wire — each
+//     client records/races its own, guests included). Keyed
+//     exactly like the PBs (practice boss/phase/mods,
+//     gauntlet variant/signature/date/mods; standard rush and
+//     daily rush carry their PBs in flags, so their ghost
+//     keys spell the standard terms out). Only a PB-beating
+//     clear replaces the stored ghost; partial/death-abandoned
+//     and slower clears never overwrite. Wave Survival has
+//     no ghost (its PB is a wave count, not a time). Toggle
+//     in the arena menu, persisted; recording continues
+//     while hidden. See pbGhost.js.
 //   * Medals + Daily Rush (provisional, Evan may drop): medal
 //     thresholds on any gauntlet clear, best medal persisted;
 //     Daily Rush is the same twelve in a seeded per-UTC-day order
@@ -109,6 +135,11 @@ import { loadTouchSettings } from "../domStuff/TouchControls.js";
 //     no loot) for both variants.
 const TILEMAP_KEY = 'bossArenaMap';
 const BOSS_X = 1024, BOSS_Y = 896; // tile (32,28), clear probe column
+// Training dummy: lobby east corner, feet on the lobby floor
+// (floor top y=1152, sprite 104 tall), west of the divider
+// (x=448) with the doorway route clear — and it has no player
+// collider anyway, so the lobby->arena walk passes through it.
+const DUMMY_X = 400, DUMMY_Y = 1100;
 export const ARENA_BOSSES = [
     { key: 'boss9', method: 'spawnBoss9', label: 'THE SNIPER', hp: 380 },
     { key: 'boss14', method: 'spawnBoss14', label: 'THE COUNTERWEIGHT', hp: 420 },
@@ -368,6 +399,7 @@ export default class BossArena extends BaseGame {
         };
         this.events.once('shutdown', () => {
             this.teardownMenu();
+            this.teardownDummyHud();
             this.hideBreakdown();
             this.hideDuoBars();
             this.hideDraft();
@@ -485,6 +517,10 @@ export default class BossArena extends BaseGame {
             }
             return ok;
         };
+        // Training dummy + DPS HUD (lobby east corner). Built
+        // after the stale-run clear above so dummyLive starts
+        // correct on a death-restart resume (inert mid-run).
+        this.setupTrainingDummy();
         this.buildMenu();
         this.refreshWavePerkHud();
         if (run) {
@@ -526,6 +562,11 @@ export default class BossArena extends BaseGame {
             this.timerText.setText('');
         }
         if (run?.mode === 'wave') this.tickWave();
+        // PB ghost: sample + shadow for whichever local run
+        // (host run or guest mirror) is live. Visual-only.
+        run?.pbGhost?.tick();
+        guestRun?.pbGhost?.tick();
+        this.tickTrainingDummy();
         this.tickWaveTurret();
         this.tickReadyUp();
         this.syncDuoBars();
@@ -632,6 +673,53 @@ export default class BossArena extends BaseGame {
 
     modBest(key) {
         return GameManager.flags.bossArenaModBests?.[key] ?? null;
+    }
+
+    // PB ghost key for a launch spec: the PB key the run
+    // competes for (recordPracticeResult/recordGauntletResult),
+    // namespaced arena:. Standard rush / daily rush keep
+    // their PBs in flags rather than mod-bests, so their keys
+    // spell the standard terms out (rush:standard,
+    // daily:<date>:standard) — one ghost per PB track, never
+    // shared across modes/bosses/terms. Wave: no ghost.
+    pbGhostKeyForSpec(spec) {
+        if (!spec || spec.mode === 'wave') return null;
+        if (spec.mode === 'practice') {
+            const def = ARENA_BOSSES[spec.order?.[0]];
+            if (!def) return null;
+            return `arena:practice:${def.key}:p${spec.phase}:`
+                + arenaModKey(spec.mods);
+        }
+        const modKey = arenaModKey(normalizeArenaMods(spec.mods)
+            .filter((m) => m !== 'duo' && m !== 'farDuo'));
+        if (spec.variant === 'custom') {
+            return `arena:custom:${customSignature(spec.order)}:${modKey}`;
+        }
+        if (spec.variant === 'random5') {
+            return `arena:random5:${spec.dateKey}:${modKey}`;
+        }
+        if (spec.variant === 'daily') {
+            return `arena:daily:${spec.dateKey}:${modKey}`;
+        }
+        return `arena:rush:${modKey}`;
+    }
+
+    // Start a run's ghost session (recording + PB shadow).
+    // The clock reads the run object's own startedAt, captured
+    // by reference so a later run never retimes this session;
+    // the session rides on the run/guestRun object across the
+    // death-restart, like splits/perks. Local-only: nothing
+    // is sent on the arena wire.
+    makePbGhostSession(spec, runObj) {
+        const key = this.pbGhostKeyForSpec(spec);
+        if (!key || !this.player) return null;
+        return new PbGhostSession({
+            scene: this,
+            key,
+            clock: () => (performance.now() - runObj.startedAt) / 1000,
+            Recorder: TimeTrialRecorder,
+            Ghost: TimeTrialGhost,
+        });
     }
 
     // OVERCLOCKED rename: stored PB keys carrying the old
@@ -838,6 +926,11 @@ export default class BossArena extends BaseGame {
                 ...data.launch, startedAt: performance.now(),
                 wave: 1, resuming: false, perks: {},
             };
+            // My own PB ghost for this fight, recorded from my
+            // own positions against the launch clock. Local
+            // only — the host's ghost/recording never syncs.
+            guestRun.pbGhost = this.makePbGhostSession(
+                data.launch, guestRun);
             // A fresh launch starts perkless (wave Draft Picks
             // belong to the previous run, if any).
             this.wavePerks = {};
@@ -857,6 +950,7 @@ export default class BossArena extends BaseGame {
         if (data.kind === 'breakdown') {
             if (data.launch.runId === lastGuestBreakdownRunId) return;
             lastGuestBreakdownRunId = data.launch.runId;
+            const guestPbGhost = guestRun?.pbGhost ?? null;
             guestRun = null;
             clearReadyState();
             // Co-op clear, co-op credit: record my own local PB
@@ -868,6 +962,8 @@ export default class BossArena extends BaseGame {
                 ? this.recordPracticeResult(data.launch, data.totalMs)
                 : this.recordGauntletResult(
                     data.launch, data.totalMs, medal);
+            // PB ghost replaces only on a PB-beating clear.
+            guestPbGhost?.finish(data.totalMs, isBest);
             GameManager.save();
             this.showBreakdown({
                 title: data.title, totalMs: data.totalMs,
@@ -1059,6 +1155,7 @@ export default class BossArena extends BaseGame {
             duoLeft: duoOffset ? 2 : 1, duoDown: [],
             spec, runId: spec.runId,
         };
+        run.pbGhost = this.makePbGhostSession(spec, run);
         this.hideMenu();
         this.sendLaunch(spec);
         this.spawnCurrent();
@@ -1133,6 +1230,7 @@ export default class BossArena extends BaseGame {
             damageTaken: 0, hitsLanded: 0, duoLeft: 1,
             spec, runId: spec.runId,
         };
+        run.pbGhost = this.makePbGhostSession(spec, run);
         this.hideMenu();
         this.banner(label, 24);
         this.sendLaunch(spec);
@@ -1818,6 +1916,7 @@ export default class BossArena extends BaseGame {
             // PB keys to the PICKED boss (duo's last kill is the
             // partner — keying to it split duo PBs by kill order).
             const isBest = this.recordPracticeResult(run.spec, ms);
+            run.pbGhost?.finish(ms, isBest);
             GameManager.save();
             this.banner(`${def.label} DOWN ${fmtMs(ms)}`
                 + `${isBest ? ' — NEW BEST' : ''}`);
@@ -1858,6 +1957,7 @@ export default class BossArena extends BaseGame {
             const medal = medalForOrder(run.order, ms);
             const isBest = this.recordGauntletResult(
                 run.spec, ms, medal);
+            run.pbGhost?.finish(ms, isBest);
             GameManager.save();
             // Trigger-relic milestones (provisional): a full
             // twelve-boss clear (standard/daily/modifier) +
@@ -2234,6 +2334,7 @@ export default class BossArena extends BaseGame {
         el.style.left = `${placed.x}px`;
         el.style.top = `${placed.y}px`;
         el.style.width = `${placed.w}px`;
+        this._dummyPlacedW = placed.w;
     }
 
     exitToHub() {
@@ -2245,6 +2346,315 @@ export default class BossArena extends BaseGame {
         this.clearWavePerks();
         GameManager.useLastLocation = false;
         this.scene.start('Home');
+    }
+
+    // ---- Training dummy / DPS meter (lobby, local-only) ----
+    // The dummy joins attackableGroups as a zap target so melee
+    // rays, aura zaps, chain jumps, synergy/relic procs, anchor
+    // pulses, and mortar splash all reach it exactly as they
+    // reach a boss; the weapon-group overlap is registered by
+    // hand because setupCollisions already ran inside
+    // setupLevel. No player overlap/collider is registered:
+    // the dummy never blocks or hurts the player. It is never
+    // registered with SpawnManager, so no netId, no sync, no
+    // bestiary hook — guests each test on their own dummy.
+    setupTrainingDummy() {
+        this.dummyLive = !run && !guestRun;
+        const group = this.physics.add.group({
+            allowGravity: false, immovable: true,
+        });
+        const dummy = new TrainingDummy(this, DUMMY_X, DUMMY_Y);
+        group.add(dummy);
+        dummy.init();
+        dummy._armed = this.dummyLive;
+        dummy.dead = !this.dummyLive;
+        if (dummy.body) dummy.body.enable = this.dummyLive;
+        this.trainingDummy = dummy;
+        this.trainingDummyGroup = group;
+        this.attackableGroups.push(
+            { group, handler: 'enemyHit', zap: true });
+        this.physics.add.overlap(group, this.weaponGroup,
+            (target, weapon) => weapon.enemyHit?.(target));
+        this.buildDummyHud();
+    }
+
+    // Non-modal HUD (its id is deliberately NOT in
+    // DOM_PANEL_IDS): game input flows while it is up, the
+    // panel itself ignores pointer events, and only the RESET
+    // button (44px) takes taps. Visible only in the lobby
+    // between runs with the menu closed — tickTrainingDummy
+    // owns visibility.
+    buildDummyHud() {
+        this.teardownDummyHud();
+        const el = document.createElement('div');
+        el.id = 'training-dummy-hud';
+        el.setAttribute('role', 'status');
+        el.setAttribute('aria-label', 'Training dummy DPS meter');
+        el.style.cssText = [
+            'position:fixed', 'z-index:17', 'pointer-events:none',
+            'box-sizing:border-box', 'padding:6px 10px 8px',
+            'background:rgba(16,16,28,.88)',
+            'border:2px solid #ffd76a', 'border-radius:12px',
+            'color:#fff', 'font:600 13px system-ui,sans-serif',
+            'display:none',
+        ].join(';');
+        const head = document.createElement('div');
+        head.style.cssText = 'display:flex;align-items:center;'
+            + 'justify-content:space-between;gap:8px';
+        const title = document.createElement('span');
+        title.textContent = '🎯 TRAINING DUMMY';
+        title.style.cssText = 'font-weight:800;color:#ffd76a;'
+            + 'white-space:nowrap';
+        const reset = document.createElement('button');
+        reset.id = 'training-dummy-reset';
+        reset.type = 'button';
+        reset.textContent = 'RESET';
+        reset.style.cssText = [
+            'pointer-events:auto', 'min-height:44px',
+            'min-width:64px', 'padding:8px 12px',
+            'font:700 14px system-ui,sans-serif', 'color:#fff',
+            'background:#26263a', 'border:2px solid #ffd76a',
+            'border-radius:10px', 'cursor:pointer',
+            'touch-action:manipulation',
+        ].join(';');
+        reset.addEventListener('click', () => {
+            this.trainingDummy?.resetMeter();
+            this.refreshDummyHud(true);
+            // No focus left on the button: Space (jump) must
+            // not re-trigger RESET (hideMenu precedent).
+            reset.blur();
+        });
+        head.append(title, reset);
+        const dps = document.createElement('div');
+        dps.className = 'dummy-dps';
+        dps.style.cssText = 'font-size:20px;font-weight:800;'
+            + 'line-height:1.25;font-variant-numeric:tabular-nums';
+        const line1 = document.createElement('div');
+        line1.className = 'dummy-line1';
+        const line2 = document.createElement('div');
+        line2.className = 'dummy-line2';
+        for (const line of [line1, line2]) {
+            line.style.cssText = 'line-height:1.35;opacity:.92;'
+                + 'font-variant-numeric:tabular-nums';
+        }
+        el.append(head, dps, line1, line2);
+        document.body.appendChild(el);
+        this.dummyHudEl = el;
+        this.dummyHudDps = dps;
+        this.dummyHudLine1 = line1;
+        this.dummyHudLine2 = line2;
+        this._dummyHudText = '';
+        this._dummyLayoutKey = null;
+        this._placeDummyHudOnResize = () => this.layoutDummyHud(true);
+        window.addEventListener('resize',
+            this._placeDummyHudOnResize);
+        this.refreshDummyHud(true);
+    }
+
+    teardownDummyHud() {
+        if (this._dummyHidMinimap) {
+            const mm = document.getElementById('minimap');
+            if (mm) mm.style.visibility = '';
+            this._dummyHidMinimap = false;
+        }
+        if (this._placeDummyHudOnResize) {
+            window.removeEventListener('resize',
+                this._placeDummyHudOnResize);
+            this._placeDummyHudOnResize = null;
+        }
+        this.dummyHudEl?.remove();
+        this.dummyHudEl = null;
+        this.dummyHudDps = null;
+        this.dummyHudLine1 = null;
+        this.dummyHudLine2 = null;
+    }
+
+    // Per-frame: arm/disarm the dummy from run state (a fight
+    // starting — host pick, guest sync, death-restart resume —
+    // makes it inert scenery), show the HUD only in the lobby
+    // with the menu closed, and refresh the readout on a
+    // 100ms throttle so the 5s DPS window visibly decays.
+    tickTrainingDummy() {
+        this.dummyLive = !run && !guestRun;
+        // Arm/disarm on transitions: while a fight is live the
+        // dummy is dead-flagged with its body disabled, so
+        // touch-aim, melee rays, aura zaps, synergy arcs, and
+        // projectile overlaps all skip it exactly like a dead
+        // enemy — it can never steal aim or absorb a shot
+        // mid-run. The sprite/label stay visible as lobby
+        // scenery. Re-armed when the run ends.
+        const td = this.trainingDummy;
+        if (td && td._armed !== this.dummyLive) {
+            td._armed = this.dummyLive;
+            td.dead = !this.dummyLive;
+            if (td.body) td.body.enable = this.dummyLive;
+        }
+        const el = this.dummyHudEl;
+        if (!el) return;
+        const show = this.dummyLive && !this.menuPanel?.isConnected;
+        const display = show ? 'block' : 'none';
+        if (el.style.display !== display) {
+            el.style.display = display;
+            if (show) this.layoutDummyHud(true);
+            else if (this._dummyHidMinimap) {
+                const mm = document.getElementById('minimap');
+                if (mm) mm.style.visibility = '';
+                this._dummyHidMinimap = false;
+            }
+        }
+        if (!show) return;
+        const now = performance.now();
+        if (now >= (this._dummyHudAt ?? 0)) {
+            this._dummyHudAt = now + 100;
+            this.refreshDummyHud();
+        }
+        if (now >= (this._dummyLayoutAt ?? 0)) {
+            this._dummyLayoutAt = now + 250;
+            this.layoutDummyHud();
+        }
+    }
+
+    refreshDummyHud(force = false) {
+        if (!this.dummyHudEl || !this.trainingDummy) return;
+        const s = this.trainingDummy.dps();
+        const fmt = (n) => n >= 100
+            ? String(Math.round(n)) : n.toFixed(1);
+        const dpsText = `${fmt(s.dpsWindow)} DPS`
+            + ` · avg ${fmt(s.dpsAvg)}`;
+        const line1 = s.hits
+            ? `total ${fmt(s.total)} · hits ${s.hits}`
+                + ` · best ${fmt(s.bestHit)}`
+            : 'Hit the dummy in the east lobby →';
+        const line2 = s.hits
+            ? `last ${fmt(s.lastHit)}`
+                + `${s.lastSource ? ` (${s.lastSource})` : ''}`
+                + ` · crits ${s.crits} · procs ${s.procs}`
+            : 'Weapons, synergies + relics all count.';
+        const key = `${dpsText}|${line1}|${line2}`;
+        if (!force && key === this._dummyHudText) return;
+        this._dummyHudText = key;
+        this.dummyHudDps.textContent = dpsText;
+        this.dummyHudLine1.textContent = line1;
+        this.dummyHudLine2.textContent = line2;
+    }
+
+    // Place the HUD in the first HUD-free slot (duo-bars
+    // pattern): candidate widths/columns scored against the
+    // live HUD boxes. 360px portrait lands left of the
+    // minimap below the health bar; landscape lands in the
+    // same left column, clear of the action cluster. At max
+    // minimap scale in portrait no slot is clear, so the HUD
+    // wins and the minimap hides while it is up (restored on
+    // hide/teardown) — flagged for Evan, duo precedent.
+    layoutDummyHud(force = false) {
+        const el = this.dummyHudEl;
+        if (!el || el.style.display === 'none') return;
+        const vw = window.innerWidth, vh = window.innerHeight;
+        const boxes = [];
+        const domBox = (sel) => {
+            const n = document.querySelector(sel);
+            if (!n) return;
+            const r = n.getBoundingClientRect();
+            if (r.width && r.height
+                && getComputedStyle(n).display !== 'none'
+                && getComputedStyle(n).visibility !== 'hidden') {
+                boxes.push({ left: r.left, right: r.right,
+                    top: r.top, bottom: r.bottom });
+            }
+        };
+        domBox('#tc-pause');
+        domBox('#minimap');
+        domBox('#boss-arena-menubtn');
+        domBox('#tc-actions');
+        domBox('#wave-perk-hud');
+        const ui = this.scene.get('PlayerUI');
+        for (const t of [ui?.fpsText, ui?.scoreText,
+            this.timerText]) {
+            if (t?.getBounds) {
+                const b = t.getBounds();
+                if (b.width) boxes.push({ left: b.left,
+                    right: b.right, top: b.top, bottom: b.bottom });
+            }
+        }
+        // Player health bar: fixed canvas slot (playerUI.js).
+        boxes.push({ left: 0, right: 300, top: 150, bottom: 175 });
+        const widths = [...new Set([
+            vw <= 520 ? 200 : 300, 260, 220,
+        ].filter((w) => w <= vw - 16))];
+        // Measure at the widest candidate; narrower candidates
+        // only wrap taller, so re-measure per width below.
+        const heights = widths.map((w) => {
+            el.style.width = `${w}px`;
+            return el.offsetHeight;
+        });
+        const key = [vw, vh, ...widths, ...heights,
+            ...boxes.map((b) => [Math.round(b.left),
+                Math.round(b.top), Math.round(b.right),
+                Math.round(b.bottom)].join(','))].join('|');
+        if (!force && key === this._dummyLayoutKey) {
+            // The measure loop above left the widest candidate
+            // width on the element; restore the placed width.
+            if (this._dummyPlacedW) {
+                el.style.width = `${this._dummyPlacedW}px`;
+            }
+            return;
+        }
+        this._dummyLayoutKey = key;
+        let placed = null;
+        for (let i = 0; i < widths.length && !placed; i++) {
+            const w = widths[i], h = heights[i];
+            const overlaps = (x, y) => boxes.some((b) =>
+                x < b.right + 4 && x + w > b.left - 4
+                && y < b.bottom + 4 && y + h > b.top - 4);
+            const candidates = [
+                [10, 184], [vw - w - 10, 184],
+                [10, Math.max(48, vh - h - 10)],
+                [vw - w - 10, Math.max(48, vh - h - 10)],
+                [Math.round((vw - w) / 2), 184],
+            ];
+            for (const [x, y] of candidates) {
+                if (x >= 8 && y >= 8 && y + h <= vh - 8
+                    && !overlaps(x, y)) {
+                    placed = { x, y, w };
+                    break;
+                }
+            }
+            if (!placed) {
+                for (let y = 48; y + h <= vh - 8 && !placed;
+                    y += 8) {
+                    for (const x of [10, vw - w - 10,
+                        Math.round((vw - w) / 2)]) {
+                        if (x >= 8 && !overlaps(x, y)) {
+                            placed = { x, y, w };
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (!placed) {
+            const mm = document.getElementById('minimap');
+            if (mm && !this._dummyHidMinimap
+                && mm.style.visibility !== 'hidden') {
+                mm.style.visibility = 'hidden';
+                this._dummyHidMinimap = true;
+                this._dummyLayoutKey = null;
+                this.layoutDummyHud(true);
+                return;
+            }
+            placed = { x: 10, y: Math.min(184,
+                Math.max(48, vh - heights[0] - 8)),
+                w: widths[0] ?? Math.max(200, vw - 20) };
+        }
+        // No restore-on-place: the recursion above places the
+        // HUD in the slot the hidden minimap vacated, so
+        // restoring here would re-overlap and oscillate every
+        // layout tick. The minimap comes back when the HUD
+        // hides (menu/run) or tears down — duo-bars precedent.
+        el.style.left = `${placed.x}px`;
+        el.style.top = `${placed.y}px`;
+        el.style.width = `${placed.w}px`;
+        this._dummyPlacedW = placed.w;
     }
 
     // ---- DOM menu (44px+ targets, phone-first) ----
@@ -2352,6 +2762,30 @@ export default class BossArena extends BaseGame {
         });
         this.buildLoadoutSection(panel);
         const bestiaryBtn = btn('BESTIARY', () => openBestiary(bestiaryBtn, this));
+        // Training dummy: closes the menu into the lobby, where
+        // the dummy stands in the east corner with its DPS HUD.
+        // Available to guests too — each client's dummy is
+        // local-only (see trainingDummy.js).
+        btn('🎯 TRAINING DUMMY — DPS TEST (EAST LOBBY)',
+            () => this.hideMenu());
+        // PB ghost toggle: persisted, applies live to a run in
+        // progress (menu can open mid-fight) and to Daily Map
+        // runs. In-menu only — no extra HUD on a 360px phone.
+        const ghostOn = pbGhostEnabled();
+        const ghostBtn = btn(
+            `👻 PB GHOST REPLAY: ${ghostOn ? 'ON' : 'OFF'}`
+            + ' (visual only)', () => {
+                const next = !pbGhostEnabled();
+                setPbGhostEnabled(next);
+                run?.pbGhost?.setEnabled(next);
+                guestRun?.pbGhost?.setEnabled(next);
+                this.showMenu();
+                document.getElementById('arena-pb-ghost-toggle')
+                    ?.focus();
+            });
+        ghostBtn.id = 'arena-pb-ghost-toggle';
+        ghostBtn.setAttribute('aria-pressed',
+            ghostOn ? 'true' : 'false');
         btn('EXIT TO HUB', () => this.exitToHub());
         // Phones have no Escape key: without this the menu could
         // only be left by picking a fight or exiting to the hub.
