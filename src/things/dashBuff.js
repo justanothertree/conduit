@@ -6,14 +6,16 @@ export default class DashBuff extends Pickup {
         this.setScale(.4)
         this.setTint(0x0000FF)
 
-        this.randomShake = this.x + Phaser.Math.Between(-5, 5)
+        // Small fixed shake around the spawn x. (The old onRepeat
+        // re-rolled a randomShake field the tween never re-read —
+        // its end value is captured at creation — so it did nothing;
+        // a real ±50 re-roll would also fling the pickup around.)
         this.scene.add.tween({
             targets: this,
             duration: 150,
-            x: this.randomShake,
+            x: this.x + Phaser.Math.Between(-5, 5),
             yoyo: true,
             repeat: -1,
-            onRepeat: () => this.randomShake = this.x + Phaser.Math.Between(-50, 50)
         })
     }
 

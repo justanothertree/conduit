@@ -54,7 +54,7 @@ import Aegis from "./enemyAegis.js"
 import Wisp from "./enemyWisp.js"
 import Needler from "./enemyNeedler.js";
 import SunMan from "./enemySunman.js";
-import Coin from "./coin.js";
+import Coin, { COIN_BOUNCE } from "./coin.js";
 import Booster from "./booster.js";
 import DashBuff from "./dashBuff.js";
 import { getProperty } from "../myFunctions.js";
@@ -733,12 +733,15 @@ export default class SpawnManager {
 
         this.itemGroup.add(coin);
         coin.setMaxVelocity(800, 800);
-        coin.setBounce(.99);
+        coin.setBounce(COIN_BOUNCE);
         coin.setScale(.2);
-        this.scene.tweens.add({
+        // Spin slow enough to read as rotation, not strobe (was
+        // 400-1000ms/rev on an oval egg). Ref kept so Coin can stop
+        // it when the bounce settles.
+        coin.spinTween = this.scene.tweens.add({
             targets: coin,
             angle: 360,
-            duration: Phaser.Math.Between(400, 1000),
+            duration: Phaser.Math.Between(1400, 2200),
             repeat: -1
         });
         if (props?.float) {
@@ -762,7 +765,11 @@ export default class SpawnManager {
         if (!this.scene.editorPlaytest
             && GameManager.collectedItems.includes(id)) return null;
         const shard = new Shard(this.scene, x, y, obj);
-        this.itemGroup.add(shard);
+        // Static group (no tile collision), like the dash buff: the
+        // hover tween owns the shard's y, and a tile collider fighting
+        // the tween is the two-places glitch class. Player/weapon
+        // overlap wiring covers every spawn group either way.
+        this.staticItemGroup.add(shard);
         return shard;
     }
 

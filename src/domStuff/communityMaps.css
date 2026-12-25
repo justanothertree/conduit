@@ -34,6 +34,7 @@
   position: relative;
   width: min(480px, 94vw);
   max-height: min(86vh, 720px);
+  max-height: min(86dvh, 720px);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -484,7 +485,7 @@ body.conduit-scrolled-away #home-map-buttons {
 @media (max-height: 500px) {
   #community-maps .cm-panel,
   #community-finish .cm-panel,
-  #daily-map .cm-panel { max-height: min(94vh, 720px); }
+  #daily-map .cm-panel { max-height: min(94vh, 720px); max-height: min(94dvh, 720px); }
   .cm-head { margin-bottom: 6px; }
   .cm-finish-time { font-size: 32px; margin: 2px 0 6px; }
   .cm-note { padding: 6px; }

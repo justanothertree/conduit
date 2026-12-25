@@ -158,6 +158,45 @@ try {
     }
   }
 
+  // --- Coin bounce settle (green-egg glitch regression) ---
+  // Coins bounced at .99 restitution with no settle threshold, so
+  // they strobed floor-to-spawn-height forever. Now bounce decays
+  // (.62) and Coin rests once the rebound is small: after a few
+  // scene-seconds, settled coins must sit still with bounce 0.
+  const coinErrors = await bootScene(page, 'World1');
+  if (coinErrors.length) failures.push(`World1 (coin boot): ${coinErrors.join(' | ')}`);
+  const coinSettle = await page.evaluate(async () => {
+    const scene = window.__conduitGame.scene.getScene('World1');
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const gravityCoins = () => scene.children.list.filter(
+      (c) => c.texture?.key === 'coin' && c.body?.allowGravity && c.tintTopLeft === 0xffffff);
+    // Wait up to 8 scene-seconds (wall-capped) for bounces to decay.
+    const t0 = scene.time.now;
+    const wall0 = Date.now();
+    while (scene.time.now - t0 < 8000 && Date.now() - wall0 < 30000) await sleep(200);
+    const coins = gravityCoins();
+    const settled = coins.filter((c) => c.settled);
+    const track = settled.map((c) => ({ c, ys: [] }));
+    const fn = () => track.forEach((t) => t.ys.push(t.c.y));
+    scene.events.on('postupdate', fn);
+    const t1 = scene.time.now;
+    while (scene.time.now - t1 < 1500 && Date.now() - wall0 < 45000) await sleep(100);
+    scene.events.off('postupdate', fn);
+    const maxRange = track.reduce(
+      (m, t) => Math.max(m, Math.max(...t.ys) - Math.min(...t.ys)), 0);
+    return {
+      total: coins.length,
+      settled: settled.length,
+      maxBounce: Math.max(...coins.map((c) => c.body.bounce.y)),
+      settledBounceZero: settled.every((c) => c.body.bounce.y === 0),
+      maxRange: +maxRange.toFixed(2),
+    };
+  });
+  const coinOk = coinSettle.settled >= 5 && coinSettle.maxBounce <= 0.62
+    && coinSettle.settledBounceZero && coinSettle.maxRange < 2;
+  console.log(`  ${coinOk ? 'ok' : 'FAIL'} coin bounce settles (settled ${coinSettle.settled}/${coinSettle.total}, maxBounce ${coinSettle.maxBounce}, settledRange ${coinSettle.maxRange}px)`);
+  if (!coinOk) failures.push(`coin settle: ${JSON.stringify(coinSettle)}`);
+
   // --- Tower Leg 1: arena lock must stay off; arena: must seal ---
   const errors = await bootScene(page, 'World3');
   if (errors.length) failures.push(`World3 (leg test boot): ${errors.join(' | ')}`);

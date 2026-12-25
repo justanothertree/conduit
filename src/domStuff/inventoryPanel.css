@@ -28,6 +28,7 @@
     box-sizing: border-box;
     width: min(480px, 94vw);
     max-height: 90vh;
+    max-height: 90dvh;
     overflow-y: auto;
     background: #101826;
     border: 2px solid #ffd75e;

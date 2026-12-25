@@ -59,7 +59,14 @@
       position: sticky !important;
       z-index: 0 !important;
       top: 0;
+      /* dvh tracks the *visible* viewport on phones (URL bar shown
+         or hidden); plain vh is the large-viewport height, so a
+         100vh section / 90vh panel can extend under the browser
+         chrome. vh first as the fallback for older browsers, dvh
+         second so it wins where supported — same pattern on every
+         DOM panel's max-height. */
       height: 100vh;
+      height: 100dvh;
       background-color: rgba(0, 0, 0, 0);
     }
 
@@ -192,6 +199,7 @@
     @media (max-width: 760px) {
       #icon-grid {
         max-height: 40vh;
+        max-height: 40dvh;
         overflow-y: auto;
         overscroll-behavior: contain;
         touch-action: pan-y;

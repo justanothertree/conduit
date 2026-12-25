@@ -1637,7 +1637,7 @@ export default class BossArena extends BaseGame {
         panel.style.cssText = [
             'position:fixed', 'left:50%', 'top:50%',
             'transform:translate(-50%,-50%)', 'z-index:20',
-            'width:min(94vw,640px)', 'max-height:90vh',
+            'width:min(94vw,640px)', 'max-height:90vh', 'max-height:90dvh',
             'overflow-y:auto', 'box-sizing:border-box',
             'padding:16px', 'background:rgba(16,16,28,.96)',
             'border:2px solid #67e8f9', 'border-radius:14px',
@@ -2090,7 +2090,7 @@ export default class BossArena extends BaseGame {
         card.style.cssText = [
             'position:fixed', 'left:50%', 'top:calc(env(safe-area-inset-top, 0px) + 52px)',
             'transform:translateX(-50%)', 'z-index:19',
-            'width:min(92vw,420px)', 'max-height:62vh',
+            'width:min(92vw,420px)', 'max-height:62vh', 'max-height:62dvh',
             'overflow-y:auto', 'box-sizing:border-box',
             'padding:14px 16px', 'background:rgba(16,16,28,.96)',
             'border:2px solid #ffd76a', 'border-radius:14px',
@@ -2706,7 +2706,7 @@ export default class BossArena extends BaseGame {
         panel.style.cssText = [
             'position:fixed', 'left:50%', 'top:50%',
             'transform:translate(-50%,-50%)', 'z-index:18',
-            'width:min(92vw,420px)', 'max-height:88vh', 'overflow-y:auto',
+            'width:min(92vw,420px)', 'max-height:88vh', 'max-height:88dvh', 'overflow-y:auto',
             'box-sizing:border-box', 'padding:16px',
             'background:rgba(16,16,28,.94)', 'border:2px solid #ffd76a',
             'border-radius:14px', 'color:#fff',
