@@ -151,6 +151,18 @@ export const BESTIARY = [
         tip: 'A diagonal slash strikes, then its mirrored echo answers. Hold a corner the lines do not cross; hit the mirror core when it opens.' },
     { key: 'boss24', name: 'THE GATEWRIGHT', kind: 'boss', role: 'Boss', color: '#fda4af', icon: 'gatewright', where: 'Boss Arena / editor',
         tip: 'Gate bands drop with one opening that moves. Stand in the opening or change height tier; hit the core when the gate raises.' },
+    { key: 'boss25', name: 'THE CHECKERBOARD KING', kind: 'boss', role: 'Boss', color: '#f8fafc', icon: 'checkerking', where: 'Boss Arena / editor',
+        tip: 'One colour ignites, then flips — stand on the safe squares; the crowned column is always safe. Hit the crown core when the board resets.' },
+    { key: 'boss26', name: 'THE MOONKEEPER', kind: 'boss', role: 'Boss', color: '#c7d2fe', icon: 'moonkeeper', where: 'Boss Arena / editor',
+        tip: 'The crescent sweeps its dashed lane — be out of the arc. Hit the core at eclipse.' },
+    { key: 'boss27', name: 'THE CAROUSELLE', kind: 'boss', role: 'Boss', color: '#2dd4bf', icon: 'carouselle', where: 'Boss Arena / editor',
+        tip: 'A rotating ring of horses with one gap — ride the gap as it breathes. Hit the calliope core when it stops.' },
+    { key: 'boss28', name: 'THE FURNACE HEART', kind: 'boss', role: 'Boss', color: '#f97316', icon: 'furnaceheart', where: 'Boss Arena / editor',
+        tip: 'Vent columns erupt where dashed; ember rings mark exact splashes. Hit the heart while it vents steam.' },
+    { key: 'boss29', name: 'THE STARWEAVER', kind: 'boss', role: 'Boss', color: '#fde68a', icon: 'starweaver', where: 'Boss Arena / editor',
+        tip: 'Stars connect, then the threads ignite — stand off every line. Hit the star core when threads snap.' },
+    { key: 'boss30', name: 'THE EXAMINER', kind: 'boss', role: 'Boss', color: '#a78bfa', icon: 'examiner', where: 'Boss Arena / editor',
+        tip: 'Stand in the zone matching the prompt symbol — shape and colour. Watch for the flip; hit the seal core after grading.' },
 ];
 
 export const BESTIARY_KEYS = BESTIARY.map((e) => e.key);
@@ -334,6 +346,12 @@ export const BESTIARY_WEAKNESS = {
     boss22: 'Arc gap moves — stand in the gap, hit the bell core when it sinks.',
     boss23: 'Slash then mirrored echo — hold a corner neither line crosses.',
     boss24: 'Gate opening moves — stand in it or change height tier, hit the raised core.',
+    boss25: 'Safe colour flips every volley — crowned column never ignites, hit the reset crown.',
+    boss26: 'Crescent lane is drawn before it sweeps — hit the eclipse core.',
+    boss27: 'Gap rotates with the ring — corners and hub are always safe.',
+    boss28: 'Columns and splash rings are exact — hit the venting heart.',
+    boss29: 'Floor pockets between diagonals are safe — hit the snapped-thread core.',
+    boss30: 'Correct zone is shape+colour coded — re-answer fast after the flip.',
 };
 export function weaknessFor(key) {
     return BESTIARY_WEAKNESS[key] ?? null;

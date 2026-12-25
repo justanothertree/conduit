@@ -130,6 +130,12 @@ const OBJECT_TYPES = [
     ['spawnBoss22', 'Tollkeeper', '#d97706', 'TO', '🔔', 'Tollkeeper boss — arc bands toll with a moving gap; stand in the gap, hit the bell core'],
     ['spawnBoss23', 'Mirrorwright', '#e879f9', 'MW', '🪞', 'Mirrorwright boss — diagonal slash, then its mirrored echo; hit the mirror core'],
     ['spawnBoss24', 'Gatewright', '#fb7185', 'GA', '🚪', 'Gatewright boss — gate bands with a moving opening; stand in the opening, hit the raised gate core'],
+    ['spawnBoss25', 'Checkerboard King', '#f8fafc', 'CK2', '♟', 'Checkerboard King boss — checkerboard flips — stand on the safe colour, hit the crown core'],
+    ['spawnBoss26', 'Moonkeeper', '#c7d2fe', 'MK', '🌙', 'Moonkeeper boss — crescent sweeps its lane — dodge the arc, hit the eclipse core'],
+    ['spawnBoss27', 'Carouselle', '#2dd4bf', 'CR', '🎠', 'Carouselle boss — rotating ring with a gap — ride the gap, hit the calliope core'],
+    ['spawnBoss28', 'Furnace Heart', '#f97316', 'FH', '🔥', 'Furnace Heart boss — vent columns + ember rings — stand clear, hit the heart when it vents'],
+    ['spawnBoss29', 'Starweaver', '#fde68a', 'SV', '✨', 'Starweaver boss — constellation lines ignite — stand off every line, hit the star core'],
+    ['spawnBoss30', 'Examiner', '#a78bfa', 'EX', '🎓', 'Examiner boss — answer the prompt — stand in the matching symbol zone, hit the seal core'],
     ['spawnSourceBlock', 'Source block', '#cbd5e1', 'SB', '▦', 'Source block'],
     ['spawnSwitch', 'Switch', '#facc15', 'LV', '🕹', 'Lever switch — link id matches its door; duration>0 = timed'],
     ['spawnPressurePlate', 'Pressure plate', '#fb923c', 'PP', '▬', 'Plate: on while stood on — link id matches its door'],
@@ -165,7 +171,7 @@ const OBJECT_CATEGORIES = [
         'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnSunman']],
     ['Bosses', ['spawnBoss', 'spawnBoss2', 'spawnMiniboss', 'spawnBoss3', 'spawnBoss4',
         'spawnBoss5', 'spawnBoss6', 'spawnBoss7', 'spawnBoss8',
-        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24']],
+        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30']],
 ];
 
 // Race mode (map property mode='race'): no enemies/bosses — the
@@ -181,7 +187,7 @@ const ENEMY_SPAWN_NAMES = new Set([
     'spawnSunman', 'spawnMiniboss',
     'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
     'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
-    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24',
+    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30',
 ]);
 
 // Studio pieces that spawn/track enemies are race-banned too

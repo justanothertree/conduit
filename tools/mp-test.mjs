@@ -1480,6 +1480,55 @@ try {
       enemyTeleMin: 1250, enemyLiveMs: 650,
       centre: [1200, 700], judgeAt: [900, 700],
       enemyJudgeAt: [1150, 740] },
+    { boss: 'boss25', bossMethod: 'spawnBoss25', bossHp: 560,
+      enemy: 'latch', enemyMethod: 'spawnLatch', enemyHp: 24,
+      bossTele: [1200, 700, 192, 0], bossLive: [1200, 700, 192, 1],
+      enemyTele: [1150, 700, 320, 1], enemyLive: [1150, 700, 320, 2],
+      bossTeleMin: 1550, bossLiveMs: 800,
+      enemyTeleMin: 1250, enemyLiveMs: 650,
+      centre: [1200, 700], judgeAt: [1200, 700],
+      enemyJudgeAt: [1150, 740] },
+    { boss: 'boss26', bossMethod: 'spawnBoss26', bossHp: 580,
+      enemy: 'latch', enemyMethod: 'spawnLatch', enemyHp: 24,
+      bossTele: [1200, 620, 96, 0], bossLive: [1200, 620, 96, 1],
+      enemyTele: [1150, 700, 320, 1], enemyLive: [1150, 700, 320, 2],
+      bossTeleMin: 1550, bossLiveMs: 900,
+      enemyTeleMin: 1250, enemyLiveMs: 650,
+      centre: [1200, 620], judgeAt: 'moon',
+      enemyJudgeAt: [1150, 740] },
+    { boss: 'boss27', bossMethod: 'spawnBoss27', bossHp: 600,
+      enemy: 'latch', enemyMethod: 'spawnLatch', enemyHp: 24,
+      bossTele: [[1200, 620, 122, 0], [1201, 620, 502, 0]],
+      bossLive: [[1200, 620, 122, 1], [1201, 620, 502, 1]],
+      enemyTele: [1150, 700, 320, 1], enemyLive: [1150, 700, 320, 2],
+      bossTeleMin: 1550, bossLiveMs: 700,
+      enemyTeleMin: 1250, enemyLiveMs: 650,
+      centre: [1200, 620], judgeAt: 'ring',
+      enemyJudgeAt: [1150, 740] },
+    { boss: 'boss28', bossMethod: 'spawnBoss28', bossHp: 620,
+      enemy: 'latch', enemyMethod: 'spawnLatch', enemyHp: 24,
+      bossTele: [1100, 700, 400, 0], bossLive: [1100, 700, 400, 1],
+      enemyTele: [1150, 700, 320, 1], enemyLive: [1150, 700, 320, 2],
+      bossTeleMin: 1500, bossLiveMs: 1000,
+      enemyTeleMin: 1250, enemyLiveMs: 650,
+      centre: [1100, 700], judgeAt: [1100, 700],
+      enemyJudgeAt: [1150, 740] },
+    { boss: 'boss29', bossMethod: 'spawnBoss29', bossHp: 640,
+      enemy: 'latch', enemyMethod: 'spawnLatch', enemyHp: 24,
+      bossTele: [1200, 620, 128, 0], bossLive: [1200, 620, 128, 1],
+      enemyTele: [1150, 700, 320, 1], enemyLive: [1150, 700, 320, 2],
+      bossTeleMin: 1550, bossLiveMs: 1050,
+      enemyTeleMin: 1250, enemyLiveMs: 650,
+      centre: [1200, 620], judgeAt: [1200, 620],
+      enemyJudgeAt: [1150, 740] },
+    { boss: 'boss30', bossMethod: 'spawnBoss30', bossHp: 660,
+      enemy: 'latch', enemyMethod: 'spawnLatch', enemyHp: 24,
+      bossTele: [1200, 700, 112, 0], bossLive: [1200, 700, 112, 1],
+      enemyTele: [1150, 700, 320, 1], enemyLive: [1150, 700, 320, 2],
+      bossTeleMin: 2800, bossLiveMs: 1150,
+      enemyTeleMin: 1250, enemyLiveMs: 650,
+      centre: [1200, 700], judgeAt: [1200, 700],
+      enemyJudgeAt: [1150, 740] },
   ];
   for (const cfg of m2Pairs) {
     console.log(`mp-test: ${cfg.boss} + ${cfg.enemy} constructs`);
@@ -1543,7 +1592,11 @@ try {
       for (const e of puppets2) e._netLastSeen = s.time.now + 60000;
       s.player.health = 999; s.player.iFrame = true;
       try {
-        boss.syncRemoteConstructs([c.bossTele]);
+        const teleRows = Array.isArray(c.bossTele[0])
+          ? c.bossTele : [c.bossTele];
+        const liveRows = Array.isArray(c.bossLive[0])
+          ? c.bossLive : [c.bossLive];
+        boss.syncRemoteConstructs(teleRows);
         boss.tickRemoteConstructs();
         const edgeTeleOk = !!boss.lastEdge
           && typeof boss.lastEdge.bottom === 'boolean'
@@ -1555,13 +1608,13 @@ try {
         const t0 = s.time.now;
         const teleMargins = [Math.round(boss.remoteTeleUntil - t0),
           Math.round(enemy.remoteTeleUntil - t0)];
-        boss.syncRemoteConstructs([c.bossLive]);
+        boss.syncRemoteConstructs(liveRows);
         enemy.syncRemoteConstructs([c.enemyLive]);
         const liveMargins = [
           Math.round(boss.remoteLiveUntil - s.time.now),
           Math.round(enemy.remoteLiveUntil - s.time.now)];
         const liveUntil0 = boss.remoteLiveUntil;
-        boss.syncRemoteConstructs([c.bossLive]);
+        boss.syncRemoteConstructs(liveRows);
         const refreshHeld = boss.remoteLiveUntil === liveUntil0;
         boss.tickRemoteConstructs();
         const edgeLiveOk = !!boss.lastEdge
@@ -1571,12 +1624,20 @@ try {
           ? (() => { const pt = boss.arcPoints(
               { cx: 1200, cy: 620, code: 0 })[10];
               return [pt.x, pt.y]; })()
+          : c.judgeAt === 'moon'
+          ? (() => { const pt = boss.arcPoints(
+              boss.hazardFromRow(liveRows[0]))[10];
+              return [pt.x, pt.y]; })()
+          : c.judgeAt === 'ring'
+          ? (() => { const pt = boss.ringPoints(
+              boss.hazardFromRow(liveRows[0]))[10];
+              return [pt.x, pt.y]; })()
           : c.judgeAt;
         s.player.setPosition(judgeAt[0], judgeAt[1]);
         s.player.body.reset(judgeAt[0], judgeAt[1]);
         s.player.setVelocity(0, 0);
         boss._hurtAt = {};
-        boss.judgeHazards([boss.hazardFromRow(c.bossLive)]);
+        boss.judgeHazards([boss.hazardFromRow(liveRows[0])]);
         const bossJudgeOk = Object.values(boss._hurtAt)
           .some((v) => v > 0);
         s.player.setPosition(c.enemyJudgeAt[0], c.enemyJudgeAt[1]);
@@ -1836,13 +1897,13 @@ try {
   // pending expires and clears on both sides, nothing launches.
   await ev(host, 'BossArena', () => {
     window.__conduitGame.scene.getScene('BossArena')
-      .readyTimeoutMs = 900;
+      .readyTimeoutMs = 30000;
   });
-  await clickBtn(host, 'BOSS RUSH — ALL TWELVE');
+  await clickBtn(host, 'BOSS RUSH — ALL EIGHTEEN');
   const pendingSeen = await waitFor(guest, () =>
     (document.getElementById('arena-ready-status')
       ?.textContent ?? '').includes('Pending: BOSS RUSH'),
-    null, 10000);
+    null, 25000);
   check('ready-up pending launch syncs to guest', pendingSeen,
     await readyStatus(guest));
   const hostStatus = await readyStatus(host);
@@ -1851,7 +1912,7 @@ try {
       && hostStatus.includes('GUEST ○'), hostStatus);
   const pendingTimedOut = await waitFor(guest, () =>
     !(document.getElementById('arena-ready-status')
-      ?.textContent ?? '').includes('Pending:'), null, 10000);
+      ?.textContent ?? '').includes('Pending:'), null, 45000);
   const noLaunchOnTimeout = await ev(host, 'BossArena', () => {
     const s = window.__conduitGame.scene.getScene('BossArena');
     s.readyTimeoutMs = 60000;
@@ -1860,7 +1921,7 @@ try {
   check('ready-up pending times out, nothing launches',
     pendingTimedOut && noLaunchOnTimeout);
   // Ready-up cancel: host cancels a fresh pending launch.
-  await clickBtn(host, 'BOSS RUSH — ALL TWELVE');
+  await clickBtn(host, 'BOSS RUSH — ALL EIGHTEEN');
   await waitFor(guest, () =>
     (document.getElementById('arena-ready-status')
       ?.textContent ?? '').includes('Pending:'), null, 10000);

@@ -999,7 +999,7 @@ try {
     const menuOk = !!menu && menu.style.display !== 'none'
       && menu.getAttribute('role') === 'dialog'
       && menu.getAttribute('aria-modal') === 'true'
-      && btns.length === 60 // 44 arena (rush/daily/random5/wave4+phase3+mods6 incl. mastery-gated+custom picker12+clear/start2+practice12+bestiary/training-dummy/pb-ghost-toggle/exit/close) + 16 loadout weapon picks (no relics owned; solo = no ready-up section)
+      && btns.length === 72 // 56 arena (rush/daily/random5/wave4+phase3+mods6 incl. mastery-gated+custom picker18+clear/start2+practice18+bestiary/training-dummy/pb-ghost-toggle/exit/close) + 16 loadout weapon picks (no relics owned; solo = no ready-up section)
       && btns.every((b) => b.getBoundingClientRect().height >= 44);
     // Lobby loadout swap (Pillar 1): tap Prism Lance for Slot 1
     // in the arena menu — equips immediately, menu stays open,
@@ -1196,7 +1196,7 @@ try {
     // with a fastest time (standard terms, iFrame = no-hit),
     // persisted in the versioned save record; the panel opens
     // over the arena menu with all 43 entries, search filters,
-    // and Escape closes only the top modal. (49 entries)
+    // and Escape closes only the top modal. (55 entries)
     const saveAfterKill = JSON.parse(localStorage.getItem('webConduitSave'));
     const bestiaryRecord = saveAfterKill.flags?.bestiary?.v === 2
       && (saveAfterKill.flags.bestiary.kills?.boss9 ?? 0) >= 1
@@ -1241,7 +1241,7 @@ try {
       && !document.getElementById('boss-arena-menu');
     scene.showMenu();
     await sleep(150);
-    const bestiaryPanelOk = !!bestPanel && bestRows === 49
+    const bestiaryPanelOk = !!bestPanel && bestRows === 55
       && bestFiltered === 1 && bestFilteredKey === 'boss20'
       && bestiaryBackdropOk && bestiaryHideMenuOk
       && !!document.getElementById('boss-arena-menu')
@@ -1525,6 +1525,12 @@ try {
     const tk = await arenaBossCheck(9, 'boss22');
     const mw = await arenaBossCheck(10, 'boss23');
     const gw2 = await arenaBossCheck(11, 'boss24');
+    const ck = await arenaBossCheck(12, 'boss25');
+    const mk = await arenaBossCheck(13, 'boss26');
+    const ca = await arenaBossCheck(14, 'boss27');
+    const fh = await arenaBossCheck(15, 'boss28');
+    const sw = await arenaBossCheck(16, 'boss29');
+    const ex = await arenaBossCheck(17, 'boss30');
     // Tick + Gloam signature enemies: windup/snap rows.
     scene.time.timeScale = 1;
     const sigCheck = async (spawn, type) => {
@@ -1771,10 +1777,10 @@ try {
     scene.player.iFrame = true;
     scene.player.setPosition(300, 1080);
     scene.player.setVelocity(0, 0);
-    // Gauntlet: twelve bosses in order, best time saved at the end.
+    // Gauntlet: eighteen bosses in order, best time saved at the end.
     scene.startGauntlet();
     const order = [];
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 18; i++) {
       // Poll for the live boss (fixed sleeps flaked under load:
       // the 2200ms scene-time spawn gap is 550ms real at
       // timeScale 4 only while frames actually run).
@@ -2333,7 +2339,7 @@ try {
       && scene.currentBoss?.netType === 'boss9'
       && scene.currentBoss?.active
       && !document.getElementById('boss-arena-menu')
-      && /1\/12/.test(scene.timerText?.text ?? ''));
+      && /1\/18/.test(scene.timerText?.text ?? ''));
     scene.player.health = 999;
     scene.player.iFrame = true;
     await leaveToHome();
@@ -2531,7 +2537,7 @@ try {
       pbGhostVisualDiag,
       pbGhostDiag: `stored ${pbGhostStored1?.timeMs}ms`
         + ` ${pbGhostStored1?.x?.length} samples`,
-      cw, ll, tk, mw, gw2, tick, gloam, clapper, mirrorling, latch,
+      cw, ll, tk, mw, gw2, ck, mk, ca, fh, sw, ex, tick, gloam, clapper, mirrorling, latch,
       phaseEntry, glassCannon, overclocked, overclockedRename,
       duoSpawned, duoContinues, duoBreakdown, duoBars, duoBarsGone,
       customGauntlet, randomFive,
@@ -2548,7 +2554,7 @@ try {
       best: save.flags?.bossRushBestMs ?? 0,
     };
   });
-  for (const [name, ok] of [['menu modal with 60 44px+ buttons (arena + random5 + custom builder + wave + bestiary + terms incl. mastery mods + loadout swap + pb-ghost toggle, solo no ready-up)', ba.menuOk],
+  for (const [name, ok] of [['menu modal with 72 44px+ buttons (arena + random5 + custom builder + wave + bestiary + terms incl. mastery mods + loadout swap + pb-ghost toggle, solo no ready-up)', ba.menuOk],
       ['pb ghost toggle persists off/on in arena menu', ba.ghostToggleOff && ba.ghostToggleOn],
       ['pb ghost keys mirror PB keys (practice/rush/daily, wave none)', ba.pbGhostKeyOk],
       [`pb ghost playback visual-only (no body/netId, translucent, PB label; ${ba.pbGhostVisualDiag})`, ba.pbGhostVisualOnly],
@@ -2559,7 +2565,7 @@ try {
       ['pb ghost slower clear never overwrites', ba.pbGhostSlowerKept],
       ['pb ghost corrupt store degrades + toggle rewrites valid record', ba.pbGhostCorruptGuard],
       ['bestiary records practice kill + fastest + no-hit', ba.bestiaryRecord],
-      ['bestiary panel 49 entries, search filters, Esc closes top only', ba.bestiaryPanelOk],
+      ['bestiary panel 55 entries, search filters, Esc closes top only', ba.bestiaryPanelOk],
       ['wave survival: no modifier leak (incl. death restart), spawns, clears to wave 2, PB + kill credit saved', ba.waveOk],
       ['draft pick: 3 cards between waves, perk HUD + draft counter, modifier-free', ba.draftOk],
       [`perk effects: shield-on-kill/absorb, boss-buster x1.3, turret pulse (${ba.perkDiag})`, ba.perkEffects],
@@ -2625,6 +2631,42 @@ try {
       ['Gatewright shielded outside raised window', ba.gw2.guarded === true],
       ['Gatewright damage lands while gate raised', ba.gw2.open && ba.gw2.openHit],
       ['Gatewright edge strips recorded', ba.gw2.edge],
+      ['practice Checkerboard King spawns', ba.ck.spawned],
+      ['Checkerboard King telegraph + rows', ba.ck.tele && ba.ck.teleRows],
+      ['Checkerboard King hazard goes live', ba.ck.live],
+      ['Checkerboard King shielded outside gold window', ba.ck.guarded === true],
+      ['Checkerboard King damage lands in gold window', ba.ck.open && ba.ck.openHit],
+      ['Checkerboard King edge strips recorded', ba.ck.edge],
+      ['practice Moonkeeper spawns', ba.mk.spawned],
+      ['Moonkeeper telegraph + rows', ba.mk.tele && ba.mk.teleRows],
+      ['Moonkeeper hazard goes live', ba.mk.live],
+      ['Moonkeeper shielded outside gold window', ba.mk.guarded === true],
+      ['Moonkeeper damage lands in gold window', ba.mk.open && ba.mk.openHit],
+      ['Moonkeeper edge strips recorded', ba.mk.edge],
+      ['practice Carouselle spawns', ba.ca.spawned],
+      ['Carouselle telegraph + rows', ba.ca.tele && ba.ca.teleRows],
+      ['Carouselle hazard goes live', ba.ca.live],
+      ['Carouselle shielded outside gold window', ba.ca.guarded === true],
+      ['Carouselle damage lands in gold window', ba.ca.open && ba.ca.openHit],
+      ['Carouselle edge strips recorded', ba.ca.edge],
+      ['practice Furnace Heart spawns', ba.fh.spawned],
+      ['Furnace Heart telegraph + rows', ba.fh.tele && ba.fh.teleRows],
+      ['Furnace Heart hazard goes live', ba.fh.live],
+      ['Furnace Heart shielded outside gold window', ba.fh.guarded === true],
+      ['Furnace Heart damage lands in gold window', ba.fh.open && ba.fh.openHit],
+      ['Furnace Heart edge strips recorded', ba.fh.edge],
+      ['practice Starweaver spawns', ba.sw.spawned],
+      ['Starweaver telegraph + rows', ba.sw.tele && ba.sw.teleRows],
+      ['Starweaver hazard goes live', ba.sw.live],
+      ['Starweaver shielded outside gold window', ba.sw.guarded === true],
+      ['Starweaver damage lands in gold window', ba.sw.open && ba.sw.openHit],
+      ['Starweaver edge strips recorded', ba.sw.edge],
+      ['practice Examiner spawns', ba.ex.spawned],
+      ['Examiner telegraph + rows', ba.ex.tele && ba.ex.teleRows],
+      ['Examiner hazard goes live', ba.ex.live],
+      ['Examiner shielded outside gold window', ba.ex.guarded === true],
+      ['Examiner damage lands in gold window', ba.ex.open && ba.ex.openHit],
+      ['Examiner edge strips recorded', ba.ex.edge],
       ['clapper winds up + arc row', ba.clapper.spawned && ba.clapper.windup && ba.clapper.windupRow],
       ['clapper arc snaps + row', ba.clapper.snap && ba.clapper.snapRow],
       ['mirrorling winds up + column row', ba.mirrorling.spawned && ba.mirrorling.windup && ba.mirrorling.windupRow],
@@ -2642,9 +2684,9 @@ try {
       ['duo bars clear when one boss falls', ba.duoBarsGone],
       ['custom gauntlet picker launch + playlist PB/medal', ba.customGauntlet],
       ['random 5 seeded order shown + daily/seed PB', ba.randomFive],
-      [`gauntlet order boss9,14,15,16,17,18,19,20,21,22,23,24 (got ${ba.order.join(',')})`,
+      [`gauntlet order boss9,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30 (got ${ba.order.join(',')})`,
         JSON.stringify(ba.order) === JSON.stringify(
-          ['boss9', 'boss14', 'boss15', 'boss16', 'boss17', 'boss18', 'boss19', 'boss20', 'boss21', 'boss22', 'boss23', 'boss24'])],
+          ['boss9', 'boss14', 'boss15', 'boss16', 'boss17', 'boss18', 'boss19', 'boss20', 'boss21', 'boss22', 'boss23', 'boss24', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30'])],
       ['gauntlet best saved', ba.best > 0],
       [`sword wave passes through tile wall (maxX ${Math.round(ba.waveMaxX ?? 0)})`, ba.waveThroughWall],
       ['arena lobby loadout swap equips Prism Lance + synergy', ba.loadoutSwap],
@@ -2696,13 +2738,13 @@ try {
     await sleep(400);
     return {
       dailyBtn: labels.some((t) => t.startsWith('DAILY RUSH — ')),
-      medalLine: /GOLD 7:25\.0/.test(note)
-        && /SILVER 11:05\.0/.test(note)
-        && /BRONZE 16:40\.0/.test(note),
+      medalLine: /GOLD 11:57\.0/.test(note)
+        && /SILVER 17:52\.0/.test(note)
+        && /BRONZE 26:52\.0/.test(note),
       dailyOrderLine: note.includes('Daily order:'),
-      dailyBoss: /^boss(9|14|15|16|17|18|19|20|21|22|23|24)$/
+      dailyBoss: /^boss(9|14|15|16|17|18|19|20|21|22|23|24|25|26|27|28|29|30)$/
         .test(scene.currentBoss?.netType ?? ''),
-      dailyTimer: /^DAILY 1\/12/.test(scene.timerText?.text ?? ''),
+      dailyTimer: /^DAILY 1\/18/.test(scene.timerText?.text ?? ''),
     };
   });
   for (const [name, ok] of [['daily rush menu entry', laneF.dailyBtn],

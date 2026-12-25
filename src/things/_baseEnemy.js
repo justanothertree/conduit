@@ -210,7 +210,7 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         if (lvl <= 0) return;
         if (this.name !== 'boss' && this.name !== 'boss2' && this.name !== 'boss3' && this.name !== 'boss4'
             && this.name !== 'boss5' && this.name !== 'boss6' && this.name !== 'boss7' && this.name !== 'boss8'
-            && this.name !== 'boss9' && this.name !== 'boss10' && this.name !== 'boss11' && this.name !== 'boss12' && this.name !== 'boss13' && this.name !== 'boss14' && this.name !== 'boss15' && this.name !== 'boss16' && this.name !== 'boss17' && this.name !== 'boss18' && this.name !== 'boss19' && this.name !== 'boss20' && this.name !== 'boss21' && this.name !== 'boss22' && this.name !== 'boss23' && this.name !== 'boss24'
+            && this.name !== 'boss9' && this.name !== 'boss10' && this.name !== 'boss11' && this.name !== 'boss12' && this.name !== 'boss13' && this.name !== 'boss14' && this.name !== 'boss15' && this.name !== 'boss16' && this.name !== 'boss17' && this.name !== 'boss18' && this.name !== 'boss19' && this.name !== 'boss20' && this.name !== 'boss21' && this.name !== 'boss22' && this.name !== 'boss23' && this.name !== 'boss24' && this.name !== 'boss25' && this.name !== 'boss26' && this.name !== 'boss27' && this.name !== 'boss28' && this.name !== 'boss29' && this.name !== 'boss30'
             && this.name !== 'miniboss') return;
         const player = this.player;
         const now = this.scene?.time?.now ?? 0;

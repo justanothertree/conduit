@@ -46,9 +46,9 @@ for (const k of BESTIARY_KEYS) {
         remoteTypes.includes(k) || k === 'swarmer');
 }
 check('no duplicate keys', new Set(BESTIARY_KEYS).size === BESTIARY_KEYS.length);
-check('49 entries (24 enemies + 25 bosses)', BESTIARY.length === 49
+check('55 entries (24 enemies + 31 bosses)', BESTIARY.length === 55
     && BESTIARY.filter((e) => e.kind === 'enemy').length === 24
-    && BESTIARY.filter((e) => e.kind === 'boss').length === 25);
+    && BESTIARY.filter((e) => e.kind === 'boss').length === 31);
 for (const e of BESTIARY) {
     check(`${e.key} has name/tip/icon/color/where`,
         !!e.name && e.tip.length > 30 && !!e.icon
@@ -56,7 +56,7 @@ for (const e of BESTIARY) {
 }
 // Signature + Arena bosses named in the pillar brief.
 for (const k of ['boss19', 'boss20', 'boss21', 'cinder', 'tick', 'gloam',
-    'boss22', 'boss23', 'boss24', 'clapper', 'mirrorling', 'latch']) {
+    'boss22', 'boss23', 'boss24', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'clapper', 'mirrorling', 'latch']) {
     check(`signature entry ${k}`, BESTIARY_KEYS.includes(k));
 }
 

@@ -32,15 +32,16 @@ import { TimeTrialRecorder, TimeTrialGhost }
 // BOSS ARENA / BOSS RUSH (Part 2; Arena 2.0). One generic arena
 // reusing the existing boss classes through SpawnManager, entered
 // from the hub's BOSS ARENA portal (west hall). Practice: pick any
-// of the twelve, fight it alone (or tag-team duo), menu returns
-// on the kill. Gauntlet: the same twelve in order against a
+// of the eighteen, fight it alone (or tag-team duo), menu returns
+// on the kill. Gauntlet: the same eighteen in order against a
 // running timer, local best saved. The Clockwright + Lamplighter
 // joined as bosses eight and nine (old seven-boss best archived
 // as bossRushBest7Ms/bossRushMedal7); the Tollkeeper +
-// Mirrorwright + Gatewright joined as ten, eleven and twelve,
-// and a best set against the nine-boss rush is archived
-// (bossRushBest9Ms/bossRushMedal9) on first entry, never
-// silently compared against the longer rush.
+// Mirrorwright + Gatewright joined as ten, eleven and twelve
+// (nine-boss best archived as bossRushBest9Ms/Medal9); six
+// crazy bosses (Checkerboard King..Examiner) joined Dec 24 as
+// thirteen..eighteen, twelve-boss best archived likewise
+// (bossRushBest12Ms/Medal12), never silently compared.
 // Arena 2.0 additions: Phase Practice (jump straight into Phase
 // 2/3), opt-in challenge modifiers with separate PBs/medals, and
 // a post-fight breakdown card. See arenaMods.js for modifier
@@ -129,7 +130,7 @@ import { TimeTrialRecorder, TimeTrialGhost }
 //     while hidden. See pbGhost.js.
 //   * Medals + Daily Rush (provisional, Evan may drop): medal
 //     thresholds on any gauntlet clear, best medal persisted;
-//     Daily Rush is the same twelve in a seeded per-UTC-day order
+//     Daily Rush is the same eighteen in a seeded per-UTC-day order
 //     (deterministic like the Daily Map, no server), local best
 //     for today only. Same arena policy (relics on, mods inert,
 //     no loot) for both variants.
@@ -153,27 +154,32 @@ export const ARENA_BOSSES = [
     { key: 'boss22', method: 'spawnBoss22', label: 'THE TOLLKEEPER', hp: 540 },
     { key: 'boss23', method: 'spawnBoss23', label: 'THE MIRRORWRIGHT', hp: 560 },
     { key: 'boss24', method: 'spawnBoss24', label: 'THE GATEWRIGHT', hp: 580 },
+    { key: 'boss25', method: 'spawnBoss25', label: 'THE CHECKERBOARD KING', hp: 560 },
+    { key: 'boss26', method: 'spawnBoss26', label: 'THE MOONKEEPER', hp: 580 },
+    { key: 'boss27', method: 'spawnBoss27', label: 'THE CAROUSELLE', hp: 600 },
+    { key: 'boss28', method: 'spawnBoss28', label: 'THE FURNACE HEART', hp: 620 },
+    { key: 'boss29', method: 'spawnBoss29', label: 'THE STARWEAVER', hp: 640 },
+    { key: 'boss30', method: 'spawnBoss30', label: 'THE EXAMINER', hp: 660 },
 ];
 
-// Medal thresholds (PROVISIONAL — flagged for Evan). Twelve-boss
-// roster HP sums to 5980 (nine-boss 4300 + Tollkeeper 540 +
-// Mirrorwright 560 + Gatewright 580); thresholds scale the
-// nine-boss 5:20/8:00/12:00 by that HP ratio and round: gold
-// 7:25, silver 11:05, bronze 16:40. Retune from real clear
-// times, not this arithmetic.
+// Medal thresholds (PROVISIONAL — flagged for Evan). Eighteen-
+// boss roster HP sums to 9640 (twelve-boss 5980 + six crazy
+// 560+580+600+620+640+660); thresholds scale the twelve-boss
+// 7:25/11:05/16:40 by that HP ratio and round: gold 11:57,
+// silver 17:52, bronze 26:52. Retune from real clear times.
 export const RUSH_MEDALS = [
-    { key: 'gold', label: 'GOLD', maxMs: 445000 },
-    { key: 'silver', label: 'SILVER', maxMs: 665000 },
-    { key: 'bronze', label: 'BRONZE', maxMs: 1000000 },
+    { key: 'gold', label: 'GOLD', maxMs: 717000 },
+    { key: 'silver', label: 'SILVER', maxMs: 1072000 },
+    { key: 'bronze', label: 'BRONZE', maxMs: 1612000 },
 ];
 export function medalForMs(ms) {
     if (!Number.isFinite(ms) || ms <= 0) return null;
     return RUSH_MEDALS.find((m) => ms <= m.maxMs) ?? null;
 }
 
-// Custom/Random gauntlet medals (PROVISIONAL): the twelve-boss
+// Custom/Random gauntlet medals (PROVISIONAL): the eighteen-boss
 // thresholds scaled by the playlist's share of the full roster
-// HP (5980). A 3-boss playlist of light bosses gets a tight
+// HP (9640). A 3-boss playlist of light bosses gets a tight
 // clock; five heavies get a loose one. Retune from real clears.
 export const ROSTER_HP = ARENA_BOSSES.reduce((a, b) => a + b.hp, 0);
 export function playlistHp(order) {
@@ -372,6 +378,7 @@ export default class BossArena extends BaseGame {
     create() {
         this.migrateRoster9();
         this.migrateRoster12();
+        this.migrateRoster18();
         this.migrateOverclockedBests();
         this.readyTimeoutMs = READY_TIMEOUT_MS;
         // Challenge-modifier terms mirror onto the scene for the
@@ -637,6 +644,32 @@ export default class BossArena extends BaseGame {
             }
         }
         flags.bossRushRoster12 = true;
+        GameManager.save();
+    }
+
+    // Roster grew 12 -> 18 (six crazy bosses, Dec 24): archive
+    // the twelve-boss rush best/medal + modifier rush PBs under
+    // a 12 suffix, exactly once. Practice PBs carry over.
+    migrateRoster18() {
+        const flags = GameManager.flags;
+        if (flags.bossRushRoster18) return;
+        if (flags.bossRushBestMs > 0) {
+            flags.bossRushBest12Ms = flags.bossRushBestMs;
+            flags.bossRushBestMs = 0;
+        }
+        if (flags.bossRushMedal) {
+            flags.bossRushMedal12 = flags.bossRushMedal;
+            flags.bossRushMedal = '';
+        }
+        flags.bossRushDailyBest = null;
+        const bests = flags.bossArenaModBests ?? {};
+        for (const key of Object.keys(bests)) {
+            if (key.startsWith('rush:') || key.startsWith('daily:')) {
+                bests[`${key}:roster12`] = bests[key];
+                delete bests[key];
+            }
+        }
+        flags.bossRushRoster18 = true;
         GameManager.save();
     }
 
@@ -1162,7 +1195,7 @@ export default class BossArena extends BaseGame {
         return true;
     }
 
-    // Gauntlet variants: standard (all twelve), daily (seeded
+    // Gauntlet variants: standard (all eighteen), daily (seeded
     // order), custom (host-picked 3-5 playlist), random5 (seeded
     // daily five). All Ready-Up gated in co-op.
     startGauntlet(variant = 'standard', opts = {}) {
@@ -2695,7 +2728,7 @@ export default class BossArena extends BaseGame {
             .map((m) => `${m.label} ${fmtMs(m.maxMs)}`).join(' · ');
         const randomOrder = randomFiveOrder(todayKey);
         note.textContent = this.canPick()
-            ? `Practice one boss, rush all twelve, build a custom gauntlet, or survive endless waves. No rewards, no death penalty. Phase + modifiers below set the next fight's terms.${best ? ` Rush best ${fmtMs(best)}${bestMedal ? ` (${bestMedal.label})` : ''}.` : ''} Medals: ${medalLine}. Daily order: ${dailyRushOrder(todayKey).map((i) => ARENA_BOSSES[i].label.replace('THE ', '')).join(' → ')}. Random 5 seed R5-${todayKey}: ${randomOrder.map((i) => ARENA_BOSSES[i].label.replace('THE ', '')).join(' → ')}.`
+            ? `Practice one boss, rush all eighteen, build a custom gauntlet, or survive endless waves. No rewards, no death penalty. Phase + modifiers below set the next fight's terms.${best ? ` Rush best ${fmtMs(best)}${bestMedal ? ` (${bestMedal.label})` : ''}.` : ''} Medals: ${medalLine}. Daily order: ${dailyRushOrder(todayKey).map((i) => ARENA_BOSSES[i].label.replace('THE ', '')).join(' → ')}. Random 5 seed R5-${todayKey}: ${randomOrder.map((i) => ARENA_BOSSES[i].label.replace('THE ', '')).join(' → ')}.`
             : 'The host picks the boss — yours arrives synced. '
                 + 'Rush, gauntlet and Duo launches wait for your '
                 + 'ready-up below.';
@@ -2734,7 +2767,7 @@ export default class BossArena extends BaseGame {
                     lastPractice.phase ?? 1,
                     lastPractice.mods ?? []), true);
         }
-        btn(`BOSS RUSH — ALL TWELVE${best ? ` (best ${fmtMs(best)})` : ''}`,
+        btn(`BOSS RUSH — ALL EIGHTEEN${best ? ` (best ${fmtMs(best)})` : ''}`,
             () => this.startGauntlet(), true);
         btn(`DAILY RUSH — ${todayKey}${dailyBestMs ? ` (best ${fmtMs(dailyBestMs)})` : ''}`,
             () => this.startGauntlet('daily'), true);

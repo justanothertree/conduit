@@ -151,6 +151,18 @@ const DEFAULT_FLAGS = {
     boss23LootDropped: false,
     boss24RewardPaid: false,
     boss24LootDropped: false,
+    boss25RewardPaid: false,
+    boss25LootDropped: false,
+    boss26RewardPaid: false,
+    boss26LootDropped: false,
+    boss27RewardPaid: false,
+    boss27LootDropped: false,
+    boss28RewardPaid: false,
+    boss28LootDropped: false,
+    boss29RewardPaid: false,
+    boss29LootDropped: false,
+    boss30RewardPaid: false,
+    boss30LootDropped: false,
     bonusCard: 0,
     bossRushBestMs: 0, // Boss Arena gauntlet local best (ms, 12-boss roster)
     bossRushMedal: '', // best Boss Rush medal: ''|bronze|silver|gold
@@ -174,6 +186,11 @@ const DEFAULT_FLAGS = {
     bossRushRoster12: false,
     bossRushBest9Ms: 0,
     bossRushMedal9: '',
+    // Roster growth 12 -> 18 (Checkerboard King..Examiner):
+    // the 12-boss best/medal archive here on first arena entry.
+    bossRushRoster18: false,
+    bossRushBest12Ms: 0,
+    bossRushMedal12: '',
     // Challenge-modifier / phase-practice PBs: key -> {ms, medal}.
     // Keys are BossArena-built (mode:boss:phase:modcombo).
     bossArenaModBests: {},
@@ -537,6 +554,18 @@ function sanitizeFlags(v) {
         boss23LootDropped: v.boss23LootDropped === true,
         boss24RewardPaid: v.boss24RewardPaid === true,
         boss24LootDropped: v.boss24LootDropped === true,
+        boss25RewardPaid: v.boss25RewardPaid === true,
+        boss25LootDropped: v.boss25LootDropped === true,
+        boss26RewardPaid: v.boss26RewardPaid === true,
+        boss26LootDropped: v.boss26LootDropped === true,
+        boss27RewardPaid: v.boss27RewardPaid === true,
+        boss27LootDropped: v.boss27LootDropped === true,
+        boss28RewardPaid: v.boss28RewardPaid === true,
+        boss28LootDropped: v.boss28LootDropped === true,
+        boss29RewardPaid: v.boss29RewardPaid === true,
+        boss29LootDropped: v.boss29LootDropped === true,
+        boss30RewardPaid: v.boss30RewardPaid === true,
+        boss30LootDropped: v.boss30LootDropped === true,
         // Daily bonus card claim stamp (a midnight timestamp, Home.js
         // spawnBonusCard): without it the daily CardDaily respawned on
         // every reload and could be claimed once per boot. A finite
@@ -569,6 +598,9 @@ function sanitizeFlags(v) {
         bossRushRoster12: v.bossRushRoster12 === true,
         bossRushBest9Ms: Number.isFinite(v.bossRushBest9Ms) ? Math.max(0, Math.min(v.bossRushBest9Ms, 86400000)) : 0,
         bossRushMedal9: ['bronze', 'silver', 'gold'].includes(v.bossRushMedal9) ? v.bossRushMedal9 : '',
+        bossRushRoster18: v.bossRushRoster18 === true,
+        bossRushBest12Ms: Number.isFinite(v.bossRushBest12Ms) ? Math.max(0, Math.min(v.bossRushBest12Ms, 86400000)) : 0,
+        bossRushMedal12: ['bronze', 'silver', 'gold'].includes(v.bossRushMedal12) ? v.bossRushMedal12 : '',
         bossArenaModBests: sanitizeArenaModBests(v.bossArenaModBests),
         bestiary: sanitizeBestiary(v.bestiary),
     };

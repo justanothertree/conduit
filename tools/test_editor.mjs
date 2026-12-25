@@ -64,7 +64,8 @@ for (const name of paletteNames) {
 for (const label of ['Bellcrab', 'Strider', 'Spool', 'Cinder', 'Tick', 'Gloam',
   'Clapper', 'Mirrorling', 'Latch',
   'Glasswright', 'Clockwright', 'Lamplighter', 'Tollkeeper',
-  'Mirrorwright', 'Gatewright', 'Loomweaver',
+  'Mirrorwright', 'Gatewright', 'Checkerboard King', 'Moonkeeper',
+  'Carouselle', 'Furnace Heart', 'Starweaver', 'Examiner', 'Loomweaver',
   'Floodwarden', 'Bellwright', 'Orrery', 'Counterweight', 'Sniper',
   'Sunman']) {
   ok(palette.some((p) => p.label === label), `${label} browsable by label`);
@@ -95,6 +96,9 @@ ok(enemySet.has('spawnBoss22') && enemySet.has('spawnBoss23')
   && enemySet.has('spawnBoss24') && enemySet.has('spawnClapper')
   && enemySet.has('spawnMirrorling') && enemySet.has('spawnLatch'),
   'Tollkeeper/Mirrorwright/Gatewright + signatures banned in race maps');
+ok(['spawnBoss25','spawnBoss26','spawnBoss27','spawnBoss28','spawnBoss29','spawnBoss30']
+  .every((n) => enemySet.has(n)),
+  'six crazy bosses banned in race maps');
 
 // Start clearance wiring: cursor and spawn starts in EditorLevel
 // must go through the clearance helper (the browser loop below

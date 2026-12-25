@@ -371,7 +371,7 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     'daily rush seed is namespaced per UTC date');
   const orderFor = (dateKey) => {
     const rng = seedRng(`boss-rush-daily-${dateKey}`);
-    const order = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    const order = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
     for (let i = order.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
       [order[i], order[j]] = [order[j], order[i]];
@@ -381,8 +381,8 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
   for (const d of ['2026-12-19', '2026-12-20', '2027-01-01']) {
     const o = orderFor(d);
     ok(JSON.stringify([...o].sort((a, b) => a - b))
-      === '[0,1,2,3,4,5,6,7,8,9,10,11]',
-      `daily rush order ${d} is a permutation of the twelve`);
+      === '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17]',
+      `daily rush order ${d} is a permutation of the eighteen`);
     ok(JSON.stringify(o) === JSON.stringify(orderFor(d)),
       `daily rush order ${d} is deterministic`);
   }
@@ -390,8 +390,8 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     !== JSON.stringify(orderFor('2026-12-20')),
     'daily rush order changes with the UTC day');
   // Provisional medal thresholds (Evan may retune/drop).
-  for (const [key, ms] of [['gold', 445000], ['silver', 665000],
-      ['bronze', 1000000]]) {
+  for (const [key, ms] of [['gold', 717000], ['silver', 1072000],
+      ['bronze', 1612000]]) {
     ok(arenaSrc.includes(`key: '${key}', label: '${key.toUpperCase()}', maxMs: ${ms}`),
       `rush medal ${key} threshold ${ms}ms`);
   }

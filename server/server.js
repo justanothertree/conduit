@@ -566,9 +566,9 @@ io.on('connection', (socket) => {
   // Enemy types allowed to carry constructs rows (see below).
   const CONSTRUCT_TYPES = new Set(['boss4', 'boss5', 'boss6', 'boss7', 'boss8',
     'boss9', 'boss10', 'boss11', 'boss12', 'boss13', 'boss14', 'percher',
-    'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam', 'boss22', 'clapper', 'boss23', 'mirrorling', 'boss24', 'latch']);
+    'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam', 'boss22', 'clapper', 'boss23', 'mirrorling', 'boss24', 'latch', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30']);
   // Highest row state per type (default 0-2); mirrors NetworkManager.
-  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2, boss22: 1, clapper: 4, boss23: 1, mirrorling: 2, boss24: 1, latch: 2 };
+  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2, boss22: 1, clapper: 4, boss23: 1, mirrorling: 2, boss24: 1, latch: 2, boss25: 1, boss26: 1, boss27: 1, boss28: 1, boss29: 1, boss30: 1 };
   const ENEMY_STATE_FIELDS = ['netId', 'type', 'x', 'y', 'vx', 'vy', 'hp', 'alive',
     'dir', 'flip', 'solid', 'shieldDown', 'tele', 'constructs', 'surge'];
   socket.on('enemyStateRequest', (payload) => {
@@ -989,10 +989,10 @@ io.on('connection', (socket) => {
   const arenaNum = (v, max) => (Number.isFinite(v)
     ? Math.max(0, Math.min(Math.round(v), max)) : null);
   const arenaOrder = (v) => {
-    if (!Array.isArray(v) || v.length < 1 || v.length > 12) return null;
+    if (!Array.isArray(v) || v.length < 1 || v.length > 18) return null;
     const out = [];
     for (const n of v) {
-      if (!Number.isInteger(n) || n < 0 || n > 11) return null;
+      if (!Number.isInteger(n) || n < 0 || n > 17) return null;
       if (out.includes(n)) return null;
       out.push(n);
     }
@@ -1033,7 +1033,7 @@ io.on('connection', (socket) => {
       label, runId, phase, dateKey, seed: seed || null };
   };
   const arenaSplits = (v) => {
-    if (!Array.isArray(v) || v.length > 12) return null;
+    if (!Array.isArray(v) || v.length > 18) return null;
     const out = [];
     for (const sp of v) {
       const label = arenaStr(sp?.label ?? '', 48);

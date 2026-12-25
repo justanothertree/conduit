@@ -34,6 +34,12 @@ import Clapper from "./enemyClapper.js"
 import Boss23 from "./enemyBoss23.js"
 import Mirrorling from "./enemyMirrorling.js"
 import Boss24 from "./enemyBoss24.js"
+import Boss25 from "./enemyBoss25.js"
+import Boss26 from "./enemyBoss26.js"
+import Boss27 from "./enemyBoss27.js"
+import Boss28 from "./enemyBoss28.js"
+import Boss29 from "./enemyBoss29.js"
+import Boss30 from "./enemyBoss30.js"
 import Latch from "./enemyLatch.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
@@ -146,6 +152,12 @@ const GROUP_DEFS = [
     ['mirrorlingGroup', Mirrorling, {}, 'enemyHit', true, true],
     // Gatewright floats on its chains like the Mirrorwright.
     ['boss24Group', Boss24, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss25Group', Boss25, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss26Group', Boss26, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss27Group', Boss27, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss28Group', Boss28, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss29Group', Boss29, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss30Group', Boss30, { allowGravity: false }, 'enemyHit', true, false],
     // Latch: gravity ground enemy, walls on so it plants on floors.
     ['latchGroup', Latch, {}, 'enemyHit', true, true],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
@@ -218,6 +230,12 @@ const REMOTE_SPAWNS = [
     ['boss23', 'spawnBoss23', false],
     ['mirrorling', 'spawnMirrorling', true],
     ['boss24', 'spawnBoss24', false],
+    ['boss25', 'spawnBoss25', false],
+    ['boss26', 'spawnBoss26', false],
+    ['boss27', 'spawnBoss27', false],
+    ['boss28', 'spawnBoss28', false],
+    ['boss29', 'spawnBoss29', false],
+    ['boss30', 'spawnBoss30', false],
     ['latch', 'spawnLatch', true],
     ['miniboss', 'spawnMiniboss', false],
 ];
@@ -664,6 +682,24 @@ export default class SpawnManager {
     // The Gatewright (Boss Arena/editor: gapped gate bands + raised-gate window, no relic).
     spawnBoss24(x, y, obj, isRemote = false, id = null) {
         return this._spawnBoss(this.boss24Group, 'boss24', x, y, obj, Boss24.MAX_HEALTH, 'boss24RewardPaid', isRemote, id);
+    }
+    spawnBoss25(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss25Group, 'boss25', x, y, obj, Boss25.MAX_HEALTH, 'boss25RewardPaid', isRemote, id);
+    }
+    spawnBoss26(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss26Group, 'boss26', x, y, obj, Boss26.MAX_HEALTH, 'boss26RewardPaid', isRemote, id);
+    }
+    spawnBoss27(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss27Group, 'boss27', x, y, obj, Boss27.MAX_HEALTH, 'boss27RewardPaid', isRemote, id);
+    }
+    spawnBoss28(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss28Group, 'boss28', x, y, obj, Boss28.MAX_HEALTH, 'boss28RewardPaid', isRemote, id);
+    }
+    spawnBoss29(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss29Group, 'boss29', x, y, obj, Boss29.MAX_HEALTH, 'boss29RewardPaid', isRemote, id);
+    }
+    spawnBoss30(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss30Group, 'boss30', x, y, obj, Boss30.MAX_HEALTH, 'boss30RewardPaid', isRemote, id);
     }
 
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —

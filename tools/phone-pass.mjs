@@ -387,8 +387,8 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     await page.waitForTimeout(300);
     const bestiaryRows = await page.evaluate(() =>
       document.querySelectorAll('#bestiary-panel [data-bestiary-key]').length);
-    if (bestiaryRows !== 49) {
-      fail(D, 'bestiary', `expected 49 entries, saw ${bestiaryRows}`);
+    if (bestiaryRows !== 55) {
+      fail(D, 'bestiary', `expected 55 entries, saw ${bestiaryRows}`);
     }
     // Search input >=16px or iOS Safari auto-zooms on focus.
     const bestSearchFont = await page.evaluate(() => {
@@ -773,7 +773,7 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
           && (menu?.textContent ?? '').includes('Mastery:'),
       };
     });
-    if (customMenu.picks !== 12 || !customMenu.seedShown
+    if (customMenu.picks !== 18 || !customMenu.seedShown
         || !customMenu.start || !customMenu.overclocked
         || !customMenu.masteryMods) {
       fail(D, 'boss-arena-custom',
@@ -790,7 +790,8 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
         splits: ['SNIPER', 'COUNTERWEIGHT', 'FLOODWARDEN',
           'BELLWRIGHT', 'ORRERY', 'LOOMWEAVER', 'GLASSWRIGHT',
           'CLOCKWRIGHT', 'LAMPLIGHTER', 'TOLLKEEPER',
-          'MIRRORWRIGHT', 'GATEWRIGHT']
+          'MIRRORWRIGHT', 'GATEWRIGHT', 'CHECKERBOARD KING',
+          'MOONKEEPER', 'CAROUSELLE', 'FURNACE HEART', 'STARWEAVER', 'EXAMINER']
           .map((label) => ({ label, ms: 35000 })),
         damageTaken: 0, hitsLanded: 123,
         medal: { key: 'gold', label: 'GOLD' }, isBest: true,
