@@ -28,10 +28,10 @@
 
 export const PB_GHOST_STORAGE_KEY = 'conduit-pb-ghosts';
 export const PB_GHOST_VERSION = 1;
-// 20 minutes at the recorder's 10Hz: a twelve-boss Rush PB can
-// legitimately run past the world levels' 6-minute cap
-// (TRIAL_MAX_SAMPLES), and a capped recording is never saved.
-export const PB_GHOST_MAX_SAMPLES = 12000;
+// 30 minutes at the recorder's 10Hz: the 18-boss Bronze
+// threshold is 26:52, and a capped recording is never saved,
+// so the cap must clear a full Rush PB with room to spare.
+export const PB_GHOST_MAX_SAMPLES = 18000;
 export const PB_GHOST_MAX_ENTRIES = 40;
 export const PB_GHOST_MAX_DAILY_DATES = 7; // per dated family
 export const PB_GHOST_MAX_BYTES = 1500000; // ~JSON chars, soft cap

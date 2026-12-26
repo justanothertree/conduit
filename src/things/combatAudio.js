@@ -76,7 +76,18 @@ function ensureGraph(scene) {
         const dest = scene.sound.destination ?? ctx.destination;
         masterGain.connect(dest);
     }
-    if (ctx.state === 'suspended') ctx.resume?.()?.catch?.(() => {});
+    if (ctx.state !== 'running') {
+        // Only suspended/interrupted can be resumed; anything
+        // else (closed, or a state we don't know) drops the cue.
+        // Scheduling voices on a non-running context pinned the
+        // voice cap (onended never fires) and queued cues to
+        // play stale later.
+        if (ctx.state === 'suspended'
+            || ctx.state === 'interrupted') {
+            ctx.resume?.()?.catch?.(() => {});
+        }
+        return null;
+    }
     return ctx;
 }
 

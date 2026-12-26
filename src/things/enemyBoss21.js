@@ -355,8 +355,16 @@ export default class Boss21 extends BaseEnemy {
         const g = this.edgeG;
         g.clear();
         const view = this.scene.cameras.main.worldView;
-        const left = pools.some((p) => p.x + p.r < view.x + 8);
-        const right = pools.some(
+        // Suppress horizontal chevrons when any safe pool is
+        // already on-screen: on portrait phones another pool
+        // off-screen flashed "get in the light" while the
+        // player was already standing in a visible safe pool.
+        const anyOnScreen = pools.some((p) =>
+            p.x + p.r >= view.x + 8
+            && p.x - p.r <= view.x + view.width - 8);
+        const left = !anyOnScreen
+            && pools.some((p) => p.x + p.r < view.x + 8);
+        const right = !anyOnScreen && pools.some(
             (p) => p.x - p.r > view.x + view.width - 8);
         const top = false;
         const bottom = floorY - Boss21.POOL_H > view.y + view.height - 8;

@@ -848,7 +848,7 @@ export const WIRE_ENEMY_TYPES = [
 ];
 export const WIRE_BOSS_TYPES = [
     'boss', 'miniboss',
-    ...Array.from({ length: 23 }, (_, i) => `boss${i + 2}`),
+    ...Array.from({ length: 29 }, (_, i) => `boss${i + 2}`),
 ];
 const WIRE_ENEMY_SET = new Set(WIRE_ENEMY_TYPES);
 const WIRE_BOSS_SET = new Set(WIRE_BOSS_TYPES);

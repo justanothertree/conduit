@@ -71,6 +71,12 @@ const ICON_PATHS = {
     tollkeeper: 'M18 2h12v6H18z M24 8c9 0 15 7 16 20l4 10H4l4-10c1-13 7-20 16-20z M17 40a7 7 0 1 0 14 0 7 7 0 0 0-14 0z',
     mirrorwright: 'M24 2c9 0 16 10 16 22S33 46 24 46 8 36 8 24 15 2 24 2z M15 38L35 10l3 3L18 41z',
     gatewright: 'M6 4h36v6H6z M8 10h6v34H8z M34 10h6v34h-6z M18 10h4v24l-2 6-2-6z M26 10h4v24l-2 6-2-6z',
+    checkerking: 'M14 14l4-8 6 6 6-6 4 8z M12 18h24v6H12z M14 28h8v8h-8z M26 28h8v8h-8z M14 40h20v4H14z',
+    moonkeeper: 'M32 4a20 20 0 1 0 12 32A16 16 0 0 1 32 4z M36 10l2 5 5 2-5 2-2 5-2-5-5-2 5-2z',
+    carouselle: 'M24 4l14 10H10z M22 14h4v26h-4z M10 40h28v4H10z M14 18h4v10h-4z M30 18h4v10h-4z',
+    furnaceheart: 'M24 44S8 32 8 20a9 9 0 0 1 16-6 9 9 0 0 1 16 6c0 12-16 24-16 24z M24 34c-4-4-6-7-6-10a6 6 0 0 1 12 0c0 3-2 6-6 10z',
+    starweaver: 'M24 4l4 12 12-4-8 10 10 8-13 1 3 12-8-10-8 10 3-12-13-1 10-8-8-10 12 4z',
+    examiner: 'M24 8l20 8-20 8L4 16z M14 22v10c0 4 20 4 20 0V22l-10 4z M42 18v12h4V18z',
 };
 
 function silhouette(entry, felled) {

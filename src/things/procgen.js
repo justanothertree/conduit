@@ -880,8 +880,7 @@ export function generateProcMap(seed) {
     // below (unavoidable damage / respawn over the shaft).
     const dropSpan = isExitCell ? spanX(DROP_U, dir) : null;
     if (dropSpan && !authoredCell) {
-      slots = slots.filter(([kind, sx]) =>
-        kind === 'T' || !inSpan(sx, dropSpan));
+      slots = slots.filter(([kind, sx]) => !inSpan(sx, dropSpan));
     }
 
     // Warm-up stays calm even in denser starting biomes
@@ -1108,7 +1107,26 @@ export function generateProcMap(seed) {
         add(extra, ox + sx, oy + sy - 1);
       } else if (kind === 'T') {
         for (let i = 0; i < 3; i++) {
-          add('spawnCoin', ox + sx + dir * i * 2, oy + sy,
+          // Clamp into the playable interior (2-tile outer
+          // shell) and off solid tiles: on edge chunks the
+          // third coin could land inside the shell wall.
+          let cx = Math.max(2, Math.min(W - 3,
+            ox + sx + dir * i * 2));
+          const cy = oy + sy;
+          if (walls[cy * W + cx]) {
+            // Walk back toward the slot anchor for open space.
+            let placed = false;
+            for (let d = 1; d <= 6 && !placed; d++) {
+              for (const cand of [cx - dir * d, cx + dir * d]) {
+                if (cand >= 2 && cand <= W - 3
+                    && !walls[cy * W + cand]) {
+                  cx = cand; placed = true; break;
+                }
+              }
+            }
+            if (!placed) continue;
+          }
+          add('spawnCoin', cx, cy,
             [prop('float', 'bool', true)]);
         }
       } else if (kind === 'H') {
@@ -1609,6 +1627,7 @@ export function auditProcMap(map, seed) {
   let hazardsOnRoute = 0;
   let platformOverHazard = 0;
   let threatsOverShaft = 0;
+  let coinsInSolid = 0;
   for (const o of objects) {
     const { tx, ty, col, row } = cellOf(o);
     const cell = perCell.get(`${row},${col}`);
@@ -1621,6 +1640,7 @@ export function auditProcMap(map, seed) {
         && inSpan(tx - col * CHUNK_W, spanX(DROP_U, routeCell.dir))) {
       threatsOverShaft++;
     }
+    if (o.name === 'spawnCoin' && solid(tx, ty)) coinsInSolid++;
     if (enemyNames.has(o.name)) {
       cell.enemy++;
       cell.types.add(o.name);
@@ -1797,6 +1817,7 @@ export function auditProcMap(map, seed) {
     hazardsOnRoute,
     platformOverHazard,
     threatsOverShaft,
+    coinsInSolid,
     corridorBlocked,
     checkpoints: checkpoints.length,
     checkpointsOrdered,

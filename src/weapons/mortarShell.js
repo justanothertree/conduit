@@ -234,11 +234,12 @@ export default class MortarShell extends WeaponProjectile {
         this._teleDraw = draw;
         scene.events.on('update', draw);
         draw();
-        scene.time.delayedCall(MORTAR.armMs, () => this._detonate(1));
+        this._armTimer = scene.time.delayedCall(MORTAR.armMs,
+            () => this._detonate(1));
     }
 
     _detonate(mult) {
-        if (this.detonated) return;
+        if (!this.active || !this.scene || this.detonated) return;
         this.detonated = true;
         const scene = this.scene;
         const x = this.x, y = this.y;
@@ -291,6 +292,13 @@ export default class MortarShell extends WeaponProjectile {
     }
 
     destroy() {
+        // Cancel both timers: a remote echomortarBoom can destroy
+        // a visualOnly shell while its arm timer is still pending;
+        // firing into a destroyed shell threw.
+        this.scene?.time?.removeEvent(this._fuse);
+        this.scene?.time?.removeEvent(this._armTimer);
+        this._fuse = null;
+        this._armTimer = null;
         if (this._teleDraw) {
             this.scene?.events?.off('update', this._teleDraw);
             this._teleDraw = null;

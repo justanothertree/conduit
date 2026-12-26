@@ -428,6 +428,7 @@ export default class BossArena extends BaseGame {
                 }
                 clearReadyState();
                 readyState.hostPlaylist = null;
+                guestRun?.pbGhost?.cancel();
                 guestRun = null;
             }
             // Leaving the arena ends the run, however we leave
@@ -438,7 +439,7 @@ export default class BossArena extends BaseGame {
             // shutdown event carries no next-scene data (restart
             // and start('Home') both queue a bare stop), so the
             // flag is the discriminator.
-            if (!run?.resuming) run = null;
+            if (!run?.resuming) { run?.pbGhost?.cancel(); run = null; }
             if (snapshot) {
                 GameManager.power.money = snapshot.money;
                 GameManager.stats.health = snapshot.health;
@@ -471,9 +472,9 @@ export default class BossArena extends BaseGame {
 
         // Fresh entry (hub portal / menu exit last time) clears a
         // stale run; only a death-restart resumes it.
-        if (run && !run.resuming) run = null;
+        if (run && !run.resuming) { run.pbGhost?.cancel(); run = null; }
         if (run) run.resuming = false;
-        if (guestRun && !guestRun.resuming) guestRun = null;
+        if (guestRun && !guestRun.resuming) { guestRun.pbGhost?.cancel(); guestRun = null; }
         if (guestRun) guestRun.resuming = false;
         // Flag the resume when the death restart actually
         // initiates, not at death: Died() only shows the
@@ -955,6 +956,7 @@ export default class BossArena extends BaseGame {
             return;
         }
         if (data.kind === 'launch') {
+            guestRun?.pbGhost?.cancel();
             guestRun = {
                 ...data.launch, startedAt: performance.now(),
                 wave: 1, resuming: false, perks: {},
@@ -984,6 +986,7 @@ export default class BossArena extends BaseGame {
             if (data.launch.runId === lastGuestBreakdownRunId) return;
             lastGuestBreakdownRunId = data.launch.runId;
             const guestPbGhost = guestRun?.pbGhost ?? null;
+            guestRun?.pbGhost?.cancel();
             guestRun = null;
             clearReadyState();
             // Co-op clear, co-op credit: record my own local PB
@@ -1178,6 +1181,7 @@ export default class BossArena extends BaseGame {
         this.applyModTerms();
         this.clearWavePerks();
         this.hideBreakdown();
+        run?.pbGhost?.cancel();
         run = {
             mode: 'practice', variant: 'standard', order: [index],
             index: 0, startedAt: performance.now(),
@@ -1254,6 +1258,7 @@ export default class BossArena extends BaseGame {
         this.applyModTerms();
         this.clearWavePerks();
         this.hideBreakdown();
+        run?.pbGhost?.cancel();
         run = {
             mode: 'gauntlet', variant, order,
             index: 0, startedAt: performance.now(),
@@ -1308,6 +1313,7 @@ export default class BossArena extends BaseGame {
             runId: opts.runId ?? newRunId(),
             label: 'WAVE SURVIVAL',
         };
+        run?.pbGhost?.cancel();
         run = {
             mode: 'wave', variant: 'wave', order: [], index: 0,
             wave: 1, queue: [], between: false, spawnCursor: 0,
@@ -1976,6 +1982,7 @@ export default class BossArena extends BaseGame {
             this.sendBreakdown('breakdown', {
                 launch: run.spec, ...card, medalKey: null,
             });
+            run?.pbGhost?.cancel();
             run = null;
             this.time.delayedCall(1200, () => this.showMenu());
             return;
@@ -2034,6 +2041,7 @@ export default class BossArena extends BaseGame {
                 launch: run.spec, ...card,
                 medalKey: medal?.key ?? null,
             });
+            run?.pbGhost?.cancel();
             run = null;
             this.time.delayedCall(1600, () => this.showMenu());
             return;
@@ -2371,6 +2379,8 @@ export default class BossArena extends BaseGame {
     }
 
     exitToHub() {
+        run?.pbGhost?.cancel();
+        guestRun?.pbGhost?.cancel();
         run = null;
         guestRun = null;
         clearReadyState();
@@ -3005,6 +3015,13 @@ export default class BossArena extends BaseGame {
                 + def.label;
             b.setAttribute('aria-pressed',
                 pos >= 0 ? 'true' : 'false');
+            // Full playlist: unpicked bosses silently no-op on
+            // tap — say so to assistive tech (locked-modifier
+            // precedent below: aria-disabled, stays focusable).
+            if (pos < 0 && selectedPlaylist.length >= 5) {
+                b.setAttribute('aria-disabled', 'true');
+                b.style.opacity = '0.55';
+            }
             b.style.cssText = [
                 'min-height:48px', 'padding:8px 6px',
                 'box-sizing:border-box', 'min-width:0',
@@ -3063,7 +3080,10 @@ export default class BossArena extends BaseGame {
             + (pb ? ` (best ${fmtMs(pb.ms)})` : ''),
             () => { if (valid) this.startCustomGauntlet(); }, true);
         startBtn.id = 'arena-custom-start';
-        if (!valid) startBtn.style.opacity = '0.55';
+        if (!valid) {
+            startBtn.style.opacity = '0.55';
+            startBtn.setAttribute('aria-disabled', 'true');
+        }
     }
 
     buildTermsSection(panel) {

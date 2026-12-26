@@ -431,6 +431,17 @@ try {
     let guardedHit = null;
     let stuckHit = null;
     if (boss) {
+      // Record tele from inside preUpdate: 400ms polls can step
+      // over the whole telegraph at headless frame rates.
+      const origPre = boss.preUpdate.bind(boss);
+      boss.preUpdate = (tt, dd) => {
+        origPre(tt, dd);
+        if (boss.mode === 'tele') {
+          sawTele = true;
+          const rows = boss.netConstructs();
+          if (rows.length === 1 && rows[0][3] === 0) teleRow = true;
+        }
+      };
       const hp0 = boss.health;
       guardedHit = boss.TakeDamage(0, 0, 10, 0, false, false) === false
         && boss.health === hp0;
@@ -2154,10 +2165,23 @@ try {
         await sleep(50);
       }
     }
+    // Pin the anchor live + pulse-ready for the swing: at
+    // timeScale 4 its 4s life is ~1s real, and a slow frame
+    // can expire it between the stale check and sword contact
+    // (drop = sword only). Assertion below is unchanged.
+    for (const a of scene._voltaicAnchors?.values() ?? []) {
+      a.expiresAt = scene.time.now + 10000;
+      a.lastPulseAt = 0;
+    }
     const hpBeforePulse = dummy.health;
     const expectPulse = sword2.damage() + 3 * coil.damage() / 4;
     sword2.fire(aimAt(900, 1070));
-    await sleep(400);
+    // Poll for the pulse: a fixed 400ms window misses it when
+    // headless frames crawl (sword landed, pulse still queued).
+    for (let i = 0; i < 40
+        && hpBeforePulse - dummy.health < expectPulse - 0.01; i++) {
+      await sleep(100);
+    }
     const coilPulse = hpBeforePulse - dummy.health
       >= expectPulse - 0.01;
     const coilDiag = `plant ${coilPlant} arc ${coilArc}`
@@ -2222,6 +2246,8 @@ try {
     // --- Pillar 2: Echo Mortar bounce / arm / ring / echo ---
     const mortar = scene.player.equipWeapon('echomortar', 0);
     dummy.health = 999;
+    let sawBounce = false, sawArmed = false, mortarDrops = new Set();
+    let minHpM = dummy.health;
     const pinMortar = () => {
       scene.player.setPosition(300, 1080); scene.player.setVelocity(0, 0);
       const shell = [...scene.weaponGroup.getChildren()]
@@ -2229,15 +2255,23 @@ try {
       if (shell) {
         dummy.setPosition(shell.x, 1080); dummy.setVelocity(0, 0);
       }
+      // Record drops per frame, not per 50ms poll: at
+      // timeScale 4 the ring and echo (+550ms game) can both
+      // land inside one poll window and merge into one drop.
+      if (dummy.health < minHpM) {
+        minHpM = dummy.health;
+        mortarDrops.add(Math.round(minHpM * 10));
+      }
     };
     scene.events.on('update', pinMortar);
     const hpMortar0 = dummy.health;
     mortar.fire(aimAt(900, 1070));
     const shell1 = [...scene.weaponGroup.getChildren()]
       .find((o) => o.active && 'bounces' in o && 'armed' in o);
-    let sawBounce = false, sawArmed = false, mortarDrops = new Set();
-    let minHpM = dummy.health;
-    for (let i = 0; i < 140; i++) {
+    // 300x50ms: at headless game-speed the echo ring (+550ms
+    // game time after the first ring) can land past a 7s real
+    // window; the loop breaks as soon as both drops land.
+    for (let i = 0; i < 300; i++) {
       await sleep(50);
       if (shell1?.bounces >= 1) sawBounce = true;
       if (shell1?.armed) sawArmed = true;

@@ -320,6 +320,14 @@ console.log('editor studio (wiring/encounter/biome/flow):');
   passed++; console.log('  ok wire enemy types mirror editorTools<->server');
   assert.deepEqual([...serverWireBosses].sort(), [...WIRE_BOSS_TYPES].sort());
   passed++; console.log('  ok wire boss types mirror editorTools<->server');
+  for (const b of ['boss25', 'boss26', 'boss27', 'boss28',
+      'boss29', 'boss30']) {
+    ok(WIRE_BOSS_TYPES.includes(b) && serverWireBosses.has(b),
+      `wire boss types include ${b} (editor + server)`);
+    ok(!parseEncounterWaves(b).error
+      && !serverParseWaves(b).error,
+      `encounter waves accept ${b} (editor + server)`);
+  }
   ok(categories.Puzzle.includes('spawnSpawner')
     && categories.Puzzle.includes('spawnAmbushTrigger')
     && categories.Puzzle.includes('spawnEncounterZone'),

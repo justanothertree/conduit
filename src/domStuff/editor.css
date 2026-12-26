@@ -356,3 +356,12 @@
   box-sizing: border-box;
 }
 #conduit-editor .ed-flow[hidden] { display: none; }
+
+/* Keyboard focus must be visible in the editor too — same gold
+   ring as the modal panels (bestiary/community/inventory). */
+#conduit-editor button:focus-visible,
+#conduit-editor input:focus-visible,
+#conduit-editor select:focus-visible {
+  outline: 3px solid #ffd76a;
+  outline-offset: 2px;
+}

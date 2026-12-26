@@ -98,6 +98,9 @@ export default class ProceduralLevel extends BaseGame {
             for (const f of SNAPSHOT_FIELDS) {
                 GameManager[f] = JSON.parse(JSON.stringify(preRunSnapshot[f]));
             }
+            // Clear it: the next procedural run must snapshot
+            // fresh state, not restore this stale one.
+            preRunSnapshot = null;
             GameManager.saveSuppressed = false;
             GameManager.save();
         });

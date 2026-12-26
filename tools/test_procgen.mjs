@@ -231,6 +231,8 @@ for (let seed = 1; seed <= 500; seed++) {
   ok(audit.dropAlignments === arch.rows - 1
     && audit.straySlabGaps === 0 && audit.corridorBlocked === 0,
   `seed ${seed} drop shafts aligned, corridor clear`);
+  ok(audit.coinsInSolid === 0,
+    `seed ${seed} zero treasure coins in solid walls (${audit.coinsInSolid})`);
   // Set-pieces + loops placed per archetype plan, wiring matched.
   ok(audit.setPieces.doors
       === arch.gates + arch.ambushes + arch.timed

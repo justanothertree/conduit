@@ -49,7 +49,11 @@ check('no duplicate keys', new Set(BESTIARY_KEYS).size === BESTIARY_KEYS.length)
 check('55 entries (24 enemies + 31 bosses)', BESTIARY.length === 55
     && BESTIARY.filter((e) => e.kind === 'enemy').length === 24
     && BESTIARY.filter((e) => e.kind === 'boss').length === 31);
+const panelSrc = readFileSync(
+    new URL('../src/domStuff/bestiaryPanel.js', import.meta.url), 'utf8');
 for (const e of BESTIARY) {
+    check(`${e.key} icon has a path (no duck fallback)`,
+        new RegExp(`(^|\\s)'?${e.icon}'?:\\s*'M`, 'm').test(panelSrc));
     check(`${e.key} has name/tip/icon/color/where`,
         !!e.name && e.tip.length > 30 && !!e.icon
         && /^#[0-9a-f]{6}$/.test(e.color) && !!e.where && !!e.role);

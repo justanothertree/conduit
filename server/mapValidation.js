@@ -78,7 +78,7 @@ export const WIRE_ENEMY_TYPES = new Set([
 ]);
 export const WIRE_BOSS_TYPES = new Set([
   'boss', 'miniboss',
-  ...Array.from({ length: 23 }, (_, i) => `boss${i + 2}`),
+  ...Array.from({ length: 29 }, (_, i) => `boss${i + 2}`),
 ]);
 export const ENCOUNTER_CAPS = {
   waves: 5, perWave: 12, total: 30, bosses: 2,

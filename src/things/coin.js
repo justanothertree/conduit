@@ -33,8 +33,12 @@ export default class Coin extends Pickup {
             this.setVelocityY(0);
             // Stop the spin and come to rest upright.
             this.spinTween?.stop();
+            // Shortest angular path upright (350deg -> 360, not
+            // a near-full spin back to 0).
+            const upright = Math.round(this.angle / 360) * 360;
             this.scene.tweens.add({
-                targets: this, angle: 0, duration: 180, ease: 'Sine.easeOut',
+                targets: this, angle: upright, duration: 180,
+                ease: 'Sine.easeOut',
             });
         }
     }
@@ -44,6 +48,11 @@ export default class Coin extends Pickup {
         // and re-settle instead of sliding dead.
         this.settled = false;
         this.setBounce(COIN_BOUNCE);
+        // Restart the spin the settle stopped (float coins keep
+        // theirs; a stopped tween resumes from current angle).
+        if (this.spinTween && !this.spinTween.isPlaying()) {
+            this.spinTween.restart();
+        }
         super.hit(player, damage, velocity);
     }
 

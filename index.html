@@ -4,6 +4,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <!-- Phone browser chrome + native controls (scrollbars, inputs)
+       match the game's black background (main.js backgroundColor)
+       instead of flashing white around the canvas. -->
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
   <title>Conduit</title>
   <meta name="robots" content="index, follow">
   <meta name="description" content="Conduit is a fast-paced indie 2D platformer with deep movement mechanics, 
@@ -168,6 +173,21 @@
       border-radius: 4px;
       box-shadow: 0 0 10px rgba(255, 215, 0, 0.5);
       outline: 2px solid gold;
+      outline-offset: 2px;
+    }
+
+    /* Arena DOM (menu / draft / breakdown / dummy HUD / Arena
+       button) is inline-styled with no stylesheet of its own, so
+       it missed the gold keyboard-focus ring every panel CSS file
+       gives its controls. Same treatment here. */
+    #boss-arena-menu button:focus-visible,
+    #boss-arena-menu:focus-visible,
+    #wave-draft-panel button:focus-visible,
+    #wave-draft-panel:focus-visible,
+    #boss-arena-breakdown button:focus-visible,
+    #training-dummy-reset:focus-visible,
+    #boss-arena-menubtn:focus-visible {
+      outline: 3px solid #ffd76a;
       outline-offset: 2px;
     }
 
