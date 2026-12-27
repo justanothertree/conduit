@@ -26,6 +26,10 @@ export const WEAPON_DEFS = [
       desc: 'Plant a lightning anchor; arcs chew the pack, hits pulse it' },
     { key: 'echomortar', label: 'Echo Mortar',
       desc: 'Lobbed shell; shockwave ring + echo hit behind cover' },
+    { key: 'cinderscatter', label: 'Cinder Scatter',
+      desc: 'Point-blank ember cone; positioning is the damage' },
+    { key: 'snarebloom', label: 'Snare Bloom',
+      desc: 'Plant seeds that bloom when enemies cross them' },
 ];
 export const weaponLabel = (key) =>
     WEAPON_DEFS.find((w) => w.key === key)?.label

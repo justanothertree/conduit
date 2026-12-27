@@ -1,6 +1,7 @@
 // weaponTextures.js — generated silhouettes for the Pillar 1/2
 // weapons (Prism Lance, Returning Chakram, Voltaic Coil, Echo
-// Mortar). Same pattern as the
+// Mortar) and Milestone 2 (Cinder Scatter, Snare Bloom).
+// Same pattern as the
 // boss textures (enemyCinder.ensureTextures): drawn once with
 // Graphics, no new asset files. playerUI.setWeaponIcon reads
 // `${name}icon`, so the icon keys must exist before equipWeapon
@@ -112,5 +113,50 @@ export function ensureWeaponTextures(scene) {
         g.fillTriangle(10, 88, 30, 58, 16, 54);
         g.fillStyle(0xfacc15, 1);
         g.fillRect(12, 50, 22, 8);
+    });
+    // Cinder pellet: a teardrop ember, rotated to flight.
+    make('cinderpellet', 32, (g, c) => {
+        g.fillStyle(0x7c2d12, 1);
+        g.fillTriangle(30, c, 6, c - 8, 6, c + 8);
+        g.fillStyle(0xfb923c, 1);
+        g.fillTriangle(29, c, 11, c - 5, 11, c + 5);
+        g.fillStyle(0xfde68a, 1);
+        g.fillCircle(20, c, 4);
+    });
+    // Scatter icon: a stubby blunderbuss muzzle spraying embers
+    // in a cone — reads as spread, not a single shot.
+    make('cinderscattericon', 96, (g, c) => {
+        g.fillStyle(0xfb923c, 1);
+        for (const [x, y, r] of [[66, 22, 5], [80, 36, 6],
+            [86, 48, 6], [80, 60, 6], [66, 74, 5], [74, 48, 4]]) {
+            g.fillCircle(x, y, r);
+        }
+        g.fillStyle(0xfde68a, 1);
+        g.fillCircle(86, 48, 3);
+        g.fillStyle(0x431407, 1);
+        g.fillTriangle(8, 38, 44, 42, 44, 54);
+        g.fillTriangle(8, 58, 44, 54, 44, 42);
+        g.fillStyle(0x78350f, 1);
+        g.fillRect(4, 34, 14, 28);
+        g.fillStyle(0xfacc15, 1);
+        g.fillRect(40, 40, 8, 16);
+    });
+    // Snare Bloom icon: an open pink flower over a green ring —
+    // the planted trap, not a thrown projectile.
+    make('snarebloomicon', 96, (g, c) => {
+        g.lineStyle(4, 0x84cc16, 0.9);
+        g.strokeEllipse(c, 76, 76, 24);
+        g.fillStyle(0x365314, 1);
+        g.fillTriangle(c - 5, 78, c + 5, 78, c, 44);
+        g.fillStyle(0xec4899, 1);
+        for (let i = 0; i < 5; i++) {
+            const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+            g.fillCircle(c + Math.cos(a) * 17,
+                36 + Math.sin(a) * 17, 11);
+        }
+        g.fillStyle(0xfde68a, 1);
+        g.fillCircle(c, 36, 9);
+        g.fillStyle(0xffffff, 1);
+        g.fillCircle(c - 3, 33, 3);
     });
 }

@@ -451,6 +451,57 @@ try {
     return (g?._mortarBoomSeen?.rings ?? 0) >= 2;
   }, null, 12000);
   check('guest sees echo mortar detonation rings', guestBoom);
+  // ---------- Milestone 2: scatter cone + snare guest sync ----------
+  console.log('mp-test: cinder scatter / snare bloom');
+  await ev(A, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const w = s.player.equipWeapon('cinderscatter', 0);
+    w.fire({ positionToCamera: () => ({ x: s.player.x + 600, y: s.player.y - 10 }) });
+  });
+  const guestScatter = await waitFor(B, () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const g = Object.values(s.network.otherPlayers)[0];
+    return (g?._scatterSeen?.pellets ?? 0) >= 6;
+  }, null, 20000);
+  check('guest sees cinder scatter cone', guestScatter);
+  // Snare: A plants at its own feet with a pinned cinder in
+  // the ring; B must see the plant, then the bloom packet.
+  await ev(A, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const c = s.spawnManager.spawnCinder(s.player.x + 40, s.player.y);
+    c.health = 9999; c.body.setSize(140, 160);
+    s._mpSnareDummy = c;
+    const pin = () => {
+      c.setPosition(s.player.x + 40, s.player.y);
+      c.setVelocity(0, 0);
+    };
+    s._mpSnarePin = pin;
+    s.events.on('update', pin);
+    const w = s.player.equipWeapon('snarebloom', 0);
+    w.fire({ positionToCamera: () => ({ x: s.player.x + 40, y: s.player.y - 10 }) });
+  });
+  const guestSnare = await waitFor(B, () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const g = Object.values(s.network.otherPlayers)[0];
+    return !!g?._snareSeen && (g._snareBlooms?.size ?? 0) >= 1;
+  }, null, 20000);
+  check('guest sees snare bloom plant', guestSnare);
+  const guestSnareBloom = await waitFor(B, () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const g = Object.values(s.network.otherPlayers)[0];
+    return !!g?._snareBloomSeen
+      && (g._snareBlooms?.size ?? 0) === 0;
+  }, null, 20000);
+  check('guest sees snare bloom detonation', guestSnareBloom);
+  await ev(A, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    if (s._mpSnarePin) s.events.off('update', s._mpSnarePin);
+    if (s._mpSnareDummy) {
+      s._mpSnareDummy.deactivate();
+      s.spawnManager.netEnemies.delete(s._mpSnareDummy.netId);
+    }
+    s._mpSnareDummy = null; s._mpSnarePin = null;
+  });
   await ev(A, 'EditorLevel', () => {
     const s = window.__conduitGame.scene.getScene('EditorLevel');
     if (s._mpCoilPin) s.events.off('update', s._mpCoilPin);
@@ -1529,6 +1580,30 @@ try {
       enemyTeleMin: 1250, enemyLiveMs: 650,
       centre: [1200, 700], judgeAt: [1200, 700],
       enemyJudgeAt: [1150, 740] },
+    { boss: 'boss31', bossMethod: 'spawnBoss31', bossHp: 680,
+      enemy: 'kite', enemyMethod: 'spawnKite', enemyHp: 20,
+      bossTele: [1200, 700, 64, 0], bossLive: [1200, 700, 64, 1],
+      enemyTele: [1150, 700, 336, 1], enemyLive: [1150, 700, 336, 2],
+      bossTeleMin: 1900, bossLiveMs: 850,
+      enemyTeleMin: 1300, enemyLiveMs: 650,
+      centre: [1200, 700], judgeAt: [1200, 700],
+      enemyJudgeAt: [1150, 700] },
+    { boss: 'boss32', bossMethod: 'spawnBoss32', bossHp: 700,
+      enemy: 'anvil', enemyMethod: 'spawnAnvil', enemyHp: 36,
+      bossTele: [1200, 700, 64, 0], bossLive: [1200, 700, 64, 1],
+      enemyTele: [1150, 700, 336, 1], enemyLive: [1150, 700, 336, 2],
+      bossTeleMin: 1750, bossLiveMs: 800,
+      enemyTeleMin: 1400, enemyLiveMs: 700,
+      centre: [1200, 700], judgeAt: [1200, 660],
+      enemyJudgeAt: [1310, 740] },
+    { boss: 'boss33', bossMethod: 'spawnBoss33', bossHp: 720,
+      enemy: 'urchin', enemyMethod: 'spawnUrchin', enemyHp: 28,
+      bossTele: [1200, 700, 80, 0], bossLive: [1200, 700, 80, 1],
+      enemyTele: [1150, 700, 336, 1], enemyLive: [1150, 700, 336, 2],
+      bossTeleMin: 1800, bossLiveMs: 850,
+      enemyTeleMin: 1300, enemyLiveMs: 650,
+      centre: [1200, 700], judgeAt: [1200, 585],
+      enemyJudgeAt: [1300, 740] },
   ];
   for (const cfg of m2Pairs) {
     console.log(`mp-test: ${cfg.boss} + ${cfg.enemy} constructs`);
@@ -1866,6 +1941,26 @@ try {
   });
   check('arena guest records local practice PB from breakdown',
     guestPracticePb > 0, `pb ${guestPracticePb}`);
+  // Guest PB ghost: breakdown finish() saves the guest's own
+  // recording on the PB (the redundant cancel() before finish
+  // was removed — finish alone must still save).
+  const guestPbGhost = await ev(guest, 'BossArena', () => {
+    const store = JSON.parse(
+      localStorage.getItem('conduit-pb-ghosts') || '{}');
+    const entry = Object.entries(store.ghosts ?? {})
+      .find(([k]) => k.startsWith('arena:practice:boss15:'));
+    return entry
+      ? { key: entry[0], timeMs: entry[1].timeMs,
+          samples: entry[1].x?.length ?? 0 }
+      : null;
+  });
+  // samples >= 3, not more: the scripted kill can land ~600ms
+  // after launch (observed 590ms/6 samples), and the save
+  // existing at all is the proof finish() ran.
+  check('arena guest PB ghost saves from breakdown finish',
+    !!guestPbGhost && guestPbGhost.timeMs > 0
+      && guestPbGhost.samples >= 3,
+    JSON.stringify(guestPbGhost));
   const menusBack = async () => {
     const h = await waitFor(host, () =>
       !!document.getElementById('boss-arena-menu'), null, 20000);
@@ -2049,16 +2144,37 @@ try {
     s.startWave();
   });
   await sleep(800);
+  // Record the guest card in-page before clearing: the card
+  // auto-hides / is replaced by the draft hand within seconds,
+  // and under shared-CPU load the 200ms waitFor poll can miss
+  // the whole window (fixture hardening 2026-12-26; the
+  // assertion — guest saw the synced card — is unchanged).
+  await ev(guest, 'BossArena', () => {
+    window.__waveCardSeen = '';
+    const record = () => {
+      const card = document.getElementById('boss-arena-breakdown');
+      if (card?.textContent.includes('WAVE 1 CLEAR')) {
+        window.__waveCardSeen = card.textContent;
+      }
+    };
+    window.__waveCardTimer = setInterval(record, 50);
+    record();
+  });
   await ev(host, 'BossArena', () => {
     window.__conduitGame.scene.getScene('BossArena')
       .onWaveCleared();
   });
   const guestWaveCard = await waitFor(guest, () => {
+    const seen = window.__waveCardSeen ?? '';
     const card = document.getElementById('boss-arena-breakdown');
-    return !!card && card.textContent.includes('WAVE 1 CLEAR')
-      && card.textContent.includes('Your wave best')
-      && card.textContent.includes('Host wave best');
-  }, null, 15000);
+    const text = seen || card?.textContent || '';
+    return text.includes('WAVE 1 CLEAR')
+      && text.includes('Your wave best')
+      && text.includes('Host wave best');
+  }, null, 20000);
+  await ev(guest, 'BossArena', () => {
+    clearInterval(window.__waveCardTimer);
+  });
   check('guest wave breakdown + wave bests sync', guestWaveCard);
   const guestWaveBest = await ev(guest, 'BossArena', () => {
     const save = JSON.parse(
@@ -2074,25 +2190,255 @@ try {
     const cards = [...document.querySelectorAll(
       '#wave-draft-panel .wave-draft-card')];
     return cards.length === 3 && cards.every((c) => c.disabled)
+      && cards.some((c) => (c.dataset.perkKey ?? '')
+        .startsWith('runrelic_'))
       && document.getElementById('wave-draft-panel')
         .textContent.includes('Host is picking');
   }, null, 15000);
-  check('guest sees host draft hand read-only', guestDraft);
+  check('guest sees host draft hand read-only (incl. relic card)',
+    guestDraft);
+  // Host picks the run-relic card: party-wide run relic sync
+  // (Milestone 2) — guest gains the same run relic + HUD chip.
   const hostPicked = await ev(host, 'BossArena', () => {
-    const card = document.querySelector(
-      '#wave-draft-panel .wave-draft-card');
+    const cards = [...document.querySelectorAll(
+      '#wave-draft-panel .wave-draft-card')];
+    const card = cards.find((c) => (c.dataset.perkKey ?? '')
+      .startsWith('runrelic_')) ?? cards[0];
     const key = card?.dataset.perkKey ?? null;
     card?.click();
     return key;
   });
   const guestPerks = await waitFor(guest, (key) => {
     const s = window.__conduitGame.scene.getScene('BossArena');
+    const relic = key?.startsWith('runrelic_')
+      ? key.slice('runrelic_'.length) : null;
     return !document.getElementById('wave-draft-panel')
-      && (s.wavePerks?.[key] ?? 0) >= 1
+      && (relic
+        ? (s.runRelics ?? []).includes(relic)
+        : (s.wavePerks?.[key] ?? 0) >= 1)
       && !!document.getElementById('wave-perk-hud');
   }, hostPicked, 15000);
   check('host draft pick syncs party-wide to guest', guestPerks,
     `picked ${hostPicked}`);
+
+  // ---------- Co-op encounters: split roles, guest parity ----
+  // Each encounter: ready-up gate, role split in HUD, host
+  // state snapshot parity on the guest (targets/window/charge/
+  // lantern/shield), success card + co-op PB on the guest.
+  // Crossfire Plates also covers the timeout/fail path; Twin
+  // Bells covers the together-window expiry (bell re-rings).
+  console.log('mp-test: co-op encounters');
+  await gotoScene(A, 'BossArena');
+  await gotoScene(B, 'BossArena');
+  ({ host, guest } = await settle(A, B, 'BossArena'));
+  check('arena menus return before co-op', await menusBack());
+  for (const c of [host, guest]) {
+    await ev(c, 'BossArena', () => {
+      const s = window.__conduitGame.scene.getScene('BossArena');
+      s.time.timeScale = 3;
+      s.player.health = 999; s.player.iFrame = true;
+    });
+  }
+  const coopHud = (c) => ev(c, 'BossArena', () =>
+    document.getElementById('coop-hud')?.textContent ?? '');
+  const startCoop = async (key, name) => {
+    await ev(host, 'BossArena', (k) =>
+      document.getElementById(`arena-coop-${k}`)?.click(), key);
+    const pending = await waitFor(guest, (n) =>
+      (document.getElementById('arena-ready-status')
+        ?.textContent ?? '').includes(n), name, 15000);
+    const notLaunched = !(await coopHud(guest)).includes(name);
+    await ev(guest, 'BossArena', () =>
+      document.getElementById('arena-ready-btn')?.click());
+    const guestHud = await waitFor(guest, (n) =>
+      (document.getElementById('coop-hud')?.textContent ?? '')
+        .includes(n), name, 15000);
+    const hostHud = await waitFor(host, (n) =>
+      (document.getElementById('coop-hud')?.textContent ?? '')
+        .includes(n), name, 15000);
+    return { pending, notLaunched, guestHud, hostHud,
+      hostText: await coopHud(host),
+      guestText: await coopHud(guest) };
+  };
+  const killHostType = (type, count = 1) => ev(host,
+    'BossArena', ([t, n]) => {
+      const s = window.__conduitGame.scene.getScene('BossArena');
+      const live = [...s.spawnManager.netEnemies.values()]
+        .filter((e) => e.netType === t && e.active && !e.dead)
+        .sort((a, b) => a.x - b.x);
+      live.slice(0, n).forEach((e) => e.die(s.player));
+      return live.length;
+    }, [type, count]);
+  const guestCoop = () => ev(guest, 'BossArena', () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    const st = s.coopState();
+    return st ? JSON.parse(JSON.stringify(st)) : null;
+  });
+  // Twin Bells: split targets + together-window.
+  const twinStart = await startCoop('twinBells', 'TWIN BELLS');
+  check('twin bells ready-up gates, roles split host/guest',
+    twinStart.pending && twinStart.notLaunched
+      && twinStart.hostHud && twinStart.guestHud
+      && twinStart.hostText.includes('YOU: WEST BELL')
+      && twinStart.guestText.includes('YOU: EAST BELL'),
+    `${twinStart.hostText} | ${twinStart.guestText}`);
+  const twinPuppets = await waitFor(guest, () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    return [...s.spawnManager.netEnemies.values()]
+      .filter((e) => e.netType === 'clapper' && e.isRemote
+        && e.active && !e.dead).length >= 2;
+  }, null, 15000);
+  const twinSnap = await guestCoop();
+  check('twin bells targets puppet + snapshot parity on guest',
+    twinPuppets && twinSnap?.targets?.filter((t) => t.alive)
+      .length === 2 && twinSnap.scaled === false,
+    JSON.stringify(twinSnap?.targets));
+  await killHostType('clapper', 1); // west bell
+  const twinWindow = await waitFor(guest, () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    const st = s.coopState();
+    return st?.windowMs != null
+      && st.objective.includes('ONE BELL DOWN');
+  }, null, 15000);
+  check('twin bells together-window syncs to guest', twinWindow);
+  // Shorten the remaining window on the host: the 10s window
+  // is ticked with dt capped at 250ms/frame, so at headless
+  // frame rates it can outlast the 25s wait (observed
+  // 2026-12-26). Expiry/re-ring path is what is asserted.
+  await ev(host, 'BossArena', () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    if (s.coopState()) s.coopState().windowMs = 300;
+  });
+  const twinRering = await waitFor(guest, () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    const st = s.coopState();
+    return st?.windowMs == null
+      && st.targets.filter((t) => t.alive).length === 2;
+  }, null, 25000);
+  check('twin bells window expiry re-rings bell (guest parity)',
+    twinRering);
+  await killHostType('clapper', 2);
+  const twinRound2 = await waitFor(guest, () =>
+    (document.getElementById('coop-hud')?.textContent ?? '')
+      .includes('YOU: WEST BELL'), null, 15000);
+  check('twin bells round 2 swaps roles', twinRound2,
+    await coopHud(guest));
+  await sleep(800);
+  await killHostType('clapper', 2);
+  const twinCard = await waitFor(guest, () => {
+    const card = document.getElementById('boss-arena-breakdown');
+    return !!card && card.textContent.includes('TWIN BELLS');
+  }, null, 15000);
+  const twinPb = await ev(guest, 'BossArena', () => JSON.parse(
+    localStorage.getItem('webConduitSave') || '{}')
+    .flags?.bossArenaModBests?.['coop:twinBells:coop']?.ms ?? 0);
+  check('twin bells success card + co-op PB on guest',
+    twinCard && twinPb > 0, `pb ${twinPb}`);
+  check('arena menus return after twin bells',
+    await menusBack());
+  // Crossfire Plates: simultaneous plates, then timeout fail.
+  const platesStart = await startCoop(
+    'crossfirePlates', 'CROSSFIRE PLATES');
+  check('crossfire plates roles split host/guest',
+    platesStart.hostText.includes('YOU: WEST PLATE')
+      && platesStart.guestText.includes('YOU: EAST PLATE'),
+    `${platesStart.hostText} | ${platesStart.guestText}`);
+  await ev(host, 'BossArena', () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    s.player.setPosition(640, 970); s.player.setVelocity(0, 0);
+  });
+  await ev(guest, 'BossArena', () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    s.player.setPosition(1376, 970); s.player.setVelocity(0, 0);
+  });
+  const platesCharge = await waitFor(guest, () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    const st = s.coopState();
+    return st?.charge > 3
+      && st.plates.every((p) => p.occupied);
+  }, null, 20000);
+  check('crossfire both plates held charges (guest parity)',
+    platesCharge, JSON.stringify((await guestCoop())?.plates));
+  await ev(host, 'BossArena', () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    if (s.coopState()) s.coopState().timerMs = 200;
+  });
+  const platesFailGuest = await waitFor(guest, () =>
+    !document.getElementById('coop-hud'), null, 15000);
+  check('crossfire timeout fails encounter on guest',
+    platesFailGuest);
+  check('arena menus return after plates timeout',
+    await menusBack());
+  // Lantern Escort: escort ring moves it, guard role split.
+  const lanternStart = await startCoop(
+    'lanternEscort', 'LANTERN ESCORT');
+  check('lantern escort/guard roles split',
+    lanternStart.hostText.includes('YOU: ESCORT')
+      && lanternStart.guestText.includes('YOU: GUARD'),
+    `${lanternStart.hostText} | ${lanternStart.guestText}`);
+  const lanternX0 = (await guestCoop())?.lantern?.x ?? 0;
+  await ev(host, 'BossArena', () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    s.player.setPosition(620, 1080); s.player.setVelocity(0, 0);
+  });
+  const lanternMoved = await waitFor(guest, (x0) => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    const st = s.coopState();
+    return st?.lantern?.moving && st.lantern.x > x0 + 10;
+  }, lanternX0, 20000);
+  check('lantern moves in escort ring (guest parity)',
+    lanternMoved, `x0 ${lanternX0}`);
+  await ev(host, 'BossArena', () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    if (s.coopState()?.lantern) s.coopState().lantern.x = 1440;
+    s.player.setPosition(1440, 1080); s.player.setVelocity(0, 0);
+  });
+  const lanternCard = await waitFor(guest, () => {
+    const card = document.getElementById('boss-arena-breakdown');
+    return !!card && card.textContent.includes('LANTERN ESCORT');
+  }, null, 15000);
+  check('lantern escort success card on guest', lanternCard);
+  check('arena menus return after lantern', await menusBack());
+  // Divided Choir: conduits split, shield drops, converge.
+  const choirStart = await startCoop(
+    'dividedChoir', 'DIVIDED CHOIR');
+  check('divided choir conduit roles split',
+    choirStart.hostText.includes('YOU: WEST CONDUIT')
+      && choirStart.guestText.includes('YOU: EAST CONDUIT'),
+    `${choirStart.hostText} | ${choirStart.guestText}`);
+  const choirShieldGuest = await waitFor(guest, () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    return s.coopState()?.shielded === true
+      && [...s.spawnManager.netEnemies.values()].some(
+        (e) => e.netType === 'miniboss' && e.isRemote
+          && e.active && !e.dead);
+  }, null, 15000);
+  check('choir shielded + boss puppets on guest',
+    choirShieldGuest);
+  await sleep(800);
+  await killHostType('prism', 2);
+  const choirOpenGuest = await waitFor(guest, () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    const st = s.coopState();
+    return st?.shielded === false && st.windowMs != null;
+  }, null, 15000);
+  check('choir shield-down window syncs to guest',
+    choirOpenGuest);
+  await ev(host, 'BossArena', () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    s.currentBoss?.die(s.player);
+  });
+  const choirCard = await waitFor(guest, () => {
+    const card = document.getElementById('boss-arena-breakdown');
+    return !!card && card.textContent.includes('DIVIDED CHOIR');
+  }, null, 15000);
+  const choirPb = await ev(guest, 'BossArena', () => JSON.parse(
+    localStorage.getItem('webConduitSave') || '{}')
+    .flags?.bossArenaModBests?.['coop:dividedChoir:coop']?.ms
+    ?? 0);
+  check('divided choir success card + co-op PB on guest',
+    choirCard && choirPb > 0, `pb ${choirPb}`);
+  check('arena menus return after choir', await menusBack());
 
   // ---------- Level1 host-only bat/sun spawns ----------
   // Note: Level1's 46 tilemap ducks nearly fill the 48-entry

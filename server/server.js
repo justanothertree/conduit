@@ -525,6 +525,10 @@ io.on('connection', (socket) => {
     voltaicExpire: ['anchorId', 'reason'],
     echomortar: ['start', 'velocity', 'maxBounces', 'radius'],
     echomortarBoom: ['x', 'y', 'radius', 'rings'],
+    cinderscatter: ['start', 'dirs'],
+    snarebloom: ['snareId', 'x', 'y', 'radius', 'triggerRadius'],
+    snarebloomBloom: ['snareId', 'x', 'y', 'radius'],
+    snarebloomExpire: ['snareId', 'reason'],
   };
 
   socket.on('attackRequest', (payload) => {
@@ -566,9 +570,9 @@ io.on('connection', (socket) => {
   // Enemy types allowed to carry constructs rows (see below).
   const CONSTRUCT_TYPES = new Set(['boss4', 'boss5', 'boss6', 'boss7', 'boss8',
     'boss9', 'boss10', 'boss11', 'boss12', 'boss13', 'boss14', 'percher',
-    'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam', 'boss22', 'clapper', 'boss23', 'mirrorling', 'boss24', 'latch', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30']);
+    'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam', 'boss22', 'clapper', 'boss23', 'mirrorling', 'boss24', 'latch', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'boss31', 'boss32', 'boss33', 'kite', 'anvil', 'metronome', 'prism', 'urchin']);
   // Highest row state per type (default 0-2); mirrors NetworkManager.
-  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2, boss22: 1, clapper: 4, boss23: 1, mirrorling: 2, boss24: 1, latch: 2, boss25: 1, boss26: 1, boss27: 1, boss28: 1, boss29: 1, boss30: 1 };
+  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2, boss22: 1, clapper: 4, boss23: 1, mirrorling: 2, boss24: 1, latch: 2, boss25: 1, boss26: 1, boss27: 1, boss28: 1, boss29: 1, boss30: 1, boss31: 1, boss32: 1, boss33: 1, kite: 2, anvil: 2, metronome: 2, prism: 2, urchin: 2 };
   const ENEMY_STATE_FIELDS = ['netId', 'type', 'x', 'y', 'vx', 'vy', 'hp', 'alive',
     'dir', 'flip', 'solid', 'shieldDown', 'tele', 'constructs', 'surge'];
   socket.on('enemyStateRequest', (payload) => {
@@ -973,6 +977,27 @@ io.on('connection', (socket) => {
   };
   const ARENA_PERK_KEYS = new Set([...Object.keys(ARENA_PERKS),
     'shieldcache', 'rallycache', 'feastcache']);
+  // Run-draft relic cards (runDraft.js mirror): trigger relics
+  // only, loaned for the wave run; modifier fillers resolve as
+  // consumables. runRelics lists are allowlisted + deduped so
+  // a forged packet cannot stack a relic twice on a guest.
+  const ARENA_TRIGGER_RELICS = new Set(['galvanicheart',
+    'echobell', 'overchargecell', 'thornplatesigil',
+    'bloodrootcharm', 'stillpointpendulum', 'ripostespring',
+    'forkedtongue']);
+  const ARENA_DRAFT_KEYS = new Set([...ARENA_PERK_KEYS,
+    ...[...ARENA_TRIGGER_RELICS].map((k) => `runrelic_${k}`),
+    'draft_heal', 'draft_rally', 'draft_feast']);
+  const arenaRunRelics = (v) => {
+    if (v === undefined) return [];
+    if (!Array.isArray(v) || v.length > 8) return null;
+    const out = [];
+    for (const k of v) {
+      if (!ARENA_TRIGGER_RELICS.has(k)) return null;
+      if (!out.includes(k)) out.push(k);
+    }
+    return out;
+  };
   const arenaPerkCounts = (v) => {
     if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
     const out = {};
@@ -989,10 +1014,10 @@ io.on('connection', (socket) => {
   const arenaNum = (v, max) => (Number.isFinite(v)
     ? Math.max(0, Math.min(Math.round(v), max)) : null);
   const arenaOrder = (v) => {
-    if (!Array.isArray(v) || v.length < 1 || v.length > 18) return null;
+    if (!Array.isArray(v) || v.length < 1 || v.length > 21) return null;
     const out = [];
     for (const n of v) {
-      if (!Number.isInteger(n) || n < 0 || n > 17) return null;
+      if (!Number.isInteger(n) || n < 0 || n > 20) return null;
       if (out.includes(n)) return null;
       out.push(n);
     }
@@ -1014,7 +1039,7 @@ io.on('connection', (socket) => {
   // capped label/seed/date.
   const arenaLaunch = (v) => {
     if (!v || typeof v !== 'object') return null;
-    if (!['practice', 'gauntlet', 'wave'].includes(v.mode)) return null;
+    if (!['practice', 'gauntlet', 'wave', 'coop'].includes(v.mode)) return null;
     if (!['standard', 'daily', 'custom', 'random5', 'wave']
       .includes(v.variant)) return null;
     const order = (v.mode === 'wave'
@@ -1030,10 +1055,11 @@ io.on('connection', (socket) => {
     const seed = arenaStr(v.seed ?? '', 32);
     if (seed === null) return null;
     return { mode: v.mode, variant: v.variant, order, mods,
-      label, runId, phase, dateKey, seed: seed || null };
+      label, runId, phase, dateKey, seed: seed || null,
+      coopScaled: v.coopScaled === true };
   };
   const arenaSplits = (v) => {
-    if (!Array.isArray(v) || v.length > 18) return null;
+    if (!Array.isArray(v) || v.length > 21) return null;
     const out = [];
     for (const sp of v) {
       const label = arenaStr(sp?.label ?? '', 48);
@@ -1042,6 +1068,99 @@ io.on('connection', (socket) => {
       out.push({ label, ms });
     }
     return out;
+  };
+  const ARENA_COOP_KEYS = new Set(['twinBells',
+    'crossfirePlates', 'lanternEscort', 'dividedChoir']);
+  const ARENA_COOP_ROLES = new Set(['west', 'east',
+    'escort', 'guard']);
+  const arenaCoopSnapshot = (v) => {
+    if (!v || typeof v !== 'object') return null;
+    if (!ARENA_COOP_KEYS.has(v.key)) return null;
+    if (!['active', 'success', 'failed'].includes(v.phase)) {
+      return null;
+    }
+    const num = (n, max) => (Number.isFinite(n)
+      ? Math.max(0, Math.min(max, n)) : null);
+    const timerMs = num(v.timerMs, 3600000);
+    const windowMs = v.windowMs === null ? null
+      : num(v.windowMs, 3600000);
+    const charge = num(v.charge, 100);
+    const progress = num(v.progress, 1);
+    const objective = arenaStr(v.objective ?? '', 120);
+    const message = arenaStr(v.message ?? '', 80);
+    if (timerMs === null
+      || (v.windowMs !== null && windowMs === null)
+      || charge === null || progress === null
+      || objective === null || message === null) return null;
+    if (!ARENA_COOP_ROLES.has(v.roles?.host)
+      || !ARENA_COOP_ROLES.has(v.roles?.guest)) return null;
+    if (!Array.isArray(v.targets) || v.targets.length > 4
+      || !Array.isArray(v.plates) || v.plates.length > 4) {
+      return null;
+    }
+    const targets = [];
+    for (const t of v.targets) {
+      if (!['west', 'east'].includes(t?.slot)
+        || !ARENA_COOP_ROLES.has(t?.role)) return null;
+      const label = arenaStr(t.label ?? '', 32);
+      const x = num(t.x, 10000), y = num(t.y, 10000);
+      const hpFrac = num(t.hpFrac, 1);
+      const netId = t.netId === null ? null
+        : arenaStr(t.netId ?? '', 64);
+      if (label === null || x === null || y === null
+        || hpFrac === null || netId === null
+        && t.netId !== null) return null;
+      targets.push({ slot: t.slot, role: t.role, label,
+        x: Math.round(x), y: Math.round(y),
+        alive: t.alive === true, pending: t.pending === true,
+        hpFrac, netId: netId || null });
+    }
+    const plates = [];
+    for (const pl of v.plates) {
+      if (!ARENA_COOP_ROLES.has(pl?.role)) return null;
+      const label = arenaStr(pl.label ?? '', 32);
+      const x = num(pl.x, 10000), y = num(pl.y, 10000);
+      const latchedMs = num(pl.latchedMs, 60000);
+      if (label === null || x === null || y === null
+        || latchedMs === null) return null;
+      plates.push({ role: pl.role, label,
+        x: Math.round(x), y: Math.round(y),
+        occupied: pl.occupied === true,
+        latchedMs: Math.round(latchedMs) });
+    }
+    let lantern = null;
+    if (v.lantern !== null) {
+      const x = num(v.lantern?.x, 10000);
+      const y = num(v.lantern?.y, 10000);
+      const hp = num(v.lantern?.hp, 100);
+      if (x === null || y === null || hp === null) return null;
+      lantern = { x: Math.round(x), y: Math.round(y),
+        hp: Math.round(hp), moving: v.lantern.moving === true };
+    }
+    const bossHpFrac = num(v.bossHpFrac, 1);
+    const bossNetId = v.bossNetId === null ? null
+      : arenaStr(v.bossNetId ?? '', 64);
+    if (bossHpFrac === null) return null;
+    return {
+      key: v.key, coop: v.coop === true,
+      scaled: v.scaled === true, phase: v.phase,
+      round: Math.max(1, Math.min(99,
+        Math.floor(num(v.round, 99) ?? 1))),
+      rounds: Math.max(1, Math.min(99,
+        Math.floor(num(v.rounds, 99) ?? 1))),
+      timerMs: Math.round(timerMs),
+      windowMs: windowMs === null
+        ? null : Math.round(windowMs),
+      shielded: v.shielded === true,
+      charge: Math.round(charge), progress,
+      seq: Math.floor(num(v.seq, 1e9) ?? 0),
+      roles: { host: v.roles.host, guest: v.roles.guest },
+      objective, message,
+      messageSeq: Math.floor(num(v.messageSeq, 1e9) ?? 0),
+      targets, plates, lantern,
+      bossAlive: v.bossAlive === true, bossHpFrac,
+      bossNetId: bossNetId || null,
+    };
   };
   socket.on('arenaRequest', (payload) => {
     if (!checkRate(socket, 'arenaRequest')) return;
@@ -1083,23 +1202,34 @@ io.on('connection', (socket) => {
       if (!isHost) return;
       const launch = arenaLaunch(payload.launch);
       const perks = arenaPerkCounts(payload.perks ?? {});
-      if (!launch || !perks) return;
+      const runRelics = arenaRunRelics(payload.runRelics);
+      if (!launch || !perks || !runRelics) return;
       if (kind === 'draft') {
         const wave = arenaNum(payload.wave, 999);
         const nextWave = arenaNum(payload.nextWave, 999);
         if (!wave || !nextWave || !Array.isArray(payload.offer)
           || payload.offer.length !== 3
-          || !payload.offer.every((k) => ARENA_PERK_KEYS.has(k))
+          || !payload.offer.every((k) => ARENA_DRAFT_KEYS.has(k))
           || new Set(payload.offer).size !== 3) return;
         clean = { kind, launch, wave, nextWave,
-          offer: [...payload.offer], perks };
+          offer: [...payload.offer], perks, runRelics };
       } else {
         const pick = payload.pick === null ? null
-          : ARENA_PERK_KEYS.has(payload.pick) ? payload.pick
+          : ARENA_DRAFT_KEYS.has(payload.pick) ? payload.pick
           : undefined;
         if (pick === undefined) return;
-        clean = { kind, launch, pick, perks };
+        clean = { kind, launch, pick, perks, runRelics };
       }
+    } else if (kind === 'coop') {
+      // Co-op encounter snapshot (Milestone 3): host-only,
+      // every field allowlisted/clamped like the launch spec.
+      // Objective/message are capped plain strings (clients
+      // render as text); targets/plates capped at 4.
+      if (!isHost) return;
+      const launch = arenaLaunch(payload.launch);
+      const snap = arenaCoopSnapshot(payload.snapshot);
+      if (!launch || launch.mode !== 'coop' || !snap) return;
+      clean = { kind, launch, snapshot: snap };
     } else if (kind === 'breakdown' || kind === 'wave') {
       if (!isHost) return;
       const launch = arenaLaunch(payload.launch);

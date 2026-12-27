@@ -87,7 +87,9 @@
   flex: 1;
   position: relative;
   overflow: hidden;
-  min-height: 0;
+  /* Never collapse to zero when the palette grows (29 enemies
+     wrapped the Place row past a 740px phone and ate the map). */
+  min-height: 160px;
 }
 
 #conduit-editor canvas.ed-map {
@@ -279,7 +281,12 @@
 #conduit-editor .ed-objects-row {
   flex-wrap: wrap;
   overflow-x: visible;
-  overflow-y: visible;
+  /* Cap at ~3 rows of 44px targets and scroll internally, so a
+     growing roster can never squeeze the canvas off-screen at
+     360px portrait or short landscape. */
+  max-height: min(150px, 34dvh);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 #conduit-editor .ed-objects-row .ed-obj-btn { flex: 1 1 62px; }
 #conduit-editor .ed-obj-btn[hidden] { display: none; }
@@ -364,4 +371,39 @@
 #conduit-editor select:focus-visible {
   outline: 3px solid #ffd76a;
   outline-offset: 2px;
+}
+
+/* Templates row (Milestone 4): encounter/co-op set-pieces +
+   user templates. Scrollable like Maker; 44px targets. */
+#conduit-editor .ed-templates-row { align-items: center; }
+#conduit-editor .ed-templates-row button { white-space: nowrap; }
+
+/* Telegraph preview row: wraps (never a sideways hunt) so the
+   phase readout stays readable at 360px portrait and short
+   landscape; scrub is a full 44px touch target. */
+#conduit-editor .ed-telegraph-row {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  overflow-y: visible;
+  align-items: center;
+}
+#conduit-editor .ed-telegraph-row[hidden] { display: none; }
+#conduit-editor .ed-telegraph-row button { white-space: nowrap; }
+#conduit-editor .ed-tele-scrub {
+  flex: 1 1 140px;
+  min-width: 120px;
+  min-height: 44px;
+  accent-color: #66ffee;
+  touch-action: manipulation;
+}
+#conduit-editor .ed-tele-label {
+  flex: 1 1 100%;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #cde;
+  background: #23233a;
+  border: 1px solid #44445e;
+  border-radius: 8px;
+  padding: 6px 8px;
+  box-sizing: border-box;
 }

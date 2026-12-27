@@ -30,7 +30,8 @@ import {
   auditProcMap, procLayout, PACING_STAGES, procPacingStage,
   ELITE_ENEMIES, DAILY_ROSTER_THEMES, dailyThemeForDateKey,
   PROC_ARCHETYPES, procArchetypeForSeed, procArchetypeForDateKey,
-  solveProcMap, CHUNK_W,
+  solveProcMap, CHUNK_W, FINALE_BOSSES, FINALE_EXCLUDED,
+  finaleForSeed, PROC_AGGRO_CAP_PX,
 } from '../src/things/procgen.js';
 import {
   validateMapStructure, checkFinishReachable, SPAWN_ALLOWLIST,
@@ -57,6 +58,35 @@ ok(BIOMES[4].enemies.includes('spawnMirrorling'),
 for (const spawn of ['spawnClapper', 'spawnMirrorling', 'spawnLatch']) {
   ok(ELITE_ENEMIES.some((e) => e.spawn === spawn),
     `${spawn} in climax/mini elite pool`);
+}
+// Milestone 5: M1 snap enemies in procgen pools by depth.
+for (const spawn of ['spawnKite', 'spawnAnvil', 'spawnMetronome',
+    'spawnPrism', 'spawnUrchin']) {
+  ok(BIOMES.some((b) => b.enemies.includes(spawn))
+    && PROC_ARCHETYPES.some((a) => a.ecosystem.includes(spawn))
+    && SPAWN_ALLOWLIST.has(spawn),
+  `${spawn} in biome + ecosystem procgen pools`);
+}
+ok(ELITE_ENEMIES.some((e) => e.spawn === 'spawnAnvil'),
+  'Anvil in climax/mini elite pool');
+// Finale roster: arena-proven subset of boss2-33, exclusions
+// documented, together covering boss2-33 exactly once.
+{
+  const covered = [...FINALE_BOSSES, ...FINALE_EXCLUDED]
+    .map((b) => b.spawn).sort();
+  const expected = Array.from({ length: 32 },
+    (_, i) => `spawnBoss${i + 2}`).sort();
+  ok(JSON.stringify(covered) === JSON.stringify(expected),
+    'finale roster + exclusions cover boss2-33 exactly');
+  ok(FINALE_BOSSES.length === 21
+    && FINALE_EXCLUDED.every((b) => b.reason.length > 10),
+  '21 arena-proven finale bosses, exclusions documented');
+  for (const b of FINALE_BOSSES) {
+    ok(SPAWN_ALLOWLIST.has(b.spawn), `${b.spawn} finale spawnable`);
+  }
+  ok(finaleForSeed('daily-2027-01-01').spawn
+      === finaleForSeed('daily-2027-01-01').spawn,
+    'finale boss deterministic per seed/date');
 }
 ok(new Set(CHUNKS.map((c) => c.id)).size === CHUNKS.length,
   'chunk ids unique');
@@ -200,10 +230,13 @@ const ELITES = new Set(ELITE_ENEMIES.map((e) => e.spawn));
 }
 let maxMs = 0;
 let topEnemies = 0, botEnemies = 0, topSpikes = 0, botSpikes = 0;
+let topLasers = 0, botLasers = 0;
 let lasers = 0, maxObjects = 0;
 let hazardChunks = 0, totalChunks = 0, minHazardChunks = Infinity;
 let dualCells = 0, dualEligible = 0, minVariety = Infinity;
 let maxEnemies = 0;
+const newEnemyTotals = {};
+const finaleBossesSeen = new Set();
 const gidsSeen = new Set();
 for (let seed = 1; seed <= 500; seed++) {
   const t0 = performance.now();
@@ -215,6 +248,8 @@ for (let seed = 1; seed <= 500; seed++) {
   ok(r.reachable && !r.timedOut, `seed ${seed} BFS reachable`);
   const lint = lintMap(map, `proc-${seed}`);
   ok(!lint.errors.length, `seed ${seed} lint: ${lint.errors[0]}`);
+  ok(lint.stats.optionalBosses === 1,
+    `seed ${seed} finale linted as optional, not required`);
   ok(procMapHash(generateProcMap(seed)) === procMapHash(map),
     `seed ${seed} identical hash`);
   // Forward flow + hazard-on-route audit (Part 4): the route
@@ -259,9 +294,37 @@ for (let seed = 1; seed <= 500; seed++) {
     && audit.stairMinTread >= 3,
   `seed ${seed} solver: zero dead ends, rise ${solver.maxRise}, `
   + `headroom ${solver.minHeadroom}, tread ${audit.stairMinTread}`);
-  ok(audit.chunksWithThreat === audit.chunksTotal
-    && audit.chunksWithEnemy === audit.chunksTotal,
-  `seed ${seed} every room threatened`);
+  ok(audit.chunksWithThreat === audit.chunksTotal - audit.restRooms
+    && audit.chunksWithEnemy === audit.chunksTotal - audit.restRooms,
+  `seed ${seed} every non-rest room threatened`);
+  // Milestone 5 beats/signage/fairness/placement/finale.
+  ok(audit.restRooms === 3 && audit.restCellsClean
+    && audit.maxHighRun <= 7,
+  `seed ${seed} 3 clean rest beats, max high run ${audit.maxHighRun}`);
+  ok(audit.signCounts.rest === 3
+    && audit.signCounts.drop === arch.rows - 1
+    && audit.signCounts.continue === arch.rows - 1
+    && audit.signCounts.finale >= 2,
+  `seed ${seed} main-path signage ${JSON.stringify(audit.signCounts)}`);
+  const hf = audit.hazardFairness;
+  ok(hf.gapViolations === 0 && hf.minGap >= 3
+    && hf.pocketViolations === 0
+    && hf.checkpointViolations === 0
+    && hf.enemyViolations === 0
+    && hf.laserMinOff >= 1350 && hf.laserMaxOn <= 2100,
+  `seed ${seed} hazard fairness ${JSON.stringify(hf)}`);
+  const ep = audit.enemyPlacement;
+  ok(ep.crossRowAggro === 0 && ep.longRangeInPocket === 0
+    && ep.maxEffectiveRange <= PROC_AGGRO_CAP_PX
+    && ep.totalEnemies < 48,
+  `seed ${seed} on-screen placement ${JSON.stringify(ep)}`);
+  const fin = audit.finale;
+  ok(fin.bossMatchesSeed && fin.optional && fin.reachable
+    && fin.portalPairLinked && fin.portalPastFinish
+    && fin.returnPortalInAnnex
+    && fin.interiorW === 34 && fin.interiorH === 32
+    && fin.rewardShard && fin.rewardCoins >= 3,
+  `seed ${seed} optional finale ${JSON.stringify(fin)}`);
   ok(audit.hazardsTotal > 0
     && audit.hazardsOnRoute === audit.hazardsTotal
     && audit.platformOverHazard === 0
@@ -280,21 +343,30 @@ for (let seed = 1; seed <= 500; seed++) {
       `seed ${seed} stage ${st.id} present`);
   }
   ok(audit.stages.gauntlet.hazardCells
-      === audit.stages.gauntlet.cells
+      >= audit.stages.gauntlet.cells
+        - audit.stages.gauntlet.restCells
     && audit.stages.climax.hazardCells
-      === audit.stages.climax.cells,
+      >= audit.stages.climax.cells
+        - audit.stages.climax.restCells,
   `seed ${seed} gauntlet+climax hazards on the flow line`);
   ok(audit.stages.warmup.enemies <= audit.stages.warmup.cells * 1.34
     && audit.stages.climax.enemies / audit.stages.climax.cells
       > audit.stages.warmup.enemies / audit.stages.warmup.cells,
   `seed ${seed} warm-up calm, climax denser`);
-  ok(audit.stages.mixed.enemies >= audit.stages.mixed.cells * 2
+  ok(audit.stages.mixed.enemies
+      >= (audit.stages.mixed.cells
+        - audit.stages.mixed.restCells) * 2
     && audit.stages.mixed.distinctEnemies >= 3,
   `seed ${seed} mixed stage: 2+/room, 3+ enemy types`);
   ok(audit.enemyVariety >= 8 && audit.climaxElite >= 1,
     `seed ${seed} enemy variety ${audit.enemyVariety}, climax elite`);
   ok(audit.dualLineCells >= 3,
     `seed ${seed} dual-line rooms ${audit.dualLineCells}`);
+  for (const [k, v] of Object.entries(
+      audit.enemyPlacement.newEnemyCounts)) {
+    newEnemyTotals[k] = (newEnemyTotals[k] ?? 0) + v;
+  }
+  finaleBossesSeen.add(audit.finale.boss);
   dualCells += audit.dualLineCells;
   dualEligible += audit.dualLineEligible;
   minVariety = Math.min(minVariety, audit.enemyVariety);
@@ -326,6 +398,7 @@ for (let seed = 1; seed <= 500; seed++) {
       if (top) topSpikes++; else botSpikes++;
     } else if (o.name === 'spawnLaser') {
       lasers++;
+      if (top) topLasers++; else botLasers++;
       ok(arch.biomeBands[row] >= 3,
         `seed ${seed} laser only deep`);
     }
@@ -347,8 +420,11 @@ ok(procMapHash(generateProcMap(dailyProcSeed()))
 ok(botEnemies > topEnemies * 1.15,
   `enemy density scales (route top half ${topEnemies}, `
   + `bottom half ${botEnemies})`);
-ok(botSpikes > topSpikes,
-  `spike density scales (top ${topSpikes}, bottom ${botSpikes})`);
+// Deep hazards convert to lasers (slate/ember), so density
+// scaling is measured on total floor hazards, not spikes alone.
+ok(botSpikes + botLasers > (topSpikes + topLasers) * 1.3,
+  `hazard density scales (top ${topSpikes + topLasers}, `
+  + `bottom ${botSpikes + botLasers})`);
 // Hazard-on-route coverage across all 500 seeds: most rooms
 // carry a spike bed / laser on the route, every map has a
 // solid floor of them, and enemy count stays under the
@@ -364,6 +440,13 @@ ok(dualCells / dualEligible >= 0.65,
   + '>= 0.65 of eligible rooms');
 ok(minVariety >= 8, `min enemy variety per map ${minVariety} >= 8`);
 ok(maxObjects < 2000, `object count sane (max ${maxObjects})`);
+for (const spawn of ['spawnKite', 'spawnAnvil', 'spawnMetronome',
+    'spawnPrism', 'spawnUrchin']) {
+  ok((newEnemyTotals[spawn] ?? 0) >= 100,
+    `${spawn} placed across 500 seeds (${newEnemyTotals[spawn]})`);
+}
+ok(finaleBossesSeen.size === FINALE_BOSSES.length,
+  `all ${FINALE_BOSSES.length} finale bosses rotate across seeds`);
 for (const b of BIOMES) {
   ok(gidsSeen.has(b.gid), `${b.id} palette gid ${b.gid} used`);
 }
@@ -388,9 +471,16 @@ for (const b of BIOMES) {
       && audit.corridorBlocked === 0
       && audit.platformOverHazard === 0
       && audit.setPieces.linksMatched
-      && audit.setPieces.shards === 1,
+      && audit.setPieces.shards === 1
+      && audit.restRooms === 3 && audit.maxHighRun <= 7
+      && audit.hazardFairness.gapViolations === 0
+      && audit.hazardFairness.enemyViolations === 0
+      && audit.hazardFairness.checkpointViolations === 0
+      && audit.enemyPlacement.crossRowAggro === 0
+      && audit.finale.optional && audit.finale.reachable
+      && audit.finale.bossMatchesSeed,
     `solver sweep seed ${seed} ${audit.archetype.id} solvable, `
-    + 'zero dead ends');
+    + 'zero dead ends, fair hazards, optional finale');
     if (seed % 100 === 0) {
       ok(procMapHash(generateProcMap(seed)) === procMapHash(map),
         `solver sweep seed ${seed} deterministic`);
@@ -431,7 +521,8 @@ ok(!archetypeSimilarity(
     const map = generateProcMap(seed);
     const audit = auditProcMap(map, seed);
     ok(audit.backtrackSegments === 0 && audit.revisits === 0
-      && audit.chunksWithThreat === audit.chunksTotal
+      && audit.chunksWithThreat
+        === audit.chunksTotal - audit.restRooms
       && audit.hazardsOnRoute === audit.hazardsTotal
       && audit.platformOverHazard === 0
       && audit.threatsOverShaft === 0
@@ -441,7 +532,8 @@ ok(!archetypeSimilarity(
     ok(hash !== prevHash, `daily ${key} differs from previous day`);
     const theme = dailyThemeForDateKey(key);
     ok(theme && audit.theme?.hudLine === theme.hudLine
-      && theme.lines.length === 5
+      && theme.lines.length === 6
+      && theme.finale.spawn === audit.finale.boss
       && theme.archetype.id === audit.archetype.id
       && audit.archetype.id !== prevArch,
     `daily ${key} archetype rotates, theme announced`);
@@ -454,11 +546,21 @@ ok(!archetypeSimilarity(
       && audit.setPieces.linksMatched,
     `daily ${key} solver proof (gates, shard, zero dead ends)`);
     ok(audit.finishElite >= 1 && audit.climaxElite >= 1
-      && audit.deadEndCutoffs === 0,
-    `daily ${key} mini-encounter at finish + climax elite`);
+      && audit.deadEndCutoffs === 0
+      && audit.restRooms === 3 && audit.maxHighRun <= 7
+      && audit.hazardFairness.gapViolations === 0
+      && audit.hazardFairness.pocketViolations === 0
+      && audit.hazardFairness.enemyViolations === 0
+      && audit.enemyPlacement.crossRowAggro === 0
+      && audit.enemyPlacement.longRangeInPocket === 0
+      && audit.finale.optional && audit.finale.reachable
+      && audit.finale.portalPastFinish,
+    `daily ${key} mini + climax elite, rest beats, fair `
+    + 'hazards, optional deterministic finale');
     if (theme.hazardSurge.level >= 1) {
       ok(audit.stages.mixed.hazardCells
-          === audit.stages.mixed.cells,
+          >= audit.stages.mixed.cells
+            - audit.stages.mixed.restCells,
         `daily ${key} hazard surge covers mixed rooms`);
     }
     prevHash = hash;

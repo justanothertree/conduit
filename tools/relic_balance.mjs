@@ -139,6 +139,20 @@ const WEAPON_PROFILES = [
         12 * dmg / (0.9 * cd)],
     ['echomortar (ring only, mobile)', (dmg, cd) =>
         8 * dmg / (0.9 * cd)],
+    // Milestone 2 (provisional): scatter 6 pellets x 2 per
+    // 0.78s cycle — point-blank all pellets land, half-cone
+    // is the mid-range read. Snare bloom 9: stationary target
+    // sitting in the ring re-triggers on arm+telegraph
+    // (0.85s cycle, plant cooldown already back); a crossing
+    // target is modelled at one bloom per 1.4s of plants.
+    ['cinderscatter (point-blank, all pellets)', (dmg, cd) =>
+        12 * dmg / (0.78 * cd)],
+    ['cinderscatter (half cone, mid range)', (dmg, cd) =>
+        6 * dmg / (0.78 * cd)],
+    ['snarebloom (stationary in ring)', (dmg, cd) =>
+        9 * dmg / (0.85 * cd)],
+    ['snarebloom (crossing target)', (dmg, cd) =>
+        9 * dmg / (1.4 * cd)],
 ];
 let weaponCapOk = true;
 for (const [name, dpsOf] of WEAPON_PROFILES) {
@@ -185,6 +199,22 @@ const procCapsOk = [...SY.PAIR_SYNERGIES, ...SY.RELIC_SYNERGIES,
     d.damage <= (d.id === 'overchargecell' ? 4 : SY.PROC_DAMAGE_CAP));
 console.log(`proc damage caps: ${procCapsOk ? 'OK' : 'BREACHED'}`);
 if (!procCapsOk) weaponCapOk = false;
+// Run-draft relics (Milestone 2): draftable cards are trigger
+// relics only — no passive multipliers — and their procs spend
+// the same shared budget modelled above, so collecting every
+// run relic in a procgen/wave run cannot move the x1.29 bound
+// or the x1.21 pair cap. Pinned here so a future passive draft
+// card fails the sim instead of quietly stacking.
+const RD = await import('../src/things/runDraft.js');
+const draftPoolOk = RD.TRIGGER_RELIC_KEYS.every((k) => {
+    const def = RELICS.find((r) => r.key === k);
+    return def && def.dmg === undefined && def.cd === undefined
+        && def.taken === undefined && def.maxHp === undefined;
+});
+console.log(`run-draft pool trigger-only (caps unchanged): `
+    + `${draftPoolOk ? 'OK' : 'BREACHED'} `
+    + `(${RD.TRIGGER_RELIC_KEYS.length} draftable relics)`);
+if (!draftPoolOk) weaponCapOk = false;
 
 // Synergy callouts must name the cap pair when it is equipped.
 const capLines = synergyCallouts({ left: 'prismlance',

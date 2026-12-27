@@ -12,7 +12,7 @@ import { puzzleSnapshot, applyPuzzleSnapshot, applyPuzzleInteract }
 // else in a state packet is dropped, never spawned.
 const ENEMY_TYPES = new Set([
   'duck', 'bat', 'sunman', 'turret', 'charger', 'bomber',
-  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9', 'boss10', 'boss11', 'boss12', 'boss12b', 'boss13', 'boss14', 'percher', 'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam', 'boss22', 'clapper', 'boss23', 'mirrorling', 'boss24', 'latch', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30',
+  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9', 'boss10', 'boss11', 'boss12', 'boss12b', 'boss13', 'boss14', 'percher', 'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam', 'boss22', 'clapper', 'boss23', 'mirrorling', 'boss24', 'latch', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'boss31', 'boss32', 'boss33', 'kite', 'anvil', 'metronome', 'prism', 'urchin',
   'swarmer', 'spitter',
   // Review fix for 77a17a23: World 2's splitter + harrier were missing
   // here, so non-hosts dropped their state packets and World 2
@@ -24,7 +24,7 @@ const ENEMY_TYPES = new Set([
 // Highest constructs-row state per boss (default 0-2). Must match
 // server.js CONSTRUCT_MAX_STATE. boss7 Duelist strike areas 0-3; Yalo
 // bosses 9-13 encode several construct kinds in the state.
-const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2, boss22: 1, clapper: 4, boss23: 1, mirrorling: 2, boss24: 1, latch: 2, boss25: 1, boss26: 1, boss27: 1, boss28: 1, boss29: 1, boss30: 1 };
+const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2, boss22: 1, clapper: 4, boss23: 1, mirrorling: 2, boss24: 1, latch: 2, boss25: 1, boss26: 1, boss27: 1, boss28: 1, boss29: 1, boss30: 1, boss31: 1, boss32: 1, boss33: 1, kite: 2, anvil: 2, metronome: 2, prism: 2, urchin: 2 };
 const ENEMY_BROADCAST_HZ_MS = 83; // ~12Hz host broadcast
 const ENEMY_MAX_ENTRIES = 48; // per-tick cap (levels hold 17–24)
 const ENEMY_FULL_EVERY_TICKS = 12; // full snapshot ~1s, deltas between
@@ -425,6 +425,37 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
             || !Number.isInteger(data.rings)
             || data.rings < 1 || data.rings > 3) { malformed('echomortarBoom'); return; }
           player.ghostEchoMortarBoom(data);
+          break;
+        case 'cinderscatter': {
+          const dirsOk = Array.isArray(data.dirs)
+            && data.dirs.length >= 1 && data.dirs.length <= 10
+            && data.dirs.every((d) => isAttackPoint(d));
+          if (!isAttackPoint(data.start) || !dirsOk) { malformed('cinderscatter'); return; }
+          player.ghostCinderScatter(data);
+          break;
+        }
+        case 'snarebloom':
+          if (!Number.isInteger(data.snareId)
+            || !Number.isFinite(data.x) || !Number.isFinite(data.y)
+            || !Number.isFinite(data.radius)
+            || data.radius < 40 || data.radius > 260
+            || !Number.isFinite(data.triggerRadius)
+            || data.triggerRadius < 20
+            || data.triggerRadius > 220) { malformed('snarebloom'); return; }
+          player.ghostSnareBloom(data);
+          break;
+        case 'snarebloomBloom':
+          if (!Number.isInteger(data.snareId)
+            || !Number.isFinite(data.x) || !Number.isFinite(data.y)
+            || !Number.isFinite(data.radius)
+            || data.radius < 40
+            || data.radius > 260) { malformed('snarebloomBloom'); return; }
+          player.ghostSnareBloomBloom(data);
+          break;
+        case 'snarebloomExpire':
+          if (!Number.isInteger(data.snareId)
+            || typeof data.reason !== 'string') { malformed('snarebloomExpire'); return; }
+          player.ghostSnareBloomExpire(data);
           break;
         default:
           console.warn('[attackUpdate] unknown kind, dropped:', data.kind);

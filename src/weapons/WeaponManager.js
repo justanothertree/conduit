@@ -7,6 +7,8 @@ import WeaponPrismLance from './WeaponPrismLance.js'
 import WeaponChakram from './WeaponChakram.js'
 import WeaponVoltaicCoil from './WeaponVoltaicCoil.js'
 import WeaponEchoMortar from './WeaponEchoMortar.js'
+import WeaponCinderScatter from './WeaponCinderScatter.js'
+import WeaponSnareBloom from './WeaponSnareBloom.js'
 import GameManager from '../things/GameManager.js'
 
 const weaponTypes = {
@@ -19,6 +21,8 @@ const weaponTypes = {
     chakram: WeaponChakram,
     voltaiccoil: WeaponVoltaicCoil,
     echomortar: WeaponEchoMortar,
+    cinderscatter: WeaponCinderScatter,
+    snarebloom: WeaponSnareBloom,
 };
 
 export { WEAPON_DEFS, weaponLabel } from './weaponDefs.js';
@@ -379,6 +383,102 @@ export const weaponUpgrades = [
         },
         reset: () => {
             GameManager.upgrades.mortarUpgradeC = 0;
+        }
+    },
+    {
+        id: 'scatterUpgradeA',
+        x: -100,
+        y: 200,
+        icon: 'auraicondesat',
+        tint: '0xfb923c',
+        cost: 300,
+        maxRank: 1,
+        tooltip: `Cinder Scatter fires 2 more pellets`,
+        apply: () => {
+            GameManager.upgrades.scatterUpgradeA = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.scatterUpgradeA = 0;
+        }
+    },
+    {
+        id: 'scatterUpgradeB',
+        x: -100,
+        y: 300,
+        icon: 'auraicondesat',
+        tint: '0xfb923c',
+        cost: 500,
+        maxRank: 1,
+        tooltip: `Cinder Scatter pellets pierce one enemy`,
+        apply: () => {
+            GameManager.upgrades.scatterUpgradeB = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.scatterUpgradeB = 0;
+        }
+    },
+    {
+        id: 'scatterUpgradeC',
+        x: -100,
+        y: 400,
+        icon: 'auraicondesat',
+        tint: '0xf97316',
+        cost: 1000,
+        maxRank: 1,
+        tooltip: `Cinder Scatter point-blank pellets deal +1`,
+        apply: () => {
+            GameManager.upgrades.scatterUpgradeC = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.scatterUpgradeC = 0;
+        }
+    },
+    {
+        id: 'snareUpgradeA',
+        x: -300,
+        y: 200,
+        icon: 'auraicondesat',
+        tint: '0x84cc16',
+        cost: 300,
+        maxRank: 1,
+        tooltip: `Snare Bloom trigger and bloom are wider`,
+        apply: () => {
+            GameManager.upgrades.snareUpgradeA = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.snareUpgradeA = 0;
+        }
+    },
+    {
+        id: 'snareUpgradeB',
+        x: -300,
+        y: 300,
+        icon: 'auraicondesat',
+        tint: '0x84cc16',
+        cost: 500,
+        maxRank: 1,
+        tooltip: `Plant a fourth Snare Bloom at the same time`,
+        apply: () => {
+            GameManager.upgrades.snareUpgradeB = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.snareUpgradeB = 0;
+        }
+    },
+    {
+        id: 'snareUpgradeC',
+        x: -300,
+        y: 400,
+        icon: 'auraicondesat',
+        tint: '0xec4899',
+        cost: 1000,
+        maxRank: 1,
+        tooltip: `Snare Bloom bloom deals +3 damage`,
+        apply: () => {
+            GameManager.upgrades.snareUpgradeC = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.snareUpgradeC = 0;
         }
     },
 ]

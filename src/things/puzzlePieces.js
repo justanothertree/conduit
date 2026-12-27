@@ -1005,10 +1005,11 @@ export const WIRE_ENEMY_TYPES = new Set([
     'swarmer', 'splitter', 'harrier', 'aegis', 'wisp', 'needler',
     'percher', 'serpent', 'bellcrab', 'strider', 'spool', 'cinder',
     'tick', 'gloam', 'clapper', 'mirrorling', 'latch', 'sunman',
+    'kite', 'anvil', 'metronome', 'prism', 'urchin',
 ]);
 export const WIRE_BOSS_TYPES = new Set([
     'boss', 'miniboss',
-    ...Array.from({ length: 29 }, (_, i) => `boss${i + 2}`),
+    ...Array.from({ length: 32 }, (_, i) => `boss${i + 2}`),
 ]);
 
 // Runtime waves parser: same grammar + caps as

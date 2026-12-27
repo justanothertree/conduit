@@ -77,6 +77,14 @@ const ICON_PATHS = {
     furnaceheart: 'M24 44S8 32 8 20a9 9 0 0 1 16-6 9 9 0 0 1 16 6c0 12-16 24-16 24z M24 34c-4-4-6-7-6-10a6 6 0 0 1 12 0c0 3-2 6-6 10z',
     starweaver: 'M24 4l4 12 12-4-8 10 10 8-13 1 3 12-8-10-8 10 3-12-13-1 10-8-8-10 12 4z',
     examiner: 'M24 8l20 8-20 8L4 16z M14 22v10c0 4 20 4 20 0V22l-10 4z M42 18v12h4V18z',
+    kite: 'M24 4l14 16-14 22L10 20z M24 42l-4 4h8z',
+    anvil: 'M6 14h36l-8 8H30v8h8v10H10V30h8v-8H10z',
+    metronome: 'M24 4l14 40H10z M24 34L34 14l4 2-8 20z',
+    prism: 'M24 4l16 24-16 16L8 28z',
+    urchin: 'M24 6l3 10 9-6-4 10 11-2-8 8 10 4-11 3 6 9-11-4 1 10-7-8-6 8 1-10-11 4 6-9-11-3 10-4-8-8 11 2-4-10 9 6z',
+    cartographer: 'M6 16c8-6 28-6 36 0l-4 6H10z M16 10h16v8H16z M12 28h24v14H12z M24 30v10M18 35h12',
+    archivist: 'M12 8h24v8H12z M10 18h28v8H10z M12 28h24v8H12z M14 38h20v6H14z',
+    prismarch: 'M24 2l18 26-18 18L6 28z M24 2v44M6 28h36',
 };
 
 function silhouette(entry, felled) {

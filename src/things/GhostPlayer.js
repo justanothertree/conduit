@@ -3,6 +3,7 @@ import AuraSprite from "../weapons/auraSprite.js";
 import ShurikanProjectile from "../weapons/shurikanProjectile.js";
 import ChakramProjectile from "../weapons/chakramProjectile.js";
 import CoilProjectile from "../weapons/coilProjectile.js";
+import ScatterProjectile from "../weapons/scatterProjectile.js";
 import { drawArcLine } from "../weapons/voltaicAnchor.js";
 import MortarShell, { spawnShockwaveRing, MORTAR }
   from "../weapons/mortarShell.js";
@@ -376,6 +377,11 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
     if (this._coilAnchors) {
       for (const id of [...this._coilAnchors.keys()]) {
         this.ghostVoltaicExpire({ anchorId: id });
+      }
+    }
+    if (this._snareBlooms) {
+      for (const id of [...this._snareBlooms.keys()]) {
+        this.ghostSnareBloomExpire({ snareId: id });
       }
     }
     super.destroy();
@@ -836,6 +842,93 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
       });
     }
     this._mortarBoomSeen = { rings, at: scene.time.now };
+  }
+
+  // Cinder Scatter cone: visual-only pellets on the same dirs.
+  ghostCinderScatter({ start, dirs }) {
+    const scene = this.scene;
+    if (!scene?.physics) return;
+    ensureWeaponTextures(scene);
+    for (const dir of dirs) {
+      const p = new ScatterProjectile(scene, start.x, start.y,
+        this, null, { visualOnly: true });
+      p.throwAt(dir);
+      p.setAlpha(0.6);
+      this._trackGhostFx(p);
+    }
+    this._scatterSeen = { pellets: dirs.length, at: scene.time.now };
+  }
+
+  // Snare Bloom seed: ring + bud mirror of the owner's plant.
+  // Bloom/expire packets end it; a local 12.5s timer ends it
+  // if those packets are lost (coil anchor precedent).
+  ghostSnareBloom({ snareId: id, x, y, radius, triggerRadius }) {
+    const scene = this.scene;
+    if (!scene?.add) return;
+    this._snareBlooms ??= new Map();
+    this.ghostSnareBloomExpire({ snareId: id });
+    const gfx = scene.add.graphics().setDepth(854).setAlpha(0.8);
+    this._trackGhostFx(gfx);
+    const draw = () => {
+      if (!gfx.active) return;
+      const now = scene.time.now;
+      gfx.clear();
+      gfx.lineStyle(2, 0x84cc16,
+        0.55 + 0.2 * Math.sin(now / 220));
+      gfx.strokeCircle(x, y, triggerRadius);
+      gfx.fillStyle(0x365314, 1);
+      gfx.fillCircle(x, y, 11);
+      gfx.fillStyle(0xec4899, 1);
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + now / 900;
+        gfx.fillCircle(x + Math.cos(a) * 10,
+          y + Math.sin(a) * 10, 6);
+      }
+      gfx.fillStyle(0xfde68a, 1);
+      gfx.fillCircle(x, y, 4);
+    };
+    draw();
+    scene.events.on('update', draw);
+    const entry = {
+      gfx, x, y, radius,
+      cleanup: () => scene.events.off('update', draw),
+      expiry: scene.time.delayedCall(12500, () =>
+        this.ghostSnareBloomExpire({ snareId: id })),
+    };
+    this._snareBlooms.set(id, entry);
+    this._snareSeen = { id, at: scene.time.now };
+  }
+
+  ghostSnareBloomBloom({ snareId: id, x, y, radius }) {
+    const scene = this.scene;
+    if (!scene?.add) return;
+    this.ghostSnareBloomExpire({ snareId: id });
+    const g = scene.add.graphics().setDepth(856).setAlpha(0.85);
+    this._trackGhostFx(g);
+    const obj = { r: 0 };
+    scene.tweens.add({
+      targets: obj, r: radius, duration: 260,
+      ease: 'Cubic.easeOut',
+      onUpdate: () => {
+        g.clear();
+        g.lineStyle(6, 0xec4899, 0.9);
+        g.strokeCircle(x, y, Math.max(1, obj.r));
+        g.fillStyle(0x84cc16, 0.14);
+        g.fillCircle(x, y, Math.max(1, obj.r));
+      },
+      onComplete: () => this._destroyGhostFx(g),
+    });
+    this._snareBloomSeen = { id, at: scene.time.now };
+  }
+
+  ghostSnareBloomExpire({ snareId: id }) {
+    const a = this._snareBlooms?.get(id);
+    if (!a) return;
+    this._snareBlooms.delete(id);
+    this.scene?.time?.removeEvent(a.expiry);
+    a.cleanup?.();
+    this._destroyGhostFx(a.gfx);
+    this._snareExpireSeen = { id, at: this.scene?.time?.now ?? 0 };
   }
 
   makeChatBubble(message) {

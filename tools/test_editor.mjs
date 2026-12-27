@@ -22,7 +22,15 @@ import {
   WIRE_ENEMY_TYPES, WIRE_BOSS_TYPES, wireObjects, unwireObject,
   listWires, wireColor, parseEncounterWaves, formatEncounterWaves,
   BIOMES, mapBiome, applyBiome, autoTrimDecor, computeFlowStats,
+  stampSpec, transformSpec, applyTemplateSpec, clipboardToSpec,
+  sanitizeUserTemplate, parseUserTemplates, serializeUserTemplates,
+  USER_TEMPLATE_CAPS, STUDIO_RACE_BANNED,
 } from '../src/domStuff/editorTools.js';
+import {
+  SNAP_TELEGRAPHS, RECT_BOSS_TELEGRAPHS, telegraphPreviewFor,
+  telegraphPhaseAt,
+} from '../src/things/telegraphDefs.js';
+import { COOP_EDITOR_TEMPLATES } from '../src/things/coopEncounters.js';
 import {
   validateMapStructure,
   parseEncounterWaves as serverParseWaves,
@@ -321,12 +329,19 @@ console.log('editor studio (wiring/encounter/biome/flow):');
   assert.deepEqual([...serverWireBosses].sort(), [...WIRE_BOSS_TYPES].sort());
   passed++; console.log('  ok wire boss types mirror editorTools<->server');
   for (const b of ['boss25', 'boss26', 'boss27', 'boss28',
-      'boss29', 'boss30']) {
+      'boss29', 'boss30', 'boss31', 'boss32', 'boss33']) {
     ok(WIRE_BOSS_TYPES.includes(b) && serverWireBosses.has(b),
       `wire boss types include ${b} (editor + server)`);
     ok(!parseEncounterWaves(b).error
       && !serverParseWaves(b).error,
       `encounter waves accept ${b} (editor + server)`);
+  }
+  for (const e of ['kite', 'anvil', 'metronome', 'prism', 'urchin']) {
+    ok(WIRE_ENEMY_TYPES.includes(e) && serverWireEnemies.has(e),
+      `wire enemy types include ${e} (editor + server)`);
+    ok(!parseEncounterWaves(e).error
+      && !serverParseWaves(e).error,
+      `encounter waves accept ${e} (editor + server)`);
   }
   ok(categories.Puzzle.includes('spawnSpawner')
     && categories.Puzzle.includes('spawnAmbushTrigger')
@@ -555,6 +570,268 @@ console.log('editor studio (wiring/encounter/biome/flow):');
     'server accepts inverted wired spikes without source');
 }
 
+
+// ---------- Milestone 4: templates + telegraph preview ----------
+console.log('milestone 4 templates/telegraph/user templates:');
+{
+  const RACE_BANNED = new Set([...ENEMIES, ...STUDIO_RACE_BANNED]);
+  const ids = STAMPS.map((t) => t.id);
+  for (const id of ['ambush-room', 'encounter-waves', 'boss-arena',
+      'timed-corridor', 'spawner-trap', 'coop-twin-bells',
+      'coop-crossfire-plates', 'coop-lantern-escort',
+      'coop-divided-choir']) {
+    ok(ids.includes(id), `template ${id} offered`);
+  }
+  // Co-op templates cover every M3 encounter template export.
+  for (const t of COOP_EDITOR_TEMPLATES) {
+    ok(STAMPS.some((st) => st.encounter === t.encounter),
+      `co-op template for ${t.encounter} (${t.label})`);
+  }
+  // Every template: clearance-clean (also asserted for stamps
+  // above), objects all palette-legal (old-map format), and a
+  // map carrying it passes server structure validation.
+  for (const stamp of STAMPS) {
+    const spec = stampSpec(stamp.id);
+    ok(spec.objects.every((o) => paletteNames.includes(o.name)),
+      `${stamp.label} objects are palette-legal`);
+    const m = blankMap(90, 45);
+    const walls = m.layers.find((l) => l.name === 'walls').data;
+    for (let x = 0; x < 90; x++) walls[43 * 90 + x] = 157;
+    m.tilewidth = 32; m.tileheight = 32; m.orientation = 'orthogonal';
+    for (const layer of m.layers) {
+      layer.opacity = 1; layer.visible = true; layer.x = 0; layer.y = 0;
+      if (layer.type === 'tilelayer') { layer.width = 90; layer.height = 45; }
+    }
+    objsOf(m).push(
+      { height: 32, id: 900, name: 'spawnPlayer', rotation: 0, type: '',
+        visible: true, width: 32, x: 2 * 32 + 16, y: 42 * 32 + 16 },
+      { height: 32, id: 901, name: 'spawnFinishLine', rotation: 0,
+        type: '', visible: true, width: 32, x: 86 * 32 + 16,
+        y: 42 * 32 + 16 });
+    m.nextobjectid = 902;
+    applyStamp(m, stamp.id, 20, 20, { enemyNames: RACE_BANNED });
+    const res = validateMapStructure(m);
+    ok(!res.error, `server accepts map with ${stamp.label} template`
+      + (res.error ? ` (${res.error})` : ''));
+  }
+  // Encounter template wiring survives placement + relinking.
+  {
+    const m = blankMap();
+    applyStamp(m, 'encounter-waves', 5, 5, { enemyNames: RACE_BANNED });
+    const zone = objsOf(m).find((o) => o.name === 'spawnEncounterZone');
+    const door = objsOf(m).find((o) => o.name === 'spawnDoor');
+    ok(zone && door && propVal(zone, 'link') === propVal(door, 'link'),
+      'encounter-waves zone drives its exit door');
+    ok(!parseEncounterWaves(propVal(zone, 'waves')).error
+      && !serverParseWaves(propVal(zone, 'waves')).error,
+    'encounter-waves spec within editor+server caps');
+    applyStamp(m, 'encounter-waves', 45, 5, { enemyNames: RACE_BANNED });
+    const links = objsOf(m)
+      .filter((o) => o.name === 'spawnEncounterZone')
+      .map((o) => propVal(o, 'link'));
+    ok(new Set(links).size === 2,
+      'second encounter-waves gets a fresh link');
+  }
+  {
+    const m = blankMap();
+    applyStamp(m, 'ambush-room', 5, 5, { enemyNames: RACE_BANNED });
+    const amb = objsOf(m).find((o) => o.name === 'spawnAmbushTrigger');
+    const door = objsOf(m).find((o) => o.name === 'spawnDoor');
+    ok(propVal(amb, 'link') === propVal(door, 'link'),
+      'ambush-room trigger drives its exit door');
+    const inside = objsOf(m).filter((o) => ENEMIES.has(o.name)
+      && Math.abs(o.x - amb.x) < propVal(amb, 'width') * 16
+      && Math.abs(o.y - amb.y) < propVal(amb, 'height') * 16);
+    ok(inside.length >= 3, 'ambush-room enemies start inside the zone');
+  }
+  {
+    const m = blankMap();
+    applyStamp(m, 'timed-corridor', 5, 5, { enemyNames: RACE_BANNED });
+    const sw = objsOf(m).find((o) => o.name === 'spawnSwitch');
+    ok(propVal(sw, 'duration') === 8,
+      'timed-corridor switch is timed (8s, provisional)');
+  }
+  {
+    const m = blankMap();
+    applyStamp(m, 'coop-crossfire-plates', 5, 5,
+      { enemyNames: RACE_BANNED });
+    const plates = objsOf(m)
+      .filter((o) => o.name === 'spawnPressurePlate');
+    const door = objsOf(m).find((o) => o.name === 'spawnDoor');
+    ok(plates.length === 2
+      && plates.every((pl) => propVal(pl, 'link') === propVal(door, 'link')
+        && propVal(pl, 'hold') === 7),
+    'crossfire plates share the gate link with the 7s solo latch');
+  }
+  // Race mode strips every template's enemies/bosses/studio
+  // pieces (incl. boss31-33 + new enemies).
+  for (const stamp of STAMPS) {
+    const m = blankMap();
+    applyStamp(m, stamp.id, 5, 5,
+      { race: true, enemyNames: RACE_BANNED });
+    ok(!objsOf(m).some((o) => RACE_BANNED.has(o.name)),
+      `${stamp.label} race-strips enemies/bosses/studio pieces`);
+  }
+  // Flip/rotate transforms.
+  {
+    const spec = stampSpec('timed-corridor');
+    const flipped = transformSpec(spec, { flipH: true });
+    const swA = spec.objects.find((o) => o.name === 'spawnSwitch');
+    const swB = flipped.objects.find((o) => o.name === 'spawnSwitch');
+    ok(swB.tx === spec.w - 1 - swA.tx, 'flipH mirrors object positions');
+    const laserA = spec.objects.find((o) => o.name === 'spawnLaser');
+    const laserB = flipped.objects.find((o) => o.name === 'spawnLaser');
+    ok(laserB.rotation !== laserA.rotation
+      || laserA.rotation === 90 || laserA.rotation === -90,
+    'flipH mirrors directional aim');
+    const rot = transformSpec(spec, { rot: 1 });
+    ok(rot.w === spec.h && rot.h === spec.w, 'rotate swaps footprint');
+    const gauntlet = transformSpec(stampSpec('gauntlet'), { rot: 1 });
+    const plat = gauntlet.objects
+      .find((o) => o.name === 'spawnMovingPlatform');
+    ok(propVal({ properties: plat.props }, 'dx') === 0
+      && propVal({ properties: plat.props }, 'dy') === 4,
+    'rotate turns platform travel dx,dy');
+    const m = blankMap();
+    const res = applyStamp(m, 'switch-gate', 5, 5, {
+      enemyNames: RACE_BANNED, transform: { flipH: true, rot: 2 },
+    });
+    const sw = objsOf(m).find((o) => o.name === 'spawnSwitch');
+    const door = objsOf(m).find((o) => o.name === 'spawnDoor');
+    ok(res.added > 0 && propVal(sw, 'link') === propVal(door, 'link'),
+      'flipped+rotated template places with wiring intact');
+    ok(transformSpec(spec, {}).w === spec.w
+      && spec.objects.find((o) => o.name === 'spawnSwitch').tx === swA.tx,
+    'transform does not mutate the source spec');
+  }
+  // User templates: clipboard -> spec -> sanitize -> storage
+  // round-trip, with caps/allowlists on untrusted data.
+  {
+    const m = blankMap(40, 24);
+    applyStamp(m, 'switch-gate', 4, 4, { enemyNames: RACE_BANNED });
+    const clip = extractRegion(m, { x0: 4, y0: 4, x1: 31, y1: 17 });
+    const spec = clipboardToSpec(clip, 'My gate');
+    ok(spec.w === 28 && spec.tiles.length > 0
+      && spec.objects.some((o) => o.name === 'spawnSwitch'),
+    'clipboard converts to a sparse template spec');
+    const clean = sanitizeUserTemplate(
+      { ...spec, id: 'user-1' }, new Set(paletteNames));
+    ok(clean && clean.label === 'My gate',
+      'user template sanitizes clean');
+    const stored = serializeUserTemplates([clean]);
+    const back = parseUserTemplates(stored, new Set(paletteNames));
+    ok(back.length === 1 && back[0].objects.length === clean.objects.length,
+      'user template storage round-trips (versioned)');
+    const m2 = blankMap();
+    const res = applyTemplateSpec(m2, back[0], 6, 6,
+      { enemyNames: RACE_BANNED });
+    ok(res.added === clean.objects.length,
+      'saved user template places its objects');
+    ok(parseUserTemplates('not json', new Set(paletteNames)).length === 0
+      && parseUserTemplates('{"v":99,"templates":[]}',
+        new Set(paletteNames)).length === 0,
+    'corrupt/foreign template storage yields empty shelf');
+    const evil = sanitizeUserTemplate({
+      id: 'x<script>', label: '<b>Hi</b>' + 'y'.repeat(60),
+      w: 10, h: 10,
+      tiles: [['walls', 1, 1, 157], ['evil-layer', 1, 1, 157],
+        ['walls', 99, 1, 157], ['walls', 2, 2, 99999]],
+      objects: [
+        { name: 'spawnDuck', tx: 3, ty: 3, rotation: 9999,
+          props: [{ name: 'link', type: 'string', value: '<script>' },
+            { name: 'ok', type: 'int', value: 3 }] },
+        { name: 'spawnDragon', tx: 1, ty: 1 },
+        { name: 'spawnText', tx: 4, ty: 4, text: '<b>sign</b>' },
+      ],
+    }, new Set(paletteNames));
+    ok(evil && evil.tiles.length === 1
+      && evil.objects.length === 2
+      && !evil.label.includes('<')
+      && evil.label.length <= USER_TEMPLATE_CAPS.name
+      && evil.objects[0].rotation === 360
+      && evil.objects[0].props.length === 1
+      && !evil.objects[1].text.includes('<'),
+    'sanitizer drops bad layers/gids/objects/props, clamps text');
+    ok(!sanitizeUserTemplate(
+      { w: 999, h: 10, tiles: [], objects: [] }, new Set(paletteNames)),
+    'oversized user template rejected');
+  }
+  // Telegraph preview: exact shared definitions.
+  {
+    const kite = telegraphPreviewFor('spawnKite', 1000, 1000);
+    ok(kite.exact && kite.shapes.length === 2
+      && kite.windupMs === SNAP_TELEGRAPHS.kite.windupMs,
+    'kite preview exact from shared definition');
+    const anvilR = telegraphPreviewFor('spawnAnvil', 1000, 1000, { dir: 1 });
+    const anvilL = telegraphPreviewFor('spawnAnvil', 1000, 1000, { dir: -1 });
+    ok(anvilR.shapes[0].x0 > 1000 && anvilL.shapes[0].x1 < 1000,
+      'anvil drop square follows facing');
+    for (const type of ['kite', 'anvil', 'metronome', 'prism', 'urchin']) {
+      const name = `spawn${type[0].toUpperCase()}${type.slice(1)}`;
+      const pv = telegraphPreviewFor(name, 500, 500);
+      ok(pv?.exact && pv.shapes.length >= 1
+        && pv.totalMs === pv.windupMs + pv.liveMs + pv.recoilMs,
+      `${type} telegraph preview exact with full timing loop`);
+    }
+    const c0 = telegraphPreviewFor('spawnBoss31', 1000, 1000, { code: 0 });
+    const c1 = telegraphPreviewFor('spawnBoss31', 1000, 1000, { code: 1 });
+    const safe0 = c0.shapes.find((sh) => sh.kind === 'safeRect');
+    const safe1 = c1.shapes.find((sh) => sh.kind === 'safeRect');
+    ok(c0.exact && c0.shapes.length === 5 && safe0 && safe1
+      && safe0.x0 !== safe1.x0
+      && c0.windupMs === RECT_BOSS_TELEGRAPHS.boss31.teleMs[0],
+    'boss31 preview: 4 live columns + moving safe column, exact');
+    const arch = [0, 1, 2].map((code) =>
+      telegraphPreviewFor('spawnBoss32', 1000, 1000, { code })
+        .shapes[0].y0);
+    ok(new Set(arch).size === 3,
+      'boss32 preview cycles low/high/mid shelf tiers');
+    const prism = telegraphPreviewFor('spawnBoss33', 1000, 1000,
+      { code: 0 });
+    ok(prism.exact && prism.shapes.length === 3
+      && prism.shapes.every((sh) => sh.kind === 'diamond'),
+    'boss33 preview: three exact diamonds');
+    // Phase boundaries.
+    ok(telegraphPhaseAt(kite, 0).phase === 'telegraph'
+      && telegraphPhaseAt(kite, kite.windupMs).phase === 'live'
+      && telegraphPhaseAt(kite, kite.windupMs + kite.liveMs).phase
+        === 'punish'
+      && telegraphPhaseAt(kite, kite.totalMs).phase === 'telegraph',
+    'telegraph phases loop telegraph -> live -> punish');
+    // Approximate coverage is labelled, never exact.
+    for (const name of ['spawnDuck', 'spawnBoss25', 'spawnBoss30',
+        'spawnBoss9', 'spawnMiniboss', 'spawnTick']) {
+      const pv = telegraphPreviewFor(name, 500, 500);
+      ok(pv && !pv.exact && pv.note.includes('approximate')
+        && pv.shapes.length >= 1,
+      `${name} preview present and labelled approximate`);
+    }
+    // Every palette enemy/boss has a preview.
+    for (const name of enemySet) {
+      ok(!!telegraphPreviewFor(name, 500, 500),
+        `${name} has a telegraph preview`);
+    }
+    ok(!telegraphPreviewFor('spawnCoin', 0, 0),
+      'non-enemy spawn has no telegraph preview');
+    // Runtime delegation audit: exact types read the shared
+    // table instead of duplicating numbers.
+    for (const [file, needle] of [
+      ['enemyKite.js', 'SNAP_TELEGRAPHS.kite'],
+      ['enemyAnvil.js', 'SNAP_TELEGRAPHS.anvil'],
+      ['enemyMetronome.js', 'SNAP_TELEGRAPHS.metronome'],
+      ['enemyPrism.js', 'SNAP_TELEGRAPHS.prism'],
+      ['enemyUrchin.js', 'SNAP_TELEGRAPHS.urchin'],
+      ['enemyBoss31.js', 'RECT_BOSS_TELEGRAPHS.boss31'],
+      ['enemyBoss32.js', 'RECT_BOSS_TELEGRAPHS.boss32'],
+      ['enemyBoss33.js', 'RECT_BOSS_TELEGRAPHS.boss33'],
+    ]) {
+      const src = readFileSync(join(REPO, 'src/things', file), 'utf8');
+      ok(src.includes(needle) && src.includes('telegraphDefs.js'),
+        `${file} delegates telegraph geometry/timing to shared defs`);
+    }
+  }
+}
+
 // ---------- browser loop ----------
 const SMOKE_HOME = process.env.CONDUIT_SMOKE_HOME
   || join(homedir(), 'workspace/tools/conduit-smoke');
@@ -711,6 +988,10 @@ try {
   await page.locator('.ed-search').fill('');
   await page.locator('[data-row="categories"] button', { hasText: 'Enemies' }).click();
   await page.locator('.ed-obj-btn', { hasText: 'Bellcrab' }).click();
+  // Palette grew (29 enemies): the canvas can sit below the
+  // 740px fold, so scroll it into view before the place click
+  // (fixture hardening; placement assertion unchanged).
+  await page.locator('canvas.ed-map').scrollIntoViewIfNeeded();
   const canvasBox = await page.locator('canvas.ed-map').boundingBox();
   await page.mouse.click(canvasBox.x + canvasBox.width * 0.7,
     canvasBox.y + canvasBox.height * 0.55);
@@ -816,7 +1097,7 @@ try {
     await page.mouse.click(pt.x, pt.y);
   };
   // Stamp placement + undo/redo.
-  await page.locator('[data-row="maker"] button',
+  await page.locator('[data-row="templates"] button',
     { hasText: 'Combat arena' }).click();
   st = await state();
   ok(st.stampArmed === 'arena', 'arena stamp armed');
@@ -1176,6 +1457,210 @@ try {
   // localStorage stash the editor writes, so the start point is
   // exact instead of mouse/camera dependent. Block: cols 8-24,
   // rows 22-27 (x 256-800, y 704-896) on the seed floor.
+
+  console.log('milestone 4 templates/telegraph/death-resume UI:');
+  await openEditor(seedMap([SPAWN, FINISH,
+    obj(3, 'spawnKite', 640, 640),
+    obj(4, 'spawnBoss31', 1200, 800),
+    { ...obj(5, 'spawnSpawner', 900, 500),
+      properties: [{ name: 'link', type: 'string', value: 'a' },
+        { name: 'enemy', type: 'string', value: 'kite' },
+        { name: 'count', type: 'int', value: 2 }] }]));
+  await page.evaluate(() => {
+    localStorage.removeItem('conduit-editor-user-templates');
+    localStorage.removeItem('conduit-editor-resume');
+  });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__conduitEditor,
+    null, { timeout: 15000 });
+  const templateBtnBox = await page.locator(
+    '[data-row="templates"] button', { hasText: 'Encounter waves' })
+    .boundingBox();
+  ok(templateBtnBox && templateBtnBox.height >= 44,
+    'template buttons 44px+ at 360px');
+  const canvasH = await page.evaluate(() =>
+    document.querySelector('canvas.ed-map').getBoundingClientRect().height);
+  ok(canvasH >= 160, `editor canvas keeps min-height (${Math.round(canvasH)}px)`);
+  await page.locator('[data-row="tools"] button', { hasText: 'Fit' }).click();
+  const tilePt = async (tx, ty) => {
+    const cam = (await state()).cam;
+    const box = await page.locator('canvas.ed-map').boundingBox();
+    return {
+      x: box.x + box.width / 2 + (tx * 32 + 16 - cam.x) * cam.zoom,
+      y: box.y + box.height / 2 + (ty * 32 + 16 - cam.y) * cam.zoom,
+    };
+  };
+  const clickTile2 = async (tx, ty) => {
+    const pt = await tilePt(tx, ty);
+    await page.mouse.click(pt.x, pt.y);
+  };
+  // Arm + flip + rotate + place an encounter template.
+  await page.locator('[data-row="templates"] button',
+    { hasText: 'Encounter waves' }).click();
+  st = await state();
+  ok(st.stampArmed === 'encounter-waves', 'encounter template armed');
+  await page.keyboard.press('f');
+  await page.keyboard.press('r');
+  st = await state();
+  ok(st.stampTransform.flipH && st.stampTransform.rot === 1,
+    'armed template flips (F) and rotates (R)');
+  await page.keyboard.press('r');
+  await page.keyboard.press('r');
+  await page.keyboard.press('r'); // back to rot 0, still flipped
+  await clickTile2(8, 2);
+  st = await state();
+  ok(st.map.layers.find((l) => l.name === 'objects').objects
+    .some((o) => o.name === 'spawnEncounterZone'),
+  'flipped encounter template placed its zone');
+  ok(st.undo === 1 && !st.stampArmed, 'template placement undoable');
+  await page.keyboard.press('Control+z');
+  // Save a selection as a user template, place it, delete it.
+  await page.locator('[data-row="tools"] button',
+    { hasText: 'Region' }).click();
+  const dragA = await tilePt(18, 18);
+  const dragB = await tilePt(24, 24);
+  await page.mouse.move(dragA.x, dragA.y);
+  await page.mouse.down();
+  await page.mouse.move(dragB.x, dragB.y, { steps: 6 });
+  await page.mouse.up();
+  await page.locator('[data-row="templates"] button',
+    { hasText: 'Save selection' }).click();
+  await page.waitForFunction(() =>
+    window.__conduitEditor.state().userTemplates.length === 1,
+  null, { timeout: 10000 });
+  st = await state();
+  ok(st.userTemplates.length === 1,
+    `selection saved as user template (${st.userTemplates[0]})`);
+  const objsBefore = st.map.layers.find((l) => l.name === 'objects')
+    .objects.length;
+  await page.locator('[data-row="templates"] button',
+    { hasText: 'test-seed' }).click();
+  st = await state();
+  ok(!!st.userTemplateArmed, 'user template armed');
+  await clickTile2(40, 4);
+  st = await state();
+  ok(st.map.layers.find((l) => l.name === 'objects').objects.length
+    > objsBefore, 'user template placed its objects');
+  await page.keyboard.press('Control+z');
+  await page.locator('[data-row="templates"] button',
+    { hasText: 'test-seed' }).click();
+  await page.locator('[data-row="templates"] button',
+    { hasText: 'Delete template' }).click();
+  st = await state();
+  ok(st.userTemplates.length === 0, 'user template deleted');
+  // Telegraph preview: select kite (exact), boss31 (pattern
+  // cycle), spawner (its enemy type).
+  await page.locator('[data-row="tools"] button',
+    { hasText: 'Move' }).click();
+  await clickTile2(20, 20); // kite at 640,640
+  st = await state();
+  ok(st.selected?.name === 'spawnKite' && st.telegraph?.exact
+    && !st.telegraph.rowHidden
+    && st.telegraph.rowText.includes('exact'),
+  `kite selection shows exact telegraph preview (${st.telegraph?.rowText})`);
+  const scrubBox = await page.locator('.ed-tele-scrub').boundingBox();
+  ok(scrubBox && scrubBox.height >= 44,
+    'telegraph scrub is a 44px touch target');
+  await page.locator('[data-row="telegraph"] button',
+    { hasText: 'Pause' }).click();
+  const phaseAfterScrub = await page.evaluate(() => {
+    const scrub = document.querySelector('.ed-tele-scrub');
+    scrub.value = String(Number(scrub.max) - 10);
+    scrub.dispatchEvent(new Event('input', { bubbles: true }));
+    return window.__conduitEditor.state().telegraph.phase;
+  });
+  ok(phaseAfterScrub === 'punish',
+    'scrubbing to the end shows the punish window');
+  await clickTile2(37, 25); // boss31 at 1200,800
+  st = await state();
+  ok(st.selected?.name === 'spawnBoss31' && st.telegraph?.exact
+    && st.telegraph.shapes === 5,
+  'boss31 selection previews 4 columns + safe column');
+  await page.locator('[data-row="telegraph"] button',
+    { hasText: 'Next pattern' }).click();
+  st = await state();
+  ok(st.telegraph.rowText.includes('pattern 2/5'),
+    'boss31 pattern cycles in preview');
+  await page.locator('canvas.ed-map').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  await clickTile2(28, 15); // spawner at 900,500
+  st = await state();
+  ok(st.selected?.name === 'spawnSpawner'
+    && st.telegraph?.name === 'spawnKite',
+  `spawner selection previews its enemy telegraph `
+    + `(selected=${st.selected?.name}, tele=${st.telegraph?.name})`);
+  // Death overlay -> resume here -> die -> return -> Resume.
+  const mapBeforeDeath = JSON.stringify((await state()).map);
+  await page.locator('[data-act="play"]').click();
+  await page.waitForFunction(() => {
+    const g = window.__conduitGame;
+    return g?.scene.isActive('EditorLevel')
+      && g.scene.getScene('EditorLevel').playerSpawned;
+  }, null, { timeout: 30000 });
+  await page.keyboard.down('d');
+  await page.waitForTimeout(700);
+  await page.keyboard.up('d');
+  const killPlayer = () => page.evaluate(() => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.player.iFrame = false;
+    s.player.health = 1;
+    s.player.TakeDamage(0, 0, 999, 0);
+    return { x: s.player.x, y: s.player.y };
+  });
+  const deathSpot = await killPlayer();
+  await page.waitForFunction(() =>
+    !!document.getElementById('editor-death-overlay'),
+  null, { timeout: 10000 });
+  const deathBtns = await page.evaluate(() =>
+    [...document.querySelectorAll('#editor-death-overlay button')]
+      .map((b) => ({ text: b.textContent,
+        h: b.getBoundingClientRect().height })));
+  ok(deathBtns.length === 3 && deathBtns.every((b) => b.h >= 44),
+    `death overlay offers 3 touch choices (${deathBtns.map((b) => b.text).join(' / ')})`);
+  await page.locator('#editor-death-overlay button',
+    { hasText: 'Resume here' }).click();
+  await page.waitForFunction(() => {
+    const s = window.__conduitGame?.scene.getScene('EditorLevel');
+    return s?.playerSpawned && s.player?.alive
+      && !document.getElementById('editor-death-overlay');
+  }, null, { timeout: 30000 });
+  await page.waitForTimeout(500);
+  const resumedX = await page.evaluate(() =>
+    window.__conduitGame.scene.getScene('EditorLevel').player.x);
+  ok(Math.abs(resumedX - deathSpot.x) < 120,
+    `resume-here restarts at the death spot (x=${Math.round(resumedX)} vs ${Math.round(deathSpot.x)})`);
+  await killPlayer();
+  await page.waitForFunction(() =>
+    !!document.getElementById('editor-death-overlay'),
+  null, { timeout: 10000 });
+  await page.locator('#editor-death-overlay button',
+    { hasText: 'Editor' }).click();
+  await page.waitForFunction(() =>
+    !window.__conduitEditor.state().playing
+    && document.getElementById('conduit-editor').style.display !== 'none',
+  null, { timeout: 10000 });
+  st = await state();
+  ok(!!st.resumePoint, 'death spot recorded for Resume');
+  ok(JSON.stringify(st.map) === mapBeforeDeath,
+    'map/edits preserved through death + return');
+  ok(await page.evaluate(() =>
+    !document.querySelector('[data-act="play-resume"]').disabled),
+  'Resume button enabled after a death');
+  await page.locator('[data-act="play-resume"]').click();
+  await page.waitForFunction(() => {
+    const s = window.__conduitGame?.scene.getScene('EditorLevel');
+    return s?.playerSpawned && s.player?.alive;
+  }, null, { timeout: 30000 });
+  await page.waitForTimeout(500);
+  const resumeStartX = await page.evaluate(() =>
+    window.__conduitGame.scene.getScene('EditorLevel').player.x);
+  ok(Math.abs(resumeStartX - deathSpot.x) < 160,
+    `Resume start lands at the death spot (x=${Math.round(resumeStartX)})`);
+  await page.keyboard.press('p');
+  await page.waitForFunction(() =>
+    !window.__conduitEditor.state().playing, null, { timeout: 10000 });
+  ok(true, 'P snaps back after Resume start');
+
   console.log('embedded cursor/spawn starts -> nudged clear:');
   const paintBlock = (map) => {
     const wallsLayer = map.layers.find((l) => l.name === 'walls');

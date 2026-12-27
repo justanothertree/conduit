@@ -493,28 +493,363 @@ function buildBossRoom() {
     return s;
 }
 
+// ---------- encounter templates (Milestone 4) ----------
+// Prebuilt encounter rooms/set-pieces, same stamp machinery:
+// everything lands as ordinary tiles/objects (wired links,
+// encounter waves, ambush zones), so old maps, server
+// validation caps and the beat-it-to-publish rule are
+// untouched. Co-op templates are room set-pieces modelled on
+// the Milestone-3 Arena encounters (COOP_EDITOR_TEMPLATES in
+// coopEncounters.js): they place the roles/targets/signs so a
+// custom map can stage the fight, but the encounter logic
+// itself (together-window, shield, lantern) is Arena-only —
+// the signs say what to do, the map does not enforce it.
+// Flagged for Evan. Numbers (waves, timers) provisional.
+
+function buildAmbushRoom() {
+    const s = stampBuilder(28, 14);
+    s.floor(0, 28);
+    s.rect('walls', 0, 3, 1, 6); s.rect('walls', 27, 3, 1, 6);
+    s.rect('walls', 24, 3, 1, 6); // barrier above the exit door
+    s.step(3, 3, 11);
+    s.slab(11, 6, 7);
+    s.rect('walls', 11, 8, 1, 5); // slab support
+    s.step(20, 3, 11);
+    s.obj('spawnCheckpoint', 2, 12, [s.prop('index', 'int', 0)]);
+    s.obj('spawnAmbushTrigger', 13, 9, [
+        s.prop('link', 'string', 'ambush'),
+        s.prop('width', 'int', 20), s.prop('height', 'int', 10)]);
+    s.obj('spawnDuck', 9, 12);
+    s.obj('spawnTick', 16, 12);
+    s.obj('spawnSpitter', 20, 10);
+    s.obj('spawnText', 13, 4, null, 0, 'CLEAR THE AMBUSH');
+    s.obj('spawnDoor', 24, 12, [
+        s.prop('link', 'string', 'ambush'), s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 14, 6, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [12, 14, 16]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
+function buildEncounterWaves() {
+    const s = stampBuilder(32, 15);
+    s.floor(0, 32);
+    s.rect('walls', 0, 3, 1, 6); s.rect('walls', 31, 3, 1, 6);
+    s.rect('walls', 30, 3, 1, 6); // barrier above the exit door
+    s.step(2, 3, 12); s.step(5, 3, 10);
+    s.slab(8, 6, 8);
+    s.rect('walls', 8, 9, 1, 5); // slab support
+    s.slab(18, 6, 8);
+    s.rect('walls', 23, 9, 1, 5); // slab support
+    s.step(24, 3, 10); s.step(27, 3, 12);
+    s.obj('spawnCheckpoint', 1, 13, [s.prop('index', 'int', 0)]);
+    s.obj('spawnEncounterZone', 16, 9, [
+        s.prop('link', 'string', 'waves'),
+        s.prop('width', 'int', 24), s.prop('height', 'int', 10),
+        s.prop('waves', 'string', 'duck:3;tick:2,spitter:1;kite:1,duck:2')]);
+    s.obj('spawnText', 16, 4, null, 0, 'CLEAR THE WAVES');
+    s.obj('spawnDoor', 30, 13, [
+        s.prop('link', 'string', 'waves'), s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 16, 6, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [15, 16, 17]) s.obj('spawnCoin', x, 12);
+    return s;
+}
+
+function buildBossArena() {
+    const s = stampBuilder(36, 16);
+    s.floor(0, 36);
+    s.rect('walls', 0, 2, 1, 8); s.rect('walls', 35, 2, 1, 8);
+    s.step(3, 3, 13); s.step(6, 3, 11);
+    s.slab(9, 6, 9);
+    s.rect('walls', 9, 10, 1, 5); // slab support
+    s.slab(21, 6, 9);
+    s.rect('walls', 26, 10, 1, 5); // slab support
+    s.step(27, 3, 11); s.step(30, 3, 13);
+    s.obj('spawnCheckpoint', 2, 14, [s.prop('index', 'int', 0)]);
+    s.obj('spawnBoss31', 18, 13);
+    s.obj('spawnText', 18, 3, null, 0, 'BOSS ARENA');
+    s.obj('spawnShard', 18, 7, [s.prop('id', 'string', 'custom-1')]);
+    for (const [x, y] of [[11, 8], [13, 8], [23, 8], [25, 8]]) {
+        s.obj('spawnCoin', x, y);
+    }
+    return s;
+}
+
+function buildTimedCorridor() {
+    const s = stampBuilder(32, 13);
+    s.floor(0, 32);
+    s.rect('walls', 14, 2, 1, 6); // barrier above the timed door
+    s.step(27, 3, 10);
+    s.obj('spawnCheckpoint', 2, 11, [s.prop('index', 'int', 0)]);
+    s.obj('spawnSwitch', 5, 11, [
+        s.prop('link', 'string', 'timer'), s.prop('duration', 'int', 8)]);
+    s.obj('spawnText', 5, 8, null, 0, 'HIT IT AND RUN');
+    s.obj('spawnDoor', 14, 11, [
+        s.prop('link', 'string', 'timer'), s.prop('height', 'int', 4)]);
+    s.obj('spawnSpikes', 18, 11, [
+        s.prop('width', 'int', 3), s.prop('damage', 'int', 5)]);
+    s.obj('spawnLaser', 22, 6, [
+        s.prop('length', 'int', 160), s.prop('index', 'int', 1),
+        s.prop('doesFlicker', 'bool', true), s.prop('start', 'int', 0),
+        s.prop('onTime', 'int', 2600), s.prop('offTime', 'int', 1400)], 90);
+    s.obj('spawnCrumbleFloor', 25, 11, [
+        s.prop('width', 'int', 3), s.prop('delay', 'int', 1),
+        s.prop('respawn', 'int', 3)]);
+    s.obj('spawnDuck', 20, 11);
+    s.obj('spawnShard', 28, 9, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [16, 20, 24]) s.obj('spawnCoin', x, 9);
+    return s;
+}
+
+function buildSpawnerTrap() {
+    const s = stampBuilder(26, 13);
+    s.floor(0, 26);
+    s.rect('walls', 0, 3, 1, 5); s.rect('walls', 25, 3, 1, 5);
+    s.step(3, 3, 10);
+    s.slab(17, 6, 6);
+    s.rect('walls', 22, 7, 1, 5); // slab support
+    s.obj('spawnCheckpoint', 2, 11, [s.prop('index', 'int', 0)]);
+    s.obj('spawnPressurePlate', 8, 11, [
+        s.prop('link', 'string', 'trap'), s.prop('hold', 'int', 2)]);
+    s.obj('spawnSpawner', 13, 8, [
+        s.prop('link', 'string', 'trap'),
+        s.prop('enemy', 'string', 'tick'),
+        s.prop('count', 'int', 3),
+        s.prop('interval', 'float', 0.8)]);
+    s.obj('spawnText', 8, 8, null, 0, 'STEP ON THE PLATE');
+    s.obj('spawnDuck', 15, 11);
+    s.obj('spawnSpikes', 19, 11, [
+        s.prop('width', 'int', 2), s.prop('damage', 'int', 5)]);
+    s.obj('spawnShard', 20, 5, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [10, 12, 14]) s.obj('spawnCoin', x, 10);
+    return s;
+}
+
+// Shared ledge pair for the co-op set-pieces: slabs row 9 with
+// two-step approaches (rise <= 2 each) from the centre.
+function coopLedges(s, floorY) {
+    // Slab 6 above the floor (diff 5 reads as a broken step to
+    // the clearance overlay); supports on the inner edges so
+    // the approach steps never sit beside bare floor.
+    s.slab(3, 7, 8);
+    s.rect('walls', 9, 9, 1, floorY - 9);
+    s.slab(s.w - 10, 7, 8);
+    s.rect('walls', s.w - 10, 9, 1, floorY - 9);
+    s.step(10, 3, 10);
+    s.step(s.w - 13, 3, 10);
+}
+
+function buildCoopTwinBells() {
+    const s = stampBuilder(32, 15);
+    s.floor(0, 32);
+    coopLedges(s, 14);
+    s.step(13, 3, 12); s.step(16, 3, 12);
+    s.obj('spawnCheckpoint', 2, 13, [s.prop('index', 'int', 0)]);
+    s.obj('spawnClapper', 6, 7);
+    s.obj('spawnClapper', 25, 7);
+    s.obj('spawnText', 6, 4, null, 0, 'WEST BELL');
+    s.obj('spawnText', 25, 4, null, 0, 'EAST BELL');
+    s.obj('spawnText', 16, 4, null, 0, 'DROP BOTH BELLS TOGETHER');
+    s.obj('spawnDuck', 14, 13);
+    s.obj('spawnTick', 18, 13);
+    s.obj('spawnShard', 16, 8, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [15, 17]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
+function buildCoopCrossfirePlates() {
+    const s = stampBuilder(36, 15);
+    s.floor(0, 36);
+    coopLedges(s, 14);
+    s.step(13, 3, 12); s.step(20, 3, 12);
+    s.rect('walls', 18, 3, 1, 6); // barrier above the gate
+    s.obj('spawnCheckpoint', 2, 13, [s.prop('index', 'int', 0)]);
+    // hold 7 = the Arena solo latch, so one player can run
+    // plate to plate; two players hold both at once.
+    s.obj('spawnPressurePlate', 6, 7, [
+        s.prop('link', 'string', 'plates'), s.prop('hold', 'int', 7)]);
+    s.obj('spawnPressurePlate', 29, 7, [
+        s.prop('link', 'string', 'plates'), s.prop('hold', 'int', 7)]);
+    s.obj('spawnText', 6, 4, null, 0, 'WEST PLATE');
+    s.obj('spawnText', 29, 4, null, 0, 'EAST PLATE');
+    s.obj('spawnText', 18, 2, null, 0, 'HOLD BOTH PLATES');
+    s.obj('spawnDoor', 18, 13, [
+        s.prop('link', 'string', 'plates'), s.prop('height', 'int', 4)]);
+    s.obj('spawnKite', 18, 6);
+    s.obj('spawnTick', 17, 13);
+    s.obj('spawnTick', 19, 13);
+    s.obj('spawnShard', 18, 9, [s.prop('id', 'string', 'custom-1')]);
+    return s;
+}
+
+function buildCoopLanternEscort() {
+    const s = stampBuilder(40, 13);
+    s.floor(0, 40);
+    s.step(6, 3, 10); s.step(9, 3, 8);
+    s.slab(12, 6, 6);
+    s.rect('walls', 12, 7, 1, 5); // slab support
+    s.step(22, 3, 10); s.step(25, 3, 8);
+    s.slab(28, 6, 6);
+    s.rect('walls', 28, 7, 1, 5); // slab support
+    s.obj('spawnCheckpoint', 2, 11, [s.prop('index', 'int', 0)]);
+    s.obj('spawnText', 5, 7, null, 0, 'ESCORT THE LANTERN EAST');
+    s.obj('spawnText', 30, 3, null, 0, 'GUARD THE LANTERN');
+    s.obj('spawnDuck', 16, 11);
+    s.obj('spawnTick', 24, 11);
+    s.obj('spawnDuck', 35, 11);
+    s.obj('spawnCrumbleFloor', 20, 11, [
+        s.prop('width', 'int', 3), s.prop('delay', 'int', 1),
+        s.prop('respawn', 'int', 3)]);
+    s.obj('spawnShard', 15, 5, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [8, 14, 20, 26, 32, 38]) s.obj('spawnCoin', x, 10);
+    return s;
+}
+
+function buildCoopDividedChoir() {
+    const s = stampBuilder(36, 16);
+    s.floor(0, 36);
+    s.slab(3, 7, 9);
+    s.rect('walls', 9, 10, 1, 5); // inner-edge support
+    s.slab(26, 7, 9);
+    s.rect('walls', 26, 10, 1, 5); // inner-edge support
+    s.step(10, 3, 11); s.step(13, 3, 13);
+    s.step(20, 3, 13); s.step(23, 3, 11);
+    s.obj('spawnCheckpoint', 2, 14, [s.prop('index', 'int', 0)]);
+    s.obj('spawnPrism', 6, 8);
+    s.obj('spawnPrism', 29, 8);
+    s.obj('spawnText', 6, 5, null, 0, 'WEST CONDUIT');
+    s.obj('spawnText', 29, 5, null, 0, 'EAST CONDUIT');
+    s.obj('spawnText', 18, 3, null, 0, 'BREAK BOTH CONDUITS');
+    s.obj('spawnBoss33', 18, 13);
+    s.obj('spawnShard', 18, 6, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [16, 20]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
 export const STAMPS = [
-    { id: 'arena', label: 'Combat arena', build: buildArena },
-    { id: 'climb', label: 'Vertical climb', build: buildClimb },
-    { id: 'switch-gate', label: 'Switch gate', build: buildSwitchGate },
-    { id: 'gauntlet', label: 'Hazard gauntlet', build: buildGauntlet },
-    { id: 'boss-room', label: 'Boss room', build: buildBossRoom },
+    { id: 'arena', label: 'Combat arena', kind: 'room',
+        blurb: 'fight room with ledges + shard', build: buildArena },
+    { id: 'climb', label: 'Vertical climb', kind: 'room',
+        blurb: 'switchback climb to a shard', build: buildClimb },
+    { id: 'switch-gate', label: 'Switch gate', kind: 'encounter',
+        blurb: 'lever opens a wired door', build: buildSwitchGate },
+    { id: 'gauntlet', label: 'Hazard gauntlet', kind: 'room',
+        blurb: 'lava, crumble, spikes, laser', build: buildGauntlet },
+    { id: 'boss-room', label: 'Boss room', kind: 'encounter',
+        blurb: 'Clockwright arena', build: buildBossRoom },
+    { id: 'ambush-room', label: 'Ambush room', kind: 'encounter',
+        blurb: 'clear the zone to open the exit door',
+        build: buildAmbushRoom },
+    { id: 'encounter-waves', label: 'Encounter waves', kind: 'encounter',
+        blurb: 'locked arena, 3 waves, wired exit',
+        build: buildEncounterWaves },
+    { id: 'boss-arena', label: 'Boss arena', kind: 'encounter',
+        blurb: 'wide Cartographer arena', build: buildBossArena },
+    { id: 'timed-corridor', label: 'Timed corridor', kind: 'encounter',
+        blurb: '8s switch, then run the hazards',
+        build: buildTimedCorridor },
+    { id: 'spawner-trap', label: 'Spawner trap', kind: 'encounter',
+        blurb: 'plate wakes a wired spawner', build: buildSpawnerTrap },
+    { id: 'coop-twin-bells', label: 'Co-op: Twin Bells', kind: 'coop',
+        encounter: 'twinBells',
+        blurb: 'split bell targets (set-piece; logic is Arena-only)',
+        build: buildCoopTwinBells },
+    { id: 'coop-crossfire-plates', label: 'Co-op: Crossfire Plates',
+        kind: 'coop', encounter: 'crossfirePlates',
+        blurb: 'hold both plates (7s solo latch)',
+        build: buildCoopCrossfirePlates },
+    { id: 'coop-lantern-escort', label: 'Co-op: Lantern Escort',
+        kind: 'coop', encounter: 'lanternEscort',
+        blurb: 'escort corridor (set-piece; logic is Arena-only)',
+        build: buildCoopLanternEscort },
+    { id: 'coop-divided-choir', label: 'Co-op: Divided Choir',
+        kind: 'coop', encounter: 'dividedChoir',
+        blurb: 'conduit ledges + Prismarch (set-piece)',
+        build: buildCoopDividedChoir },
 ];
 
 export function stampSpec(id) {
     const stamp = STAMPS.find((s) => s.id === id);
     if (!stamp) return null;
     const { w, h, tiles, objects } = stamp.build();
-    return { id, label: stamp.label, w, h, tiles, objects };
+    return {
+        id, label: stamp.label, kind: stamp.kind,
+        blurb: stamp.blurb, w, h, tiles, objects,
+    };
 }
 
-// Place a stamp with its top-left at tile (tx, ty). Stone clears
-// lava at the same cell and vice versa (a tile is never both).
-// Objects go through insertObjects, so links/checkpoints/shards
-// are renumbered fresh and race mode strips enemies/bosses.
-// Caller pushes the undo snapshot first.
-export function applyStamp(map, id, tx, ty, opts = {}) {
-    const spec = stampSpec(id);
+// Flip/rotate a template spec before placing (preview shows
+// the transformed footprint). Canonical order: flips first,
+// then 90-degree clockwise rotations. Tile flip flags toggle
+// for flips; tile art cannot rotate in Tiled (flip flags
+// only), so rotated decor keeps its orientation — geometry
+// and objects rotate exactly. Directional aim and moving-
+// platform travel transform with the room. Pure: input spec
+// is not mutated.
+export function transformSpec(spec, transform = {}) {
+    if (!spec) return null;
+    const flipH = !!transform.flipH;
+    const flipV = !!transform.flipV;
+    const rot = ((transform.rot | 0) % 4 + 4) % 4;
+    let { w, h } = spec;
+    let tiles = spec.tiles.map(([layer, x, y, gid]) => [layer, x, y, gid]);
+    let objects = clone(spec.objects);
+    const flipTiles = (axis) => {
+        const flag = axis === 'h' ? 0x80000000 : 0x40000000;
+        tiles = tiles.map(([layer, x, y, gid]) => [
+            layer,
+            axis === 'h' ? w - 1 - x : x,
+            axis === 'v' ? h - 1 - y : y,
+            gid ? (gid ^ flag) : 0,
+        ]);
+        for (const o of objects) {
+            if (axis === 'h') o.tx = w - 1 - o.tx;
+            else o.ty = h - 1 - o.ty;
+            const shim = {
+                name: o.name, rotation: o.rotation || 0,
+                properties: o.props ? clone(o.props) : undefined,
+            };
+            flipObjectAim(shim, axis);
+            o.rotation = shim.rotation;
+            if (shim.properties) o.props = shim.properties;
+        }
+    };
+    if (flipH) flipTiles('h');
+    if (flipV) flipTiles('v');
+    for (let i = 0; i < rot; i++) {
+        tiles = tiles.map(([layer, x, y, gid]) => [layer, h - 1 - y, x, gid]);
+        for (const o of objects) {
+            const nx = h - 1 - o.ty;
+            o.ty = o.tx;
+            o.tx = nx;
+            if (o.name in DIR_OFFSET) {
+                o.rotation = ((o.rotation || 0) + 90) % 360;
+                if (o.rotation > 180) o.rotation -= 360;
+            }
+            if (o.name === 'spawnMovingPlatform' && o.props) {
+                const dx = propOf({ properties: o.props }, 'dx');
+                const dy = propOf({ properties: o.props }, 'dy');
+                if (dx && dy
+                    && Number.isFinite(dx.value)
+                    && Number.isFinite(dy.value)) {
+                    const vx = dx.value;
+                    dx.value = -dy.value;
+                    dy.value = vx;
+                }
+            }
+        }
+        [w, h] = [h, w];
+    }
+    return { ...spec, w, h, tiles, objects };
+}
+
+// Place a template spec (built-in stamp or user template)
+// with its top-left at tile (tx, ty). Stone clears lava at
+// the same cell and vice versa (a tile is never both).
+// Objects go through insertObjects, so links/checkpoints/
+// shards are renumbered fresh and race mode strips enemies/
+// bosses. Caller pushes the undo snapshot first.
+export function applyTemplateSpec(map, rawSpec, tx, ty, opts = {}) {
+    const spec = transformSpec(rawSpec, opts.transform);
     if (!spec) return null;
     let tiles = 0;
     for (const [layer, x, y, gid] of spec.tiles) {
@@ -541,6 +876,164 @@ export function applyStamp(map, id, tx, ty, opts = {}) {
         && o.x < map.width * EDITOR_TILE && o.y < map.height * EDITOR_TILE);
     const res = insertObjects(map, objs, opts);
     return { ...res, tiles, label: spec.label, w: spec.w, h: spec.h };
+}
+
+export function applyStamp(map, id, tx, ty, opts = {}) {
+    const spec = stampSpec(id);
+    if (!spec) return null;
+    return applyTemplateSpec(map, spec, tx, ty, opts);
+}
+
+// ---------- user templates (save a selection, local only) ----------
+// A region clipboard becomes a reusable template spec: sparse
+// tiles (empty cells merge into existing terrain, stamp-style,
+// unlike paste which overwrites) + objects in tile coords.
+// Stored in localStorage by editor.js as versioned JSON;
+// everything read back is sanitized here with caps/allowlists
+// because localStorage is untrusted input like any shared map.
+// User text (template name, sign text) is clamped and stripped
+// of <> and only ever rendered via textContent in the editor.
+
+export const USER_TEMPLATE_CAPS = {
+    count: 12, w: 64, h: 64, tiles: 8192, objects: 256,
+    name: 32, props: 12, text: 200,
+};
+
+export function clipboardToSpec(clip, label = 'My template') {
+    if (!clip) return null;
+    const tiles = [];
+    for (const layer of TILE_LAYERS) {
+        const cells = clip.layers[layer] ?? [];
+        for (let y = 0; y < clip.h; y++) {
+            for (let x = 0; x < clip.w; x++) {
+                const gid = cells[y * clip.w + x] | 0;
+                if (gid) tiles.push([layer, x, y, gid]);
+            }
+        }
+    }
+    const objects = clip.objects.map((o) => {
+        const out = {
+            name: o.name,
+            tx: (o.x - EDITOR_TILE / 2) / EDITOR_TILE,
+            ty: (o.y - EDITOR_TILE / 2) / EDITOR_TILE,
+            rotation: o.rotation || 0,
+        };
+        if (o.properties) out.props = clone(o.properties);
+        if (o.text?.text) out.text = String(o.text.text);
+        return out;
+    });
+    return {
+        id: null, label, kind: 'user',
+        w: clip.w, h: clip.h, tiles, objects,
+    };
+}
+
+const cleanUserText = (v, max) => String(v ?? '')
+    .replace(/[<>]/g, '').trim().slice(0, max);
+
+// Sanitize one raw user template. allowedNames = palette spawn
+// names (editor.js owns the registry). Returns a spec-shaped
+// template {id, label, kind:'user', w, h, tiles, objects} or
+// null when the shape is unusable; individual bad tiles/
+// objects/props are dropped, counts capped.
+export function sanitizeUserTemplate(raw, allowedNames) {
+    if (!raw || typeof raw !== 'object') return null;
+    const w = Math.floor(raw.w);
+    const h = Math.floor(raw.h);
+    if (!Number.isInteger(w) || !Number.isInteger(h)
+        || w < 1 || h < 1
+        || w > USER_TEMPLATE_CAPS.w || h > USER_TEMPLATE_CAPS.h) {
+        return null;
+    }
+    const label = cleanUserText(raw.label ?? raw.name,
+        USER_TEMPLATE_CAPS.name) || 'My template';
+    const id = cleanUserText(raw.id, 40)
+        .replace(/[^A-Za-z0-9_-]/g, '') || null;
+    const tiles = [];
+    for (const t of (Array.isArray(raw.tiles) ? raw.tiles : [])
+        .slice(0, USER_TEMPLATE_CAPS.tiles)) {
+        if (!Array.isArray(t) || t.length !== 4) continue;
+        const [layer, x, y, gidRaw] = t;
+        if (!TILE_LAYERS.includes(layer)) continue;
+        if (!Number.isInteger(x) || !Number.isInteger(y)
+            || x < 0 || y < 0 || x >= w || y >= h) continue;
+        const gid = gidRaw | 0;
+        const base = gid & 0x1fffffff;
+        if (base < 1 || base > 900) continue;
+        tiles.push([layer, x, y, gid]);
+    }
+    const objects = [];
+    for (const o of (Array.isArray(raw.objects) ? raw.objects : [])
+        .slice(0, USER_TEMPLATE_CAPS.objects)) {
+        if (!o || typeof o !== 'object') continue;
+        if (!allowedNames?.has(o.name)) continue;
+        if (!Number.isFinite(o.tx) || !Number.isFinite(o.ty)
+            || o.tx < -2 || o.ty < -2
+            || o.tx > w + 2 || o.ty > h + 2) continue;
+        const out = {
+            name: o.name,
+            tx: Math.round(o.tx * 100) / 100,
+            ty: Math.round(o.ty * 100) / 100,
+            rotation: Number.isFinite(o.rotation)
+                ? Math.max(-360, Math.min(360, o.rotation)) : 0,
+        };
+        if (Array.isArray(o.props)) {
+            const props = [];
+            for (const p of o.props.slice(0, USER_TEMPLATE_CAPS.props)) {
+                if (!p || typeof p.name !== 'string'
+                    || !p.name || p.name.length > 32) continue;
+                const v = p.value;
+                const ok = typeof v === 'boolean'
+                    || (Number.isFinite(v)
+                        && Math.abs(v) <= 100000)
+                    || (typeof v === 'string' && v.length <= 128
+                        && !/[<>]/.test(v));
+                if (!ok) continue;
+                props.push({
+                    name: p.name,
+                    type: ['string', 'int', 'float', 'bool']
+                        .includes(p.type) ? p.type : 'string',
+                    value: v,
+                });
+            }
+            if (props.length) out.props = props;
+        }
+        if (typeof o.text === 'string' && o.text) {
+            out.text = cleanUserText(o.text, USER_TEMPLATE_CAPS.text);
+        }
+        objects.push(out);
+    }
+    if (!tiles.length && !objects.length) return null;
+    return { id, label, kind: 'user', w, h, tiles, objects };
+}
+
+// Versioned localStorage envelope: {v:1, templates:[...]}.
+// Parse is total: corrupt/foreign data yields [].
+export function parseUserTemplates(json, allowedNames) {
+    try {
+        const raw = typeof json === 'string' ? JSON.parse(json) : json;
+        if (!raw || raw.v !== 1 || !Array.isArray(raw.templates)) {
+            return [];
+        }
+        return raw.templates
+            .slice(0, USER_TEMPLATE_CAPS.count)
+            .map((t) => sanitizeUserTemplate(t, allowedNames))
+            .filter(Boolean);
+    } catch {
+        return [];
+    }
+}
+
+export function serializeUserTemplates(templates) {
+    return JSON.stringify({
+        v: 1,
+        templates: (templates ?? [])
+            .slice(0, USER_TEMPLATE_CAPS.count)
+            .map((t) => ({
+                id: t.id, label: t.label, w: t.w, h: t.h,
+                tiles: t.tiles, objects: t.objects,
+            })),
+    });
 }
 
 // ---------- starter blueprint ----------
@@ -845,10 +1338,11 @@ export const WIRE_ENEMY_TYPES = [
     'swarmer', 'splitter', 'harrier', 'aegis', 'wisp', 'needler',
     'percher', 'serpent', 'bellcrab', 'strider', 'spool', 'cinder',
     'tick', 'gloam', 'clapper', 'mirrorling', 'latch', 'sunman',
+    'kite', 'anvil', 'metronome', 'prism', 'urchin',
 ];
 export const WIRE_BOSS_TYPES = [
     'boss', 'miniboss',
-    ...Array.from({ length: 29 }, (_, i) => `boss${i + 2}`),
+    ...Array.from({ length: 32 }, (_, i) => `boss${i + 2}`),
 ];
 const WIRE_ENEMY_SET = new Set(WIRE_ENEMY_TYPES);
 const WIRE_BOSS_SET = new Set(WIRE_BOSS_TYPES);

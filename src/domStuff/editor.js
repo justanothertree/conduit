@@ -29,6 +29,9 @@ import './editor.css';
 import {
     computeClearance, extractRegion, pasteRegion, flipRegion,
     flipClipboard, normalizeRect, STAMPS, stampSpec, applyStamp,
+    transformSpec, applyTemplateSpec, clipboardToSpec,
+    sanitizeUserTemplate, parseUserTemplates,
+    serializeUserTemplates, USER_TEMPLATE_CAPS,
     generateStarterBlueprint, computeDesignOverlay, analyzeGhost,
     WIRE_SOURCES, WIRE_TARGETS, STUDIO_RACE_BANNED, listWires,
     wireObjects, unwireObject, wireColor, parseEncounterWaves,
@@ -43,6 +46,10 @@ import {
     mapFingerprint, mapMode,
     TITLE_MAX, NAME_MAX,
 } from './communityMaps.js';
+import {
+    telegraphPreviewFor, telegraphPhaseAt,
+} from '../things/telegraphDefs.js';
+import { COOP_EDITOR_TEMPLATES } from '../things/coopEncounters.js';
 
 const TILE = 32;
 const SHEET_COLS = 30;
@@ -59,6 +66,12 @@ const PLAYMAP_KEY = 'conduit-editor-playmap';
 // reload route.
 const PLAYSTART_KEY = 'conduit-editor-playstart';
 const GHOST_KEY = 'conduit-editor-ghost';
+// User templates (saved selections, local only, versioned +
+// sanitized in editorTools.js) and the last play-test death
+// spot ("resume where died" start option; written by
+// EditorLevel.js on death, duplicated constant convention).
+const USER_TEMPLATES_KEY = 'conduit-editor-user-templates';
+const RESUME_KEY = 'conduit-editor-resume';
 const TILE_LAYERS = ['layer1', 'walls', 'layer2', 'walls2']; // draw order
 const SHIPPED_MAPS = [
     'tilemapHome', 'tilemap1', 'tilemap2', 'tilemap3', 'tilemap4',
@@ -104,6 +117,11 @@ const OBJECT_TYPES = [
     ['spawnClapper', 'Clapper', '#f59e0b', 'CL', '🔔', 'Clapper enemy (bell imp — dashed arc band snaps in front of it; step behind, inside or outside it)'],
     ['spawnMirrorling', 'Mirrorling', '#e879f9', 'MI', '🪞', 'Mirrorling enemy (mirror imp — dashed column strikes your spot, then its mirror image; leave both)'],
     ['spawnLatch', 'Latch', '#fb7185', 'LA', '🔒', 'Latch enemy (padlock imp — dashed head-height bar snaps; jump over it or step beyond its ends)'],
+    ['spawnKite', 'Kite', '#38bdf8', 'KI', '🪁', 'Kite enemy (paper kite — dashed cross locks on your spot; step diagonally out)'],
+    ['spawnAnvil', 'Anvil', '#94a3b8', 'AN', '⚒', 'Anvil elite (iron anvil — huge dashed drop square in front; step behind it)'],
+    ['spawnMetronome', 'Metronome', '#a78bfa', 'ME', '🎼', 'Metronome enemy (tick-tock imp — dashed column alternates sides; hold the centre)'],
+    ['spawnPrism', 'Prism', '#f0abfc', 'PR', '🔺', 'Prism enemy (crystal shard — dashed head-height beam; jump over it or stand behind)'],
+    ['spawnUrchin', 'Urchin', '#2dd4bf', 'UR', '🦔', 'Urchin enemy (spiny imp — dashed spike beds both sides; hug the centre or stay beyond)'],
     ['spawnSunman', 'Sunman', '#fde047', 'SU', '☀', 'Sunman enemy (homing sun sprite)'],
     ['spawnBoss', 'Boss', '#ef4444', 'B1', '👑', 'Flowline boss'],
     ['spawnBoss2', 'Warden', '#ef4444', 'B2', '🤖', 'Iron Warden boss'],
@@ -136,6 +154,9 @@ const OBJECT_TYPES = [
     ['spawnBoss28', 'Furnace Heart', '#f97316', 'FH', '🔥', 'Furnace Heart boss — vent columns + ember rings — stand clear, hit the heart when it vents'],
     ['spawnBoss29', 'Starweaver', '#fde68a', 'SV', '✨', 'Starweaver boss — constellation lines ignite — stand off every line, hit the star core'],
     ['spawnBoss30', 'Examiner', '#a78bfa', 'EX', '🎓', 'Examiner boss — answer the prompt — stand in the matching symbol zone, hit the seal core'],
+    ['spawnBoss31', 'Cartographer', '#2dd4bf', 'CG', '🧭', 'Cartographer boss — meridian columns ignite — stand in the safe column, hit the compass core'],
+    ['spawnBoss32', 'Archivist', '#f59e0b', 'AR', '📚', 'Archivist boss — shelf bands by height tier — jump low, stay under high, hit the stack core'],
+    ['spawnBoss33', 'Prismarch', '#e879f9', 'PM', '🔮', 'Prismarch boss — diamond blast zones — stand in the gaps, hit the prism core'],
     ['spawnSourceBlock', 'Source block', '#cbd5e1', 'SB', '▦', 'Source block'],
     ['spawnSwitch', 'Switch', '#facc15', 'LV', '🕹', 'Lever switch — link id matches its door; duration>0 = timed'],
     ['spawnPressurePlate', 'Pressure plate', '#fb923c', 'PP', '▬', 'Plate: on while stood on — link id matches its door'],
@@ -168,10 +189,10 @@ const OBJECT_CATEGORIES = [
         'spawnSpawner', 'spawnAmbushTrigger', 'spawnEncounterZone']],
     ['Enemies', ['spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
         'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
-        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnSunman']],
+        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin', 'spawnSunman']],
     ['Bosses', ['spawnBoss', 'spawnBoss2', 'spawnMiniboss', 'spawnBoss3', 'spawnBoss4',
         'spawnBoss5', 'spawnBoss6', 'spawnBoss7', 'spawnBoss8',
-        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30']],
+        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33']],
 ];
 
 // Race mode (map property mode='race'): no enemies/bosses — the
@@ -184,10 +205,11 @@ const ENEMY_SPAWN_NAMES = new Set([
     'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
     'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder',
     'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch',
+    'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin',
     'spawnSunman', 'spawnMiniboss',
     'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
     'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
-    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30',
+    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33',
 ]);
 
 // Studio pieces that spawn/track enemies are race-banned too
@@ -532,6 +554,7 @@ export function initEditor() {
         <span data-mode-badge hidden style="flex:none;font-size:11px;font-weight:800;letter-spacing:1px;color:#66ffee;border:1px solid #66ffee;border-radius:999px;padding:2px 8px;"></span>
         <button class="ed-play" data-act="play" title="Play-test from spawn (P)">▶ Play</button>
         <button class="ed-play" data-act="play-cursor" title="Play-test from cursor / view centre (Shift+P)">▶ Cursor</button>
+        <button class="ed-play" data-act="play-resume" title="Play-test resuming where you last died (Alt+P)" disabled>▶ Resume</button>
         <button data-act="undo" title="Undo (Ctrl+Z)" aria-label="Undo">↩</button>
         <button data-act="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↪</button>
         <span class="ed-spacer"></span>
@@ -552,6 +575,8 @@ export function initEditor() {
         <div class="ed-row ed-objects-row" data-row="objects"></div>
         <div class="ed-row ed-dir-row" data-row="direction" hidden></div>
         <div class="ed-row ed-maker-row" data-row="maker"></div>
+        <div class="ed-row ed-templates-row" data-row="templates"></div>
+        <div class="ed-row ed-telegraph-row" data-row="telegraph" hidden></div>
         <div class="ed-row ed-studio-row" data-row="studio"></div>
         <div class="ed-row ed-flow" data-row="flow" hidden aria-live="polite"></div>
         <div class="ed-row ed-validation" data-row="validation" aria-live="polite"></div>
@@ -661,6 +686,31 @@ export function initEditor() {
     let clipboard = null;     // extractRegion() snapshot
     let pasteArmed = false;
     let stampArmed = null;    // stamp id awaiting a placement tap
+    let stampTransform = { flipH: false, flipV: false, rot: 0 };
+    let userTemplates = parseUserTemplates(
+        (() => { try {
+            return localStorage.getItem(USER_TEMPLATES_KEY);
+        } catch { return null; } })(),
+        new Set(OBJECT_TYPES.map(([n]) => n)));
+    let userTemplateArmed = null; // user template id awaiting a tap
+    let resumePoint = loadResumePoint();
+    // Telegraph preview (Milestone 4): animated ghost overlay
+    // for the selected enemy/boss/spawner. Shapes/timing come
+    // from telegraphDefs.js (exact for snap enemies + boss
+    // 31-33, labelled approximate otherwise).
+    const telegraph = {
+        playing: true, tMs: 0, code: 0, dir: 1,
+        lastTs: 0, raf: 0, targetKey: '',
+    };
+    function loadResumePoint() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(RESUME_KEY));
+            if (raw && Number.isFinite(raw.x) && Number.isFinite(raw.y)) {
+                return { x: raw.x, y: raw.y };
+            }
+        } catch { /* none recorded */ }
+        return null;
+    }
     let showDesign = false;   // off by default (phone perf)
     let design = null;        // computeDesignOverlay cache
     // Editor Studio: wire tool pending endpoint + flow HUD.
@@ -1055,19 +1105,68 @@ export function initEditor() {
             }
         }
 
-        // Region selection + armed paste/stamp footprint preview.
-        const preview = pasteArmed && clipboard
-            ? { w: clipboard.w, h: clipboard.h }
-            : stampArmed ? stampSpec(stampArmed) : null;
+        // Telegraph preview ghost overlay (selected enemy/boss/
+        // spawner, or the enemy type armed in the palette):
+        // dashed = telegraph (safe to cross), solid = live,
+        // faint = punish window. Green shapes are the safe spot.
+        const tele = telegraphTarget();
+        if (tele) {
+            const preview = telegraphPreviewFor(tele.name, tele.x, tele.y,
+                { dir: telegraph.dir, code: telegraph.code });
+            if (preview) {
+                const ph = telegraphPhaseAt(preview, telegraph.tMs);
+                drawTelegraphShapes(preview, ph.phase);
+            }
+        }
+
+        // Region selection + armed paste/template ghost preview:
+        // the actual tiles/objects that will land, translucent,
+        // under a dashed footprint — preview before placing,
+        // transform included.
+        const preview = armedSpec();
         if (preview && hoverTile) {
-            ctx.fillStyle = 'rgba(102,255,238,0.15)';
+            const ox = hoverTile.x * TILE;
+            const oy = hoverTile.y * TILE;
+            ctx.save();
+            ctx.globalAlpha = 0.55;
+            for (const [layer, tx2, ty2, gidRaw] of preview.tiles) {
+                const gid = gidRaw & 0x1fffffff;
+                if (gid < 1 || gid > 900) continue;
+                if (sheet.complete && sheet.naturalWidth) {
+                    const sx = ((gid - 1) % SHEET_COLS) * TILE;
+                    const sy = Math.floor((gid - 1) / SHEET_COLS) * TILE;
+                    ctx.drawImage(sheet, sx, sy, TILE, TILE,
+                        ox + tx2 * TILE, oy + ty2 * TILE, TILE, TILE);
+                } else {
+                    ctx.fillStyle = layer === 'walls2' ? '#f97316' : '#94a3b8';
+                    ctx.fillRect(ox + tx2 * TILE, oy + ty2 * TILE, TILE, TILE);
+                }
+            }
+            ctx.restore();
+            for (const o of preview.objects) {
+                const style = OBJECT_STYLE[o.name]
+                    || { color: '#cbd5e1', tag: '??' };
+                const cx = ox + o.tx * TILE + TILE / 2;
+                const cy = oy + o.ty * TILE + TILE / 2;
+                ctx.fillStyle = 'rgba(10,10,20,0.65)';
+                ctx.strokeStyle = style.color;
+                ctx.lineWidth = 2 / cam.zoom;
+                ctx.beginPath();
+                ctx.roundRect(cx - 13, cy - 13, 26, 26, 6);
+                ctx.fill();
+                ctx.stroke();
+                ctx.fillStyle = style.color;
+                ctx.font = `bold ${Math.max(11, 12 / Math.min(cam.zoom, 1))}px system-ui`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(style.tag, cx, cy + 1);
+            }
+            ctx.fillStyle = 'rgba(102,255,238,0.10)';
             ctx.strokeStyle = '#66ffee';
             ctx.lineWidth = 2 / cam.zoom;
             ctx.setLineDash([8 / cam.zoom, 6 / cam.zoom]);
-            ctx.fillRect(hoverTile.x * TILE, hoverTile.y * TILE,
-                preview.w * TILE, preview.h * TILE);
-            ctx.strokeRect(hoverTile.x * TILE, hoverTile.y * TILE,
-                preview.w * TILE, preview.h * TILE);
+            ctx.fillRect(ox, oy, preview.w * TILE, preview.h * TILE);
+            ctx.strokeRect(ox, oy, preview.w * TILE, preview.h * TILE);
             ctx.setLineDash([]);
         } else if (region) {
             ctx.fillStyle = 'rgba(102,255,238,0.12)';
@@ -1497,6 +1596,8 @@ export function initEditor() {
         if (!clipboard) { setStatus('copy a region first'); return; }
         pasteArmed = true;
         stampArmed = null;
+        userTemplateArmed = null;
+        resetTransform();
         refreshButtons();
         setStatus('tap the map to paste (Esc cancels)');
         requestRender();
@@ -1517,11 +1618,19 @@ export function initEditor() {
                 + (res.movedSingleton ? ', spawn/finish moved' : ''));
             return true;
         }
-        if (stampArmed) {
-            const id = stampArmed;
+        if (stampArmed || userTemplateArmed) {
+            const spec = stampArmed
+                ? stampSpec(stampArmed)
+                : userTemplates.find((u) => u.id === userTemplateArmed);
+            const transform = { ...stampTransform };
             pushUndo();
-            const res = applyStamp(map, id, tx, ty, bulkOpts());
+            const res = spec
+                ? applyTemplateSpec(map, spec, tx, ty,
+                    { ...bulkOpts(), transform })
+                : null;
             stampArmed = null;
+            userTemplateArmed = null;
+            resetTransform();
             if (res) {
                 region = normalizeRect(map, {
                     x0: tx, y0: ty, x1: tx + res.w - 1, y1: ty + res.h - 1,
@@ -1533,14 +1642,24 @@ export function initEditor() {
                 ? `${res.label} placed (${res.added} objects`
                     + (res.stripped ? `, ${res.stripped} stripped in race mode` : '')
                     + ') — edit it freely, undo to remove'
-                : 'stamp failed');
+                : 'template failed');
             return true;
         }
         return false;
     }
     function flipSelection(axis) {
-        // Armed paste flips the clipboard in hand; otherwise the
-        // region flips in place. Both keep link wiring intact.
+        // Armed template flips its transform (preview updates);
+        // armed paste flips the clipboard in hand; otherwise the
+        // region flips in place. All keep link wiring intact.
+        if (stampArmed || userTemplateArmed) {
+            if (axis === 'h') stampTransform.flipH = !stampTransform.flipH;
+            else stampTransform.flipV = !stampTransform.flipV;
+            refreshButtons();
+            setStatus(`template flipped ${axis === 'h' ? '↔' : '↕'}`
+                + `${transformLabel()} — tap the map to place`);
+            requestRender();
+            return;
+        }
         if (pasteArmed && clipboard) {
             flipClipboard(clipboard, axis);
             setStatus(`clipboard flipped ${axis === 'h' ? '↔' : '↕'} — tap to paste`);
@@ -1578,6 +1697,8 @@ export function initEditor() {
         region = null;
         pasteArmed = false;
         stampArmed = null;
+        userTemplateArmed = null;
+        resetTransform();
         replaceMap(generateStarterBlueprint(seed),
             `starter blueprint "${seed.trim() || 'starter-1'}" — make it yours`);
     }
@@ -1736,6 +1857,324 @@ export function initEditor() {
         });
     }
 
+
+    // ----- templates + telegraph preview (Milestone 4) -----
+    // The spec that a tap would place right now (transformed),
+    // or null. Paste previews as a sparse spec; placing paste
+    // still overwrites the full rect (pasteRegion semantics).
+    function armedSpec() {
+        if (stampArmed) {
+            return transformSpec(stampSpec(stampArmed), stampTransform);
+        }
+        if (userTemplateArmed) {
+            const t = userTemplates.find((u) => u.id === userTemplateArmed);
+            return t ? transformSpec(t, stampTransform) : null;
+        }
+        if (pasteArmed && clipboard) return clipboardToSpec(clipboard);
+        return null;
+    }
+    function resetTransform() {
+        stampTransform = { flipH: false, flipV: false, rot: 0 };
+    }
+    function transformLabel() {
+        const parts = [];
+        if (stampTransform.flipH) parts.push('flipped ↔');
+        if (stampTransform.flipV) parts.push('flipped ↕');
+        if (stampTransform.rot) parts.push(`rotated ${stampTransform.rot * 90}°`);
+        return parts.length ? ` (${parts.join(', ')})` : '';
+    }
+    function rotateArmed() {
+        if (!stampArmed && !userTemplateArmed) {
+            setStatus('arm a template first, then Rotate (R)');
+            return;
+        }
+        stampTransform.rot = (stampTransform.rot + 1) % 4;
+        refreshButtons();
+        setStatus(`template rotated ${stampTransform.rot * 90}°`
+            + ' — tap the map to place (Esc cancels)');
+        requestRender();
+    }
+    function persistUserTemplates() {
+        try {
+            localStorage.setItem(USER_TEMPLATES_KEY,
+                serializeUserTemplates(userTemplates));
+        } catch {
+            setStatus('could not save template (storage full?)');
+        }
+    }
+    function saveSelectionAsTemplate() {
+        if (!region) {
+            setStatus('drag a region first (Region tool), then save it');
+            return;
+        }
+        if (userTemplates.length >= USER_TEMPLATE_CAPS.count) {
+            setStatus(`template shelf full (${USER_TEMPLATE_CAPS.count})`
+                + ' — delete one first');
+            return;
+        }
+        const clip = extractRegion(map, {
+            x0: region.x, y0: region.y,
+            x1: region.x + region.w - 1, y1: region.y + region.h - 1,
+        });
+        const spec = clipboardToSpec(clip);
+        if (!spec || (!spec.tiles.length && !spec.objects.length)) {
+            setStatus('selection is empty — nothing to save');
+            return;
+        }
+        if (spec.w > USER_TEMPLATE_CAPS.w || spec.h > USER_TEMPLATE_CAPS.h) {
+            setStatus(`selection too big for a template `
+                + `(max ${USER_TEMPLATE_CAPS.w}×${USER_TEMPLATE_CAPS.h} tiles)`);
+            return;
+        }
+        const answer = prompt('Template name:',
+            `My template ${userTemplates.length + 1}`);
+        if (answer === null) return;
+        const clean = sanitizeUserTemplate({
+            ...spec,
+            id: `user-${Date.now().toString(36)}`,
+            label: answer,
+        }, new Set(OBJECT_TYPES.map(([n]) => n)));
+        if (!clean) { setStatus('template could not be saved'); return; }
+        userTemplates.push(clean);
+        persistUserTemplates();
+        rebuildUserTemplateButtons();
+        refreshButtons();
+        setStatus(`saved template "${clean.label}" `
+            + `(${clean.w}×${clean.h}, stored on this device only)`);
+    }
+    function deleteArmedUserTemplate() {
+        if (!userTemplateArmed) return;
+        const t = userTemplates.find((u) => u.id === userTemplateArmed);
+        userTemplates = userTemplates
+            .filter((u) => u.id !== userTemplateArmed);
+        userTemplateArmed = null;
+        resetTransform();
+        persistUserTemplates();
+        rebuildUserTemplateButtons();
+        refreshButtons();
+        setStatus(`deleted template "${t?.label ?? ''}"`);
+        requestRender();
+    }
+
+    // Telegraph target: selected enemy/boss, selected spawner's
+    // enemy type, selected encounter zone's first wave type, or
+    // the enemy/boss type armed in the palette (preview at the
+    // hover tile / view centre before placing).
+    function spawnNameForType(type) {
+        if (!type) return null;
+        return `spawn${type[0].toUpperCase()}${type.slice(1)}`;
+    }
+    function telegraphTarget() {
+        const prop = (o, n) => (o.properties || [])
+            .find((pr) => pr.name === n)?.value;
+        if (selected && ENEMY_SPAWN_NAMES.has(selected.name)) {
+            return { name: selected.name, x: selected.x, y: selected.y,
+                key: `sel-${selected.id}` };
+        }
+        if (selected && selected.name === 'spawnSpawner') {
+            const name = spawnNameForType(prop(selected, 'enemy') || 'duck');
+            if (name && ENEMY_SPAWN_NAMES.has(name)) {
+                return { name, x: selected.x, y: selected.y,
+                    key: `spawner-${selected.id}-${name}` };
+            }
+        }
+        if (selected && selected.name === 'spawnEncounterZone') {
+            const parsed = parseEncounterWaves(prop(selected, 'waves'));
+            const first = parsed.waves?.[0]?.[0]?.type;
+            const name = spawnNameForType(first);
+            if (name && ENEMY_SPAWN_NAMES.has(name)) {
+                return { name, x: selected.x, y: selected.y,
+                    key: `zone-${selected.id}-${name}` };
+            }
+        }
+        if (tool === 'object' && ENEMY_SPAWN_NAMES.has(objectType)) {
+            const at = hoverTile && inBounds(hoverTile.x, hoverTile.y)
+                ? { x: hoverTile.x * TILE + TILE / 2,
+                    y: hoverTile.y * TILE + TILE / 2 }
+                : { x: cam.x, y: cam.y };
+            return { name: objectType, ...at, key: `palette-${objectType}` };
+        }
+        return null;
+    }
+    function drawTelegraphShapes(preview, phase) {
+        const live = phase === 'live';
+        const punish = phase === 'punish';
+        for (const sh of preview.shapes) {
+            const safe = sh.kind === 'safeRect' || sh.kind === 'safeCircle';
+            const color = safe ? '#4ade80' : preview.color;
+            ctx.save();
+            ctx.globalAlpha = punish ? 0.35 : 1;
+            ctx.fillStyle = color;
+            ctx.strokeStyle = live && !safe ? '#ffffff' : color;
+            ctx.lineWidth = (live ? 4 : 3) / cam.zoom;
+            if (phase === 'telegraph') {
+                ctx.setLineDash([12 / cam.zoom, 8 / cam.zoom]);
+            }
+            const fillAlpha = live ? 0.42 : punish ? 0.06 : 0.16;
+            const path = () => {
+                ctx.beginPath();
+                if (sh.kind === 'rect' || sh.kind === 'safeRect') {
+                    ctx.rect(sh.x0, sh.y0, sh.x1 - sh.x0, sh.y1 - sh.y0);
+                } else if (sh.kind === 'circle' || sh.kind === 'safeCircle') {
+                    ctx.arc(sh.cx, sh.cy, sh.r, 0, Math.PI * 2);
+                } else if (sh.kind === 'ring') {
+                    ctx.arc(sh.cx, sh.cy, sh.rOut, 0, Math.PI * 2);
+                    ctx.moveTo(sh.cx + sh.rIn, sh.cy);
+                    ctx.arc(sh.cx, sh.cy, sh.rIn, 0, Math.PI * 2, true);
+                } else if (sh.kind === 'diamond') {
+                    ctx.moveTo(sh.cx, sh.cy - sh.r);
+                    ctx.lineTo(sh.cx + sh.r, sh.cy);
+                    ctx.lineTo(sh.cx, sh.cy + sh.r);
+                    ctx.lineTo(sh.cx - sh.r, sh.cy);
+                    ctx.closePath();
+                }
+            };
+            path();
+            ctx.save();
+            ctx.globalAlpha = punish ? 0.08 : fillAlpha;
+            ctx.fillStyle = color;
+            ctx.fill();
+            ctx.restore();
+            path();
+            ctx.stroke();
+            ctx.restore();
+            if (safe) {
+                const cx = sh.cx ?? (sh.x0 + sh.x1) / 2;
+                const cy = sh.cy ?? (sh.y0 + sh.y1) / 2;
+                ctx.fillStyle = '#4ade80';
+                ctx.font = `bold ${Math.max(12, 13 / Math.min(cam.zoom, 1))}px system-ui`;
+                ctx.textAlign = 'center';
+                ctx.fillText('SAFE', cx, cy);
+            }
+        }
+        if (punish) {
+            ctx.fillStyle = '#fde68a';
+            ctx.font = `bold ${Math.max(13, 14 / Math.min(cam.zoom, 1))}px system-ui`;
+            ctx.textAlign = 'center';
+            const t = telegraphTarget();
+            if (t) ctx.fillText('PUNISH WINDOW', t.x, t.y - 70);
+        }
+    }
+    // Telegraph controls row: play/pause, scrub, pattern cycle,
+    // facing flip, phase readout. Rebuilt only when the target
+    // changes; the scrub/label update in place while playing.
+    const telegraphRow = root.querySelector('[data-row="telegraph"]');
+    let teleEls = null;
+    function refreshTelegraphRow() {
+        const target = telegraphTarget();
+        if (!target) {
+            telegraphRow.hidden = true;
+            telegraph.targetKey = '';
+            return;
+        }
+        const preview = telegraphPreviewFor(target.name, target.x, target.y,
+            { dir: telegraph.dir, code: telegraph.code });
+        if (!preview) { telegraphRow.hidden = true; return; }
+        telegraphRow.hidden = false;
+        if (telegraph.targetKey !== target.key) {
+            telegraph.targetKey = target.key;
+            telegraph.tMs = 0;
+            telegraph.code = 0;
+            telegraphRow.replaceChildren();
+            rowLabel(telegraphRow, 'Telegraph');
+            const playBtn = addButton(telegraphRow, '⏸ Pause',
+                'Pause/resume the telegraph preview loop', () => {
+                    telegraph.playing = !telegraph.playing;
+                    playBtn.textContent = telegraph.playing
+                        ? '⏸ Pause' : '▶ Play';
+                    requestRender();
+                });
+            const scrub = document.createElement('input');
+            scrub.type = 'range';
+            scrub.className = 'ed-tele-scrub';
+            scrub.setAttribute('aria-label', 'Scrub telegraph preview');
+            scrub.min = '0';
+            scrub.step = '10';
+            scrub.addEventListener('input', () => {
+                telegraph.tMs = Number(scrub.value) || 0;
+                updateTelegraphLabel();
+                requestRender();
+            });
+            telegraphRow.appendChild(scrub);
+            let patternBtn = null;
+            if (preview.codes > 1) {
+                patternBtn = addButton(telegraphRow, 'Next pattern',
+                    'Cycle the pattern variant (safe column / tier / shift)',
+                    () => {
+                        telegraph.code = (telegraph.code + 1) % preview.codes;
+                        updateTelegraphLabel();
+                        requestRender();
+                    });
+            }
+            addButton(telegraphRow, '⇋ Facing',
+                'Preview facing the other way', () => {
+                    telegraph.dir = -telegraph.dir;
+                    requestRender();
+                });
+            const label = document.createElement('span');
+            label.className = 'ed-tele-label';
+            telegraphRow.appendChild(label);
+            teleEls = { playBtn, scrub, label, patternBtn };
+        }
+        if (teleEls) {
+            teleEls.scrub.max = String(preview.totalMs);
+            if (document.activeElement !== teleEls.scrub) {
+                teleEls.scrub.value = String(Math.floor(telegraph.tMs));
+            }
+        }
+        updateTelegraphLabel(preview);
+        startTelegraphLoop();
+    }
+    function updateTelegraphLabel(previewArg = null) {
+        if (!teleEls) return;
+        const target = telegraphTarget();
+        if (!target) return;
+        const preview = previewArg ?? telegraphPreviewFor(
+            target.name, target.x, target.y,
+            { dir: telegraph.dir, code: telegraph.code });
+        if (!preview) return;
+        const ph = telegraphPhaseAt(preview, telegraph.tMs);
+        const phaseText = ph.phase === 'telegraph'
+            ? `telegraph ${preview.windupMs}ms (dashed = safe to cross)`
+            : ph.phase === 'live'
+                ? `LIVE ${preview.liveMs}ms`
+                : `punish window ${preview.recoilMs}ms`;
+        teleEls.label.textContent =
+            `${preview.label} · ${preview.exact ? 'exact' : 'APPROXIMATE'}`
+            + ` · ${phaseText} · ${preview.verb}`
+            + (preview.codes > 1
+                ? ` · pattern ${(telegraph.code % preview.codes) + 1}/${preview.codes}`
+                : '');
+        teleEls.label.title = preview.note;
+    }
+    function startTelegraphLoop() {
+        if (telegraph.raf) return;
+        telegraph.lastTs = performance.now();
+        const tick = (ts) => {
+            telegraph.raf = 0;
+            if (playing || telegraphRow.hidden) return;
+            const dt = Math.min(100, ts - telegraph.lastTs);
+            telegraph.lastTs = ts;
+            if (telegraph.playing) {
+                const target = telegraphTarget();
+                const preview = target && telegraphPreviewFor(
+                    target.name, target.x, target.y,
+                    { dir: telegraph.dir, code: telegraph.code });
+                if (preview) {
+                    telegraph.tMs = (telegraph.tMs + dt) % preview.totalMs;
+                    if (teleEls
+                        && document.activeElement !== teleEls.scrub) {
+                        teleEls.scrub.value = String(Math.floor(telegraph.tMs));
+                    }
+                    updateTelegraphLabel(preview);
+                    requestRender();
+                }
+            }
+            telegraph.raf = requestAnimationFrame(tick);
+        };
+        telegraph.raf = requestAnimationFrame(tick);
+    }
+
     // ----- pointer input (paint / pan / pinch) -----
     const pointers = new Map();
     let stroke = null;   // {kind:'paint'|'erase', lastTx,lastTy, snapped}
@@ -1803,7 +2242,7 @@ export function initEditor() {
         const { wx, wy, tx, ty } = eventTile(e);
         // Armed paste/stamp: a plain tap places it, whatever the
         // current tool. Pan/space/right-click still win.
-        if ((pasteArmed || stampArmed) && e.button === 0
+        if ((pasteArmed || stampArmed || userTemplateArmed) && e.button === 0
             && !spaceDown && tool !== 'pan' && inBounds(tx, ty)) {
             placeArmed(tx, ty);
             return;
@@ -1849,6 +2288,8 @@ export function initEditor() {
             selected = hit;
             if (selected) moveDrag = { obj: selected, snapped: false };
             refreshDirRow();
+            refreshTelegraphRow();
+            refreshButtons();
             requestRender();
         }
     });
@@ -2042,23 +2483,70 @@ export function initEditor() {
     const designBtn = addButton(makerRow, 'Design',
         'Toggle design overlay: jump reach, blind drops, '
         + 'enemy aggro/LOS cones (O)', toggleDesign);
+    // Templates row (Milestone 4): encounter/co-op set-pieces
+    // with ghost preview before placing, flip (F / Shift+F)
+    // and rotate (R) while armed, plus the user's own saved
+    // selections (localStorage only). Scrollable, 44px targets.
+    const templatesRow = root.querySelector('[data-row="templates"]');
+    rowLabel(templatesRow, 'Templates');
     const stampButtons = {};
     for (const stamp of STAMPS) {
         const spec = stampSpec(stamp.id);
-        stampButtons[stamp.id] = addButton(makerRow,
+        const coop = COOP_EDITOR_TEMPLATES
+            .find((t) => t.encounter === stamp.encounter);
+        stampButtons[stamp.id] = addButton(templatesRow,
             `⬚ ${stamp.label}`,
-            `Place a ${stamp.label.toLowerCase()} stamp `
-            + `(${spec.w}×${spec.h} tiles), then edit it freely`,
+            `Place the ${stamp.label} template (${spec.w}×${spec.h} tiles): `
+            + `${stamp.blurb}. Preview follows your tap; `
+            + 'F flips, R rotates, Esc cancels.'
+            + (coop ? ` Solo: ${coop.soloFallback} Co-op: ${coop.coop}` : ''),
             () => {
                 stampArmed = stampArmed === stamp.id ? null : stamp.id;
                 pasteArmed = false;
+                userTemplateArmed = null;
+                resetTransform();
                 refreshButtons();
                 setStatus(stampArmed
-                    ? `tap the map to place the ${stamp.label} stamp (Esc cancels)`
-                    : 'stamp cancelled');
+                    ? `${stamp.label}: ${stamp.blurb} — tap the map `
+                        + 'to place (F flip, R rotate, Esc cancels)'
+                    : 'template cancelled');
                 requestRender();
             });
     }
+    const rotateBtn = addButton(templatesRow, '⟳ Rotate',
+        'Rotate the armed template 90° (R)', rotateArmed);
+    const saveTemplateBtn = addButton(templatesRow, '★ Save selection',
+        'Save the selected region as your own reusable template '
+        + '(stored on this device only)', saveSelectionAsTemplate);
+    const deleteTemplateBtn = addButton(templatesRow, '✕ Delete template',
+        'Delete the armed user template', deleteArmedUserTemplate);
+    const userTemplateButtons = {};
+    function rebuildUserTemplateButtons() {
+        for (const btn of Object.values(userTemplateButtons)) btn.remove();
+        for (const key of Object.keys(userTemplateButtons)) {
+            delete userTemplateButtons[key];
+        }
+        for (const t of userTemplates) {
+            const btn = addButton(templatesRow, `★ ${t.label}`,
+                `Place your "${t.label}" template (${t.w}×${t.h} tiles). `
+                + 'F flips, R rotates, Esc cancels.',
+                () => {
+                    userTemplateArmed = userTemplateArmed === t.id
+                        ? null : t.id;
+                    stampArmed = null;
+                    pasteArmed = false;
+                    resetTransform();
+                    refreshButtons();
+                    setStatus(userTemplateArmed
+                        ? `"${t.label}" armed — tap the map to place `
+                            + '(F flip, R rotate, Esc cancels)'
+                        : 'template cancelled');
+                    requestRender();
+                });
+            userTemplateButtons[t.id] = btn;
+        }
+    }
+    rebuildUserTemplateButtons();
     const unwireBtn = addButton(makerRow, 'Unwire',
         'Remove the wire from the selected object', unwireSelected);
     addButton(makerRow, '✦ Blueprint',
@@ -2289,8 +2777,17 @@ export function initEditor() {
         copyBtn.disabled = !region;
         pasteBtn.disabled = !clipboard;
         setActive(pasteBtn, pasteArmed);
-        flipHBtn.disabled = !region && !pasteArmed;
-        flipVBtn.disabled = !region && !pasteArmed;
+        flipHBtn.disabled = !region && !pasteArmed
+            && !stampArmed && !userTemplateArmed;
+        flipVBtn.disabled = flipHBtn.disabled;
+        rotateBtn.disabled = !stampArmed && !userTemplateArmed;
+        saveTemplateBtn.disabled = !region;
+        deleteTemplateBtn.disabled = !userTemplateArmed;
+        for (const [id, btn] of Object.entries(userTemplateButtons)) {
+            setActive(btn, userTemplateArmed === id);
+        }
+        root.querySelector('[data-act="play-resume"]').disabled =
+            !resumePoint;
         setActive(designBtn, showDesign);
         unwireBtn.disabled = !selected
             || !(selected.properties || []).some((pr) => pr.name === 'link');
@@ -2307,6 +2804,7 @@ export function initEditor() {
         }
         root.querySelector('[data-act="undo"]').disabled = !undoStack.length;
         root.querySelector('[data-act="redo"]').disabled = !redoStack.length;
+        refreshTelegraphRow();
     }
 
     // ----- tile picker -----
@@ -2351,6 +2849,10 @@ export function initEditor() {
         region = null;
         pasteArmed = false;
         stampArmed = null;
+        userTemplateArmed = null;
+        resetTransform();
+        resumePoint = null;
+        try { localStorage.removeItem(RESUME_KEY); } catch { /* ignore */ }
         design = null;
         ghostPoints = [];
         ghostAnalysis = analyzeGhost(ghostPoints);
@@ -2368,6 +2870,7 @@ export function initEditor() {
         else if (act === 'redo') redo();
         else if (act === 'play') play(false);
         else if (act === 'play-cursor') play(true);
+        else if (act === 'play-resume') playResume();
         else if (act === 'publish') openPublish();
         else if (act === 'new') {
             const size = prompt('New map size (width×height in tiles):', '100x60');
@@ -2621,6 +3124,19 @@ export function initEditor() {
     // tool, selection and undo stack are exactly as left, because
     // none of them ever left this closure. Falls back to the old
     // reload route if the in-page starter is unavailable.
+    // Resume where the last play-test died (death spot written
+    // by EditorLevel). Edits made since are in the map; the
+    // start is clearance-nudged in the scene like a cursor
+    // start, and never counts as a clean publish attempt.
+    function playResume() {
+        resumePoint = loadResumePoint() ?? resumePoint;
+        if (!resumePoint) {
+            setStatus('no death spot recorded yet — die in a play-test first');
+            refreshButtons();
+            return;
+        }
+        play(true, { ...resumePoint });
+    }
     function play(fromCursor, startOverride = null) {
         if (playing) return;
         if (!fromCursor && !objects().some((o) => o.name === 'spawnPlayer')) {
@@ -2654,6 +3170,7 @@ export function initEditor() {
             root.style.display = '';
             ghostPoints = loadGhost();
             ghostAnalysis = analyzeGhost(ghostPoints);
+            resumePoint = loadResumePoint() ?? resumePoint;
             resizeCanvas();
             refreshButtons();
             refreshValidation();
@@ -2716,9 +3233,12 @@ export function initEditor() {
             refreshButtons();
             setStatus('wire cancelled');
             requestRender();
-        } else if (e.code === 'Escape' && (pasteArmed || stampArmed || region)) {
+        } else if (e.code === 'Escape'
+            && (pasteArmed || stampArmed || userTemplateArmed || region)) {
             pasteArmed = false;
             stampArmed = null;
+            userTemplateArmed = null;
+            resetTransform();
             region = null;
             refreshButtons();
             setStatus('selection cleared');
@@ -2736,10 +3256,12 @@ export function initEditor() {
         } else if (e.code === 'Delete' || e.code === 'Backspace') {
             if (selected) { e.preventDefault(); deleteObject(selected); }
         } else if (e.code === 'KeyR') {
-            if (selected && isDirectional(selected.name)) {
+            if (stampArmed || userTemplateArmed) rotateArmed();
+            else if (selected && isDirectional(selected.name)) {
                 setSelectedDir(dirAngleRad(selected) * 180 / Math.PI + 45);
             }
-        } else if (e.code === 'KeyP') play(e.shiftKey);
+        } else if (e.code === 'KeyP' && e.altKey) playResume();
+        else if (e.code === 'KeyP') play(e.shiftKey);
         else if (e.code === 'KeyB') setTool('paint');
         else if (e.code === 'KeyE') setTool('erase');
         else if (e.code === 'KeyV') setTool('select');
@@ -2776,7 +3298,26 @@ export function initEditor() {
             region, clipboard: clipboard
                 ? { w: clipboard.w, h: clipboard.h,
                     objects: clipboard.objects.length } : null,
-            pasteArmed, stampArmed, showDesign,
+            pasteArmed, stampArmed, userTemplateArmed,
+            stampTransform: { ...stampTransform },
+            userTemplates: userTemplates.map((t) => t.label),
+            resumePoint,
+            selected: selected
+                ? { name: selected.name, id: selected.id } : null,
+            telegraph: (() => {
+                const t = telegraphTarget();
+                if (!t) return null;
+                const pv = telegraphPreviewFor(t.name, t.x, t.y,
+                    { dir: telegraph.dir, code: telegraph.code });
+                return pv ? {
+                    name: t.name, label: pv.label, exact: pv.exact,
+                    shapes: pv.shapes.length,
+                    phase: telegraphPhaseAt(pv, telegraph.tMs).phase,
+                    rowHidden: telegraphRow.hidden,
+                    rowText: teleEls?.label.textContent ?? '',
+                } : null;
+            })(),
+            showDesign,
             design: design ? {
                 reach: design.reach.size,
                 unreachable: design.unreachable.length,

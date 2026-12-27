@@ -12,6 +12,41 @@ export default class Coin extends Pickup {
     constructor(scene, x, y) {
         super(scene, x, y, 'coin');
         this.settled = false;
+        this.spinTween = null;
+        this.spinDuration = 1800;
+        this._uprightTween = null;
+    }
+
+    // (Re)create the spin tween from the coin's CURRENT angle.
+    // A fresh tween every time, never restart(): settle stop()s
+    // the tween, Phaser's TweenManager then removes it
+    // (state REMOVED), and restart() on that removed tween
+    // does not revive it in Phaser 3.90 — verified live: a
+    // settled coin knocked loose kept angle 0 with
+    // spinTween.isPlaying() false forever. The old absolute
+    // `angle: 360` target was also wrong for a restart: a coin
+    // settled upright at 360/720 would tween to 360 (no spin,
+    // or backwards). '+=360' spins one full turn from wherever
+    // the coin rests, repeat -1 loops it seamlessly.
+    startSpin(duration = this.spinDuration) {
+        this.spinDuration = duration;
+        // Drop any previous spin (stopped/removed/playing) so
+        // two tweens never fight over `angle`.
+        if (this.spinTween) {
+            this.spinTween.remove();
+            this.spinTween = null;
+        }
+        if (this._uprightTween) {
+            this._uprightTween.remove();
+            this._uprightTween = null;
+        }
+        this.spinTween = this.scene.tweens.add({
+            targets: this,
+            angle: '+=360',
+            duration: this.spinDuration,
+            repeat: -1,
+        });
+        return this.spinTween;
     }
 
     preUpdate(time, delta) {
@@ -36,9 +71,10 @@ export default class Coin extends Pickup {
             // Shortest angular path upright (350deg -> 360, not
             // a near-full spin back to 0).
             const upright = Math.round(this.angle / 360) * 360;
-            this.scene.tweens.add({
+            this._uprightTween = this.scene.tweens.add({
                 targets: this, angle: upright, duration: 180,
                 ease: 'Sine.easeOut',
+                onComplete: () => { this._uprightTween = null; },
             });
         }
     }
@@ -48,10 +84,11 @@ export default class Coin extends Pickup {
         // and re-settle instead of sliding dead.
         this.settled = false;
         this.setBounce(COIN_BOUNCE);
-        // Restart the spin the settle stopped (float coins keep
-        // theirs; a stopped tween resumes from current angle).
-        if (this.spinTween && !this.spinTween.isPlaying()) {
-            this.spinTween.restart();
+        // Recreate the spin the settle stopped (float coins keep
+        // theirs — still playing, so untouched). restart() on
+        // the removed tween does not revive it; see startSpin.
+        if (!this.spinTween?.isPlaying()) {
+            this.startSpin();
         }
         super.hit(player, damage, velocity);
     }

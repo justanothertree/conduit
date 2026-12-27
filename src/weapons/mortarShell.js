@@ -85,6 +85,14 @@ export function spawnShockwaveRing(scene, x, y, opts = {}) {
         ease: 'Cubic.easeOut',
         onUpdate: () => { state.r = obj.r; },
         onComplete: () => {
+            // Final full-radius tick: at low frame rates the
+            // tween can complete between update ticks, and the
+            // ring would never test its targets (observed in
+            // headless smoke: echo ring hit nothing at timeScale
+            // 4). A stationary target inside the radius must
+            // always eat the ring.
+            state.r = radius;
+            tick();
             state.done = true;
             scene.events.off('update', tick);
             scene.tweens.add({

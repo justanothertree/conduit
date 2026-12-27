@@ -15,11 +15,15 @@ import { openBestiary } from "../domStuff/bestiaryPanel.js";
 import { waveComposition, recordWaveBest, WAVE_MAX_CONCURRENT,
     waveKind, masteryBadges, masterySummary, recordWaveDraft }
     from "../things/bestiary.js";
-import { WAVE_PERK_BY_KEY, draftOffer, applyPerkPick,
+import { WAVE_PERK_BY_KEY, applyPerkPick,
     sanitizePerkCounts, perkTurretPeriodMs, perkTurretDamage,
     PERK_TURRET_RADIUS, PERK_TURRET_TELE_MS }
     from "../things/waveDraft.js";
 import { grantWaveShield } from "../things/wavePerkRuntime.js";
+import { waveDraftHand, applyRunDraftPick, sanitizeRunRelics,
+    runDraftCardDef, isRunRelicCard } from "../things/runDraft.js";
+import { showDraftPanel, hideDraftPanel }
+    from "../domStuff/draftPanel.js";
 import { hasLineOfSight } from "../things/combatFeel.js";
 import { playCombatCue } from "../things/combatAudio.js";
 import { loadTouchSettings } from "../domStuff/TouchControls.js";
@@ -28,12 +32,15 @@ import { PbGhostSession, pbGhostEnabled, setPbGhostEnabled }
     from "../things/pbGhost.js";
 import { TimeTrialRecorder, TimeTrialGhost }
     from "../things/timeTrialGhost.js";
+import { COOP_ENCOUNTERS, COOP_BY_KEY, createCoopState,
+    tickCoop, setScaled, coopSnapshot, sanitizeCoopSnapshot }
+    from "../things/coopEncounters.js";
 
 // BOSS ARENA / BOSS RUSH (Part 2; Arena 2.0). One generic arena
 // reusing the existing boss classes through SpawnManager, entered
 // from the hub's BOSS ARENA portal (west hall). Practice: pick any
-// of the eighteen, fight it alone (or tag-team duo), menu returns
-// on the kill. Gauntlet: the same eighteen in order against a
+// of the twenty-one, fight it alone (or tag-team duo), menu returns
+// on the kill. Gauntlet: the same twenty-one in order against a
 // running timer, local best saved. The Clockwright + Lamplighter
 // joined as bosses eight and nine (old seven-boss best archived
 // as bossRushBest7Ms/bossRushMedal7); the Tollkeeper +
@@ -42,6 +49,9 @@ import { TimeTrialRecorder, TimeTrialGhost }
 // crazy bosses (Checkerboard King..Examiner) joined Dec 24 as
 // thirteen..eighteen, twelve-boss best archived likewise
 // (bossRushBest12Ms/Medal12), never silently compared.
+// Cartographer/Archivist/Prismarch joined as nineteen..
+// twenty-one, eighteen-boss best archived likewise
+// (bossRushBest18Ms/Medal18).
 // Arena 2.0 additions: Phase Practice (jump straight into Phase
 // 2/3), opt-in challenge modifiers with separate PBs/medals, and
 // a post-fight breakdown card. See arenaMods.js for modifier
@@ -128,9 +138,27 @@ import { TimeTrialRecorder, TimeTrialGhost }
 //     no ghost (its PB is a wave count, not a time). Toggle
 //     in the arena menu, persisted; recording continues
 //     while hidden. See pbGhost.js.
+//   * Co-op encounters (Milestone 3, provisional): four
+//     split-role objective fights (Twin Bells split targets,
+//     Crossfire Plates simultaneous plates, Lantern Escort
+//     escort+guard, Divided Choir conduits+shielded boss) in
+//     the arena menu. Co-op launches are Ready-Up gated like
+//     Duo; solo launches the scaled variant immediately (never
+//     hard-locked). Host ticks the pure state machine
+//     (coopEncounters.js) and syncs a sanitized snapshot ~4Hz;
+//     guests render the same HUD/markers/timers over enemy
+//     puppets. Partner leaving flips the run to scaled solo
+//     live; host leaving lets the guest adopt the encounter
+//     from the last snapshot (scaled if alone) instead of
+//     soft-locking. Downed/revive/bleed values unchanged —
+//     a downed player simply stops holding plates/ring.
+//     PBs are separate co-op vs scaled-solo tracks. Encounter
+//     types are exposed for editor templates (Milestone 4)
+//     via COOP_EDITOR_TEMPLATES; Wave/procgen cadence is
+//     deliberately untouched.
 //   * Medals + Daily Rush (provisional, Evan may drop): medal
 //     thresholds on any gauntlet clear, best medal persisted;
-//     Daily Rush is the same eighteen in a seeded per-UTC-day order
+//     Daily Rush is the same twenty-one in a seeded per-UTC-day order
 //     (deterministic like the Daily Map, no server), local best
 //     for today only. Same arena policy (relics on, mods inert,
 //     no loot) for both variants.
@@ -160,26 +188,29 @@ export const ARENA_BOSSES = [
     { key: 'boss28', method: 'spawnBoss28', label: 'THE FURNACE HEART', hp: 620 },
     { key: 'boss29', method: 'spawnBoss29', label: 'THE STARWEAVER', hp: 640 },
     { key: 'boss30', method: 'spawnBoss30', label: 'THE EXAMINER', hp: 660 },
+    { key: 'boss31', method: 'spawnBoss31', label: 'THE CARTOGRAPHER', hp: 680 },
+    { key: 'boss32', method: 'spawnBoss32', label: 'THE ARCHIVIST', hp: 700 },
+    { key: 'boss33', method: 'spawnBoss33', label: 'THE PRISMARCH', hp: 720 },
 ];
 
-// Medal thresholds (PROVISIONAL — flagged for Evan). Eighteen-
-// boss roster HP sums to 9640 (twelve-boss 5980 + six crazy
-// 560+580+600+620+640+660); thresholds scale the twelve-boss
-// 7:25/11:05/16:40 by that HP ratio and round: gold 11:57,
-// silver 17:52, bronze 26:52. Retune from real clear times.
+// Medal thresholds (PROVISIONAL — flagged for Evan). Twenty-
+// one-boss roster HP sums to 11740 (eighteen-boss 9640 +
+// 680+700+720); thresholds scale the eighteen-boss
+// 11:57/17:52/26:52 by that HP ratio and round: gold 14:33,
+// silver 21:46, bronze 32:43. Retune from real clear times.
 export const RUSH_MEDALS = [
-    { key: 'gold', label: 'GOLD', maxMs: 717000 },
-    { key: 'silver', label: 'SILVER', maxMs: 1072000 },
-    { key: 'bronze', label: 'BRONZE', maxMs: 1612000 },
+    { key: 'gold', label: 'GOLD', maxMs: 873000 },
+    { key: 'silver', label: 'SILVER', maxMs: 1306000 },
+    { key: 'bronze', label: 'BRONZE', maxMs: 1963000 },
 ];
 export function medalForMs(ms) {
     if (!Number.isFinite(ms) || ms <= 0) return null;
     return RUSH_MEDALS.find((m) => ms <= m.maxMs) ?? null;
 }
 
-// Custom/Random gauntlet medals (PROVISIONAL): the eighteen-boss
+// Custom/Random gauntlet medals (PROVISIONAL): the twenty-one-boss
 // thresholds scaled by the playlist's share of the full roster
-// HP (9640). A 3-boss playlist of light bosses gets a tight
+// HP (11740). A 3-boss playlist of light bosses gets a tight
 // clock; five heavies get a loose one. Retune from real clears.
 export const ROSTER_HP = ARENA_BOSSES.reduce((a, b) => a + b.hp, 0);
 export function playlistHp(order) {
@@ -379,6 +410,7 @@ export default class BossArena extends BaseGame {
         this.migrateRoster9();
         this.migrateRoster12();
         this.migrateRoster18();
+        this.migrateRoster21();
         this.migrateOverclockedBests();
         this.readyTimeoutMs = READY_TIMEOUT_MS;
         // Challenge-modifier terms mirror onto the scene for the
@@ -388,6 +420,7 @@ export default class BossArena extends BaseGame {
         // mirroring it here would leak modifiers into the wave
         // run startWave() had cleared.
         this.arenaModifiers = run?.mode === 'wave'
+            || run?.mode === 'coop'
             ? [] : [...selectedMods];
         // Draft Pick perks mirror (Wave 2.0): the run/guestRun
         // object owns the counts across the death-restart scene
@@ -399,6 +432,14 @@ export default class BossArena extends BaseGame {
             ? sanitizePerkCounts(run.perks)
             : guestRun?.mode === 'wave'
                 ? sanitizePerkCounts(guestRun.perks) : {};
+        // Run-scoped draft relics mirror (Milestone 2): same
+        // lifecycle as the perk counts — run/guestRun own the
+        // list across the death-restart rebuild, host death
+        // expires them with the perks (respawn wrap below).
+        this.runRelics = run?.mode === 'wave'
+            ? sanitizeRunRelics(run.runRelics)
+            : guestRun?.mode === 'wave'
+                ? sanitizeRunRelics(guestRun.runRelics) : [];
         // Snapshot BEFORE setup: setupPlayer reads stats.health.
         snapshot = {
             money: GameManager.power.money,
@@ -411,9 +452,12 @@ export default class BossArena extends BaseGame {
             this.hideDuoBars();
             this.hideDraft();
             this.hidePerkHud();
+            this.hideCoopHud();
+            this.clearCoopMarkers();
             this.clearTurret();
             if (!run?.resuming && !guestRun?.resuming) {
                 this.wavePerks = {};
+                this.runRelics = [];
             }
             // Leaving the arena drops any pending ready-up: tell
             // the other side instead of leaving a ghost pending
@@ -496,13 +540,16 @@ export default class BossArena extends BaseGame {
                 // the party's perks; the wave retries perkless.
                 // Sync the clear so guests drop theirs too.
                 if (run.mode === 'wave'
-                    && Object.keys(run.perks ?? {}).length) {
+                    && (Object.keys(run.perks ?? {}).length
+                        || (run.runRelics ?? []).length)) {
                     run.perks = {};
+                    run.runRelics = [];
                     run.perksExpired = true;
                     this.wavePerks = {};
+                    this.runRelics = [];
                     this.network?.sendArena?.({
                         kind: 'perks', launch: run.spec,
-                        pick: null, perks: {},
+                        pick: null, perks: {}, runRelics: [],
                     });
                 }
             }
@@ -578,6 +625,9 @@ export default class BossArena extends BaseGame {
         this.tickWaveTurret();
         this.tickReadyUp();
         this.syncDuoBars();
+        this.tickCoopEncounter(delta);
+        this.renderCoopMarkers();
+        this.syncCoopHud();
         // Guest menu sync: when the host's fight arrives as
         // puppets (boss, duo, or wave enemies), get the menu
         // out of the way; when it ends and no local run owns
@@ -591,8 +641,13 @@ export default class BossArena extends BaseGame {
             this._arenaFightingUntil = performance.now() + 4500;
             if (this.menuPanel?.isConnected) this.hideMenu();
         } else if (this._arenaFighting && !run && !guestRun
-            && !this.canPick()
             && performance.now() > (this._arenaFightingUntil ?? 0)) {
+            // No canPick() gate: a guest whose menu hid for the
+            // host's fight and who then becomes host (host left
+            // / reloaded) must get the menu back, not soft-lock
+            // in an empty arena (mp-test co-op reload exposed
+            // this). A live host run is non-null, so this only
+            // fires when no local run owns the flow.
             this._arenaFighting = false;
             this.showMenu();
         }
@@ -674,6 +729,32 @@ export default class BossArena extends BaseGame {
         GameManager.save();
     }
 
+    // Roster grew 18 -> 21 (Cartographer/Archivist/Prismarch):
+    // archive the eighteen-boss rush best/medal + modifier rush
+    // PBs under an 18 suffix, exactly once. Practice PBs carry.
+    migrateRoster21() {
+        const flags = GameManager.flags;
+        if (flags.bossRushRoster21) return;
+        if (flags.bossRushBestMs > 0) {
+            flags.bossRushBest18Ms = flags.bossRushBestMs;
+            flags.bossRushBestMs = 0;
+        }
+        if (flags.bossRushMedal) {
+            flags.bossRushMedal18 = flags.bossRushMedal;
+            flags.bossRushMedal = '';
+        }
+        flags.bossRushDailyBest = null;
+        const bests = flags.bossArenaModBests ?? {};
+        for (const key of Object.keys(bests)) {
+            if (key.startsWith('rush:') || key.startsWith('daily:')) {
+                bests[`${key}:roster18`] = bests[key];
+                delete bests[key];
+            }
+        }
+        flags.bossRushRoster21 = true;
+        GameManager.save();
+    }
+
     // Apply lobby modifier terms: mirror to the scene hooks and
     // re-derive max HP (No Relics can drop a relic max-HP bonus)
     // with a lobby heal, so the fight starts on its stated terms.
@@ -717,7 +798,8 @@ export default class BossArena extends BaseGame {
     // daily:<date>:standard) — one ghost per PB track, never
     // shared across modes/bosses/terms. Wave: no ghost.
     pbGhostKeyForSpec(spec) {
-        if (!spec || spec.mode === 'wave') return null;
+        if (!spec || spec.mode === 'wave'
+            || spec.mode === 'coop') return null;
         if (spec.mode === 'practice') {
             const def = ARENA_BOSSES[spec.order?.[0]];
             if (!def) return null;
@@ -849,6 +931,9 @@ export default class BossArena extends BaseGame {
                 spec.mods, opts);
         }
         if (spec.mode === 'wave') return this.startWave(opts);
+        if (spec.mode === 'coop') {
+            return this.startCoopEncounter(spec.order[0], opts);
+        }
         return this.startGauntlet(spec.variant, {
             ...opts, order: spec.order, seed: spec.seed,
             dateKey: spec.dateKey, mods: spec.mods,
@@ -918,7 +1003,8 @@ export default class BossArena extends BaseGame {
         const sender = this.network?.otherPlayers?.[data.id];
         if (sender?.myData?.scene !== 'BossArena') return;
         const hostKinds = ['pending', 'cancel', 'launch',
-            'breakdown', 'wave', 'playlist', 'draft', 'perks'];
+            'breakdown', 'wave', 'playlist', 'draft', 'perks',
+            'coop'];
         if (hostKinds.includes(data.kind)) {
             if (this.canPick()) return; // I am host; ignore claims
             if (data.id !== this.network.getEffectiveHostId?.()) {
@@ -959,7 +1045,7 @@ export default class BossArena extends BaseGame {
             guestRun?.pbGhost?.cancel();
             guestRun = {
                 ...data.launch, startedAt: performance.now(),
-                wave: 1, resuming: false, perks: {},
+                wave: 1, resuming: false, perks: {}, runRelics: [],
             };
             // My own PB ghost for this fight, recorded from my
             // own positions against the launch clock. Local
@@ -969,6 +1055,7 @@ export default class BossArena extends BaseGame {
             // A fresh launch starts perkless (wave Draft Picks
             // belong to the previous run, if any).
             this.wavePerks = {};
+            this.runRelics = [];
             if (this.player) this.player._waveShield = 0;
             this.hideDraft();
             this.refreshWavePerkHud();
@@ -985,8 +1072,11 @@ export default class BossArena extends BaseGame {
         if (data.kind === 'breakdown') {
             if (data.launch.runId === lastGuestBreakdownRunId) return;
             lastGuestBreakdownRunId = data.launch.runId;
+            // No cancel() before finish() below: finish() is the
+            // terminal call (shadow down + PB save on a best), so
+            // cancelling first was redundant. guestPbGhost is
+            // held across guestRun = null so finish still runs.
             const guestPbGhost = guestRun?.pbGhost ?? null;
-            guestRun?.pbGhost?.cancel();
             guestRun = null;
             clearReadyState();
             // Co-op clear, co-op credit: record my own local PB
@@ -996,8 +1086,11 @@ export default class BossArena extends BaseGame {
                 : null;
             const isBest = data.launch.mode === 'practice'
                 ? this.recordPracticeResult(data.launch, data.totalMs)
-                : this.recordGauntletResult(
-                    data.launch, data.totalMs, medal);
+                : data.launch.mode === 'coop'
+                    ? this.recordCoopResult(data.launch,
+                        data.totalMs)
+                    : this.recordGauntletResult(
+                        data.launch, data.totalMs, medal);
             // PB ghost replaces only on a PB-beating clear.
             guestPbGhost?.finish(data.totalMs, isBest);
             GameManager.save();
@@ -1047,6 +1140,32 @@ export default class BossArena extends BaseGame {
             });
             return;
         }
+        if (data.kind === 'coop') {
+            // Host encounter snapshot: same HUD/markers/timers
+            // the host sees, over the enemy puppets.
+            const snap = sanitizeCoopSnapshot(data.snapshot);
+            if (!snap || !guestRun
+                || guestRun.mode !== 'coop') return;
+            const prevSeq = guestRun.coop?.messageSeq ?? 0;
+            guestRun.coop = snap;
+            if (snap.message && snap.messageSeq > prevSeq
+                && snap.phase === 'active') {
+                this.banner(snap.message, 22);
+            }
+            if (snap.phase === 'failed') {
+                this.banner(snap.message || 'ENCOUNTER FAILED',
+                    24);
+                guestRun = null;
+                this.hideCoopHud();
+                this.clearCoopMarkers();
+                this.time.delayedCall(1200, () => {
+                    if (this.sys?.isActive() && !guestRun && !run) {
+                        this.showMenu();
+                    }
+                });
+            }
+            return;
+        }
         if (data.kind === 'draft') {
             // Guest sees the host's Draft Pick (read-only): the
             // offer + current party perks, next-wave preview.
@@ -1054,8 +1173,10 @@ export default class BossArena extends BaseGame {
             if (guestRun) {
                 guestRun.wave = data.nextWave ?? guestRun.wave;
                 guestRun.perks = sanitizePerkCounts(data.perks);
+                guestRun.runRelics = sanitizeRunRelics(data.runRelics);
             }
             this.wavePerks = sanitizePerkCounts(data.perks);
+            this.runRelics = sanitizeRunRelics(data.runRelics);
             this.refreshWavePerkHud();
             this.hideBreakdown();
             this.showDraft(data.offer ?? [], data.nextWave ?? 1,
@@ -1067,13 +1188,18 @@ export default class BossArena extends BaseGame {
             // Party-wide counts; consumables resolve on my own
             // player, like shield/heal always do.
             const counts = sanitizePerkCounts(data.perks);
-            if (guestRun) guestRun.perks = counts;
+            if (guestRun) {
+                guestRun.perks = counts;
+                guestRun.runRelics = sanitizeRunRelics(data.runRelics);
+            }
             this.wavePerks = counts;
+            this.runRelics = sanitizeRunRelics(data.runRelics);
             this.applyConsumable(data.pick);
             this.hideDraft();
             this.refreshWavePerkHud();
             this.anchorTurret();
-            const def = WAVE_PERK_BY_KEY[data.pick];
+            const def = WAVE_PERK_BY_KEY[data.pick]
+                ?? runDraftCardDef(data.pick);
             this.banner(def
                 ? `DRAFT: ${def.icon} ${def.name}`
                 : 'DRAFT PERKS EXPIRED', 22);
@@ -1154,7 +1280,9 @@ export default class BossArena extends BaseGame {
         if (this.currentBoss?.active && !this.currentBoss.dead) {
             return false;
         }
-        if (run?.mode === 'gauntlet') return false;
+        if (run?.mode === 'gauntlet' || run?.mode === 'coop') {
+            return false;
+        }
         // Mastery-gated mods drop out if locked (lobby disables
         // them; a stale selection must not start one).
         mods = filterUnlockedMods(mods, GameManager.flags);
@@ -1199,7 +1327,7 @@ export default class BossArena extends BaseGame {
         return true;
     }
 
-    // Gauntlet variants: standard (all eighteen), daily (seeded
+    // Gauntlet variants: standard (all twenty-one), daily (seeded
     // order), custom (host-picked 3-5 playlist), random5 (seeded
     // daily five). All Ready-Up gated in co-op.
     startGauntlet(variant = 'standard', opts = {}) {
@@ -1207,7 +1335,9 @@ export default class BossArena extends BaseGame {
         if (this.currentBoss?.active && !this.currentBoss.dead) {
             return false;
         }
-        if (run?.mode === 'gauntlet') return false;
+        if (run?.mode === 'gauntlet' || run?.mode === 'coop') {
+            return false;
+        }
         const dateKey = opts.dateKey
             ?? (variant === 'daily' || variant === 'random5'
                 ? dailyDateKey() : null);
@@ -1321,7 +1451,7 @@ export default class BossArena extends BaseGame {
             waveStartedAt: performance.now(),
             splits: [], phase: 1, mods: [], modKey: '',
             damageTaken: 0, hitsLanded: 0, duoLeft: 1, bossDeaths: 0,
-            perks: {}, waveBossesLeft: 0, draftOffer: null,
+            perks: {}, runRelics: [], waveBossesLeft: 0, draftOffer: null,
             spec, runId: spec.runId,
         };
         this.hideMenu();
@@ -1445,9 +1575,12 @@ export default class BossArena extends BaseGame {
             cinder: 'spawnCinder', tick: 'spawnTick',
             gloam: 'spawnGloam', clapper: 'spawnClapper',
             mirrorling: 'spawnMirrorling', latch: 'spawnLatch',
+            kite: 'spawnKite', anvil: 'spawnAnvil',
+            metronome: 'spawnMetronome', prism: 'spawnPrism',
+            urchin: 'spawnUrchin',
         };
         const FLIERS = new Set(['bat', 'sunman', 'bomber', 'harrier',
-            'aegis', 'wisp', 'needler', 'percher']);
+            'aegis', 'wisp', 'needler', 'percher', 'kite']);
         const xs = [640, 1120, 1360, 880, 760, 1240, 1000, 1480];
         const x = xs[run.spawnCursor++ % xs.length];
         const y = FLIERS.has(type) ? 740 : 1080;
@@ -1499,6 +1632,8 @@ export default class BossArena extends BaseGame {
         GameManager.save();
         if (cleared >= 5) this.grantMilestoneRelic('arenaWave5');
         if (cleared >= 10) this.grantMilestoneRelic('arenaWave10');
+        if (cleared >= 15) this.grantMilestoneRelic('arenaWave15');
+        if (cleared >= 20) this.grantMilestoneRelic('arenaWave20');
         this.banner(`WAVE ${cleared} CLEAR${isBest ? ' — NEW BEST' : ''}`, 24);
         // Breakdown + wave best sync (Arena 3.0): host and guest
         // both see the card; guests record their own best. The
@@ -1548,16 +1683,28 @@ export default class BossArena extends BaseGame {
             const def = WAVE_PERK_BY_KEY[key];
             return def ? `${def.icon} ${def.name} ×${n}` : key;
         });
+        for (const key of sanitizeRunRelics(this.runRelics)) {
+            const def = runDraftCardDef(`runrelic_${key}`);
+            if (def) parts.push(`${def.icon} ${def.name} (run)`);
+        }
         return parts.length ? parts.join(' · ') : 'none yet';
     }
 
     openDraft(clearedWave) {
         if (!run || run.mode !== 'wave') return;
-        const offer = draftOffer(run.perks, run.wave, run.runId);
+        // Mixed hand (Milestone 2): 2 perk cards + 1 run-relic
+        // card while trigger relics remain undrafted (not
+        // equipped, not already picked this run), else the
+        // classic 3-perk hand. Party-wide like perks.
+        const offer = waveDraftHand(run.perks, run.wave, run.runId, {
+            equipped: equippedRelics().map((r) => r.key),
+            runRelics: run.runRelics,
+        });
         run.draftOffer = offer;
         this.network?.sendArena?.({
             kind: 'draft', launch: run.spec, wave: clearedWave,
             nextWave: run.wave, offer, perks: run.perks,
+            runRelics: sanitizeRunRelics(run.runRelics),
         });
         this.hideBreakdown();
         this.showDraft(offer, run.wave, true);
@@ -1575,22 +1722,35 @@ export default class BossArena extends BaseGame {
             return false;
         }
         if (!run.draftOffer.includes(key)) return false;
-        const applied = applyPerkPick(run.perks, key);
-        if (!applied) return false;
+        // Relic/modifier card (runDraft.js) vs perk card
+        // (waveDraft.js): one hand, two pools, same pick flow.
+        let consumable = null;
+        if (isRunRelicCard(key) || runDraftCardDef(key)) {
+            const applied = applyRunDraftPick(run.runRelics, key);
+            if (!applied) return false;
+            run.runRelics = applied.runRelics;
+            this.runRelics = applied.runRelics;
+            consumable = applied.consumable;
+        } else {
+            const applied = applyPerkPick(run.perks, key);
+            if (!applied) return false;
+            run.perks = applied.counts;
+            this.wavePerks = applied.counts;
+            consumable = applied.consumable;
+        }
         run.draftOffer = null;
         this.time?.removeEvent(this._draftAutoPick);
-        run.perks = applied.counts;
-        this.wavePerks = applied.counts;
-        this.applyConsumable(applied.consumable);
+        this.applyConsumable(consumable);
         recordWaveDraft(GameManager.flags);
         GameManager.save();
         this.network?.sendArena?.({
             kind: 'perks', launch: run.spec, pick: key,
             perks: run.perks,
+            runRelics: sanitizeRunRelics(run.runRelics),
         });
         this.hideDraft();
         this.refreshWavePerkHud();
-        const def = WAVE_PERK_BY_KEY[key];
+        const def = WAVE_PERK_BY_KEY[key] ?? runDraftCardDef(key);
         this.banner(`DRAFT: ${def.icon} ${def.name}`, 24);
         this.time.delayedCall(900, () => {
             if (run?.mode === 'wave') this.spawnWave();
@@ -1602,7 +1762,10 @@ export default class BossArena extends BaseGame {
     // own player (party-wide pick, personal shield/heal).
     applyConsumable(key) {
         if (!key || !this.player) return;
-        if (key === 'shieldcache') grantWaveShield(this, 12);
+        if (key === 'draft_heal') this.player.adjustHealth?.(25);
+        else if (key === 'draft_rally') this.player.adjustHealth?.(50);
+        else if (key === 'draft_feast') this.player.adjustHealth?.(100);
+        else if (key === 'shieldcache') grantWaveShield(this, 12);
         else if (key === 'rallycache') {
             this.player.adjustHealth?.(25);
             grantWaveShield(this, 6);
@@ -1615,17 +1778,19 @@ export default class BossArena extends BaseGame {
     // fresh wave run). Shield expires with the perks.
     clearWavePerks() {
         this.wavePerks = {};
+        this.runRelics = [];
+        if (run?.mode === 'wave') run.runRelics = [];
         if (this.player) this.player._waveShield = 0;
         this.hideDraft();
         this.refreshWavePerkHud();
         this.clearTurret();
     }
 
-    // Draft modal: 3 cards, 44px+ targets, phone-first (cards
-    // stack on narrow, row on wide). Host cards pick; guest
-    // cards are disabled with a waiting note. Escape on the
-    // host picks the first card (the flow must never strand
-    // between waves); guest Escape just closes the view.
+    // Draft modal: shared card UI (domStuff/draftPanel.js) —
+    // 3 cards, 44px+ targets, phone-first. Host cards pick;
+    // guest cards are disabled with a waiting note. Escape on
+    // the host picks the first card (the flow must never
+    // strand between waves); guest Escape just closes the view.
     showDraft(offer, nextWave, canPickDraft) {
         this.hideDraft();
         // Lingering projectiles must not punish reading the
@@ -1636,89 +1801,65 @@ export default class BossArena extends BaseGame {
             : kind === 'boss' ? 'BOSS WAVE'
             : kind === 'miniboss' ? 'MINI-BOSS WAVE'
             : `WAVE ${nextWave}`;
-        const panel = document.createElement('div');
-        panel.id = 'wave-draft-panel';
-        panel.setAttribute('role', 'dialog');
-        panel.setAttribute('aria-label', 'Wave draft pick');
-        panel.style.cssText = [
-            'position:fixed', 'left:50%', 'top:50%',
-            'transform:translate(-50%,-50%)', 'z-index:20',
-            'width:min(94vw,640px)', 'max-height:90vh', 'max-height:90dvh',
-            'overflow-y:auto', 'box-sizing:border-box',
-            'padding:16px', 'background:rgba(16,16,28,.96)',
-            'border:2px solid #67e8f9', 'border-radius:14px',
-            'color:#fff', 'font:600 15px system-ui,sans-serif',
-        ].join(';');
-        const title = document.createElement('div');
-        title.textContent = 'DRAFT PICK — CHOOSE 1 PERK';
-        title.style.cssText = 'font-size:20px;font-weight:800;'
-            + 'text-align:center;margin-bottom:4px';
-        const sub = document.createElement('div');
-        sub.textContent = `Next: ${nextLabel}. Perks are temporary `
-            + '(this wave run only, expire on death) and apply '
-            + 'party-wide. No movement perks, ever.'
-            + (canPickDraft ? '' : ' Host is picking…');
-        sub.style.cssText = 'text-align:center;opacity:.85;'
-            + 'font-size:13px;margin-bottom:12px';
-        panel.append(title, sub);
-        const grid = document.createElement('div');
-        grid.style.cssText = 'display:grid;gap:8px;'
-            + 'grid-template-columns:repeat(auto-fit,minmax(150px,1fr))';
         const counts = sanitizePerkCounts(this.wavePerks);
+        const cards = [];
         for (const key of offer) {
-            const def = WAVE_PERK_BY_KEY[key];
-            if (!def) continue;
-            const card = document.createElement('button');
-            card.type = 'button';
-            card.className = 'wave-draft-card';
-            card.dataset.perkKey = key;
-            card.disabled = !canPickDraft;
-            const stacks = def.consumable ? 'one-time'
-                : `stack ${counts[key] ?? 0}/${def.maxStacks}`
-                    + ` → ${(counts[key] ?? 0) + 1}/${def.maxStacks}`;
-            card.textContent = `${def.icon} ${def.name}\n${def.desc}\n(${stacks})`;
-            card.style.cssText = [
-                'min-height:110px', 'padding:12px', 'box-sizing:border-box',
-                'font:600 14px system-ui,sans-serif', 'color:#fff',
-                'background:#26263a', 'border:2px solid #67e8f9',
-                'border-radius:12px', 'cursor:pointer',
-                'touch-action:manipulation', 'white-space:pre-line',
-                'text-align:left', 'overflow-wrap:anywhere',
-                canPickDraft ? '' : 'opacity:.75;cursor:default',
-            ].join(';');
-            if (canPickDraft) {
-                card.addEventListener('click', () => this.pickDraft(key));
+            const perk = WAVE_PERK_BY_KEY[key];
+            if (perk) {
+                cards.push({
+                    key, icon: perk.icon, name: perk.name,
+                    desc: perk.desc,
+                    foot: perk.consumable ? 'one-time'
+                        : `stack ${counts[key] ?? 0}/${perk.maxStacks}`
+                            + ` \u2192 ${(counts[key] ?? 0) + 1}/${perk.maxStacks}`,
+                });
+                continue;
             }
-            grid.appendChild(card);
+            const def = runDraftCardDef(key);
+            if (def) {
+                cards.push({
+                    key, icon: def.icon, name: def.name,
+                    desc: def.desc,
+                    foot: def.relic
+                        ? 'run relic \u2014 this wave run only'
+                        : 'one-time',
+                });
+            }
         }
-        panel.appendChild(grid);
-        const owned = document.createElement('div');
-        owned.textContent = `Active: ${this.perkSummaryText()}`;
-        owned.style.cssText = 'text-align:center;opacity:.85;'
-            + 'font-size:13px;margin-top:10px;overflow-wrap:anywhere';
-        panel.appendChild(owned);
-        document.body.appendChild(panel);
-        this.draftPanel = panel;
-        activateModal(panel, panel, null, () => {
-            this.draftPanel = null;
-            // Host Escape = take the first card, never strand
-            // the run between waves. Programmatic closes
-            // (hideDraft: shutdown, exit, pick already made)
-            // suppress this — only a real Escape auto-picks.
-            if (canPickDraft && !this._suppressDraftAutoPick
-                && run?.mode === 'wave' && run.draftOffer) {
-                this.pickDraft(run.draftOffer[0]);
-            }
-        }, { restoreFocusOnEscape: false });
+        this.draftPanel = showDraftPanel({
+            id: 'wave-draft-panel',
+            ariaLabel: 'Wave draft pick',
+            title: 'DRAFT PICK \u2014 CHOOSE 1',
+            sub: `Next: ${nextLabel}. Perks and run relics are `
+                + 'temporary (this wave run only, expire on '
+                + 'death) and apply party-wide. No movement '
+                + 'perks, ever.'
+                + (canPickDraft ? '' : ' Host is picking\u2026'),
+            cards,
+            canPick: canPickDraft,
+            onPick: (key) => this.pickDraft(key),
+            onEscape: () => {
+                this.draftPanel = null;
+                // Host Escape = take the first card, never
+                // strand the run between waves. Programmatic
+                // closes (hideDraft: shutdown, exit, pick
+                // already made) suppress this — only a real
+                // Escape auto-picks.
+                if (canPickDraft && !this._suppressDraftAutoPick
+                    && run?.mode === 'wave' && run.draftOffer) {
+                    this.pickDraft(run.draftOffer[0]);
+                }
+            },
+            footer: `Active: ${this.perkSummaryText()}`,
+        });
     }
 
     hideDraft() {
         this._suppressDraftAutoPick = true;
-        closeModalById('wave-draft-panel', false);
+        hideDraftPanel('wave-draft-panel');
         this._suppressDraftAutoPick = false;
         if (this.player) this.player._pickPanelInvuln = false;
         this.draftPanel = null;
-        document.getElementById('wave-draft-panel')?.remove();
     }
 
     // ---- Perk HUD (icons + stacks + shield) ----
@@ -1726,7 +1867,8 @@ export default class BossArena extends BaseGame {
         const counts = sanitizePerkCounts(this.wavePerks);
         const shield = Math.floor(this.player?._waveShield ?? 0);
         const keys = Object.keys(counts);
-        if (!keys.length && shield <= 0) {
+        const relics = sanitizeRunRelics(this.runRelics);
+        if (!keys.length && !relics.length && shield <= 0) {
             this.hidePerkHud();
             return;
         }
@@ -1759,6 +1901,10 @@ export default class BossArena extends BaseGame {
         for (const key of keys) {
             const def = WAVE_PERK_BY_KEY[key];
             if (def) chip(`${def.icon} ×${counts[key]}`);
+        }
+        for (const key of relics) {
+            const def = runDraftCardDef(`runrelic_${key}`);
+            if (def) chip(`${def.icon} ${def.name}`);
         }
         if (shield > 0) chip(`🛡 ${shield}`);
     }
@@ -1875,6 +2021,13 @@ export default class BossArena extends BaseGame {
     }
 
     spawnCurrent() {
+        if (run.mode === 'coop') {
+            // Death restart / adoption: rebuild the encounter's
+            // live entities from the surviving state (progress,
+            // charge, lantern and timer carry across).
+            this.spawnCoopEntities();
+            return;
+        }
         if (run.mode === 'wave') {
             // Death restart mid-wave: retry the current wave.
             this.spawnWave();
@@ -1912,6 +2065,12 @@ export default class BossArena extends BaseGame {
 
     onBossKilled(def) {
         if (!run) return;
+        if (run.mode === 'coop') {
+            // Divided Choir boss: the state machine sees
+            // bossAlive=false next tick and succeeds.
+            if (this.currentBoss?.dead) this.currentBoss = null;
+            return;
+        }
         const now = performance.now();
         const splitMs = run.bossStartedAt != null
             ? Math.round(now - run.bossStartedAt) : null;
@@ -2011,6 +2170,17 @@ export default class BossArena extends BaseGame {
                     >= MEDAL_RANK.silver) {
                     this.grantMilestoneRelic('arenaRushSilver');
                 }
+                if (medal && (MEDAL_RANK[medal.key] ?? 0)
+                    >= MEDAL_RANK.gold) {
+                    this.grantMilestoneRelic('arenaRushGold');
+                }
+            }
+            // Milestone 2: Forked Tongue sources from a real
+            // Custom Gauntlet (5+ bosses), not the Rush — the
+            // custom playlist is its own feat (provisional).
+            if (run.variant === 'custom'
+                && run.order.length >= 5) {
+                this.grantMilestoneRelic('arenaCustom5');
             }
             const title = run.variant === 'daily' ? 'DAILY BOSS RUSH'
                 : run.variant === 'custom'
@@ -2173,6 +2343,701 @@ export default class BossArena extends BaseGame {
         this.breakdownCard?.remove();
         this.breakdownCard = null;
         document.getElementById('boss-arena-breakdown')?.remove();
+    }
+
+    // ---- Co-op encounters (Milestone 3) ----
+    // Split-role objective fights; rules live in the pure
+    // coopEncounters.js state machine, this scene owns
+    // spawning, markers/HUD, and the host->guest snapshot wire.
+    buildCoopSection(panel, btn) {
+        const head = document.createElement('div');
+        head.textContent = 'CO-OP ENCOUNTERS — SPLIT ROLES';
+        head.style.cssText = 'font-size:16px;font-weight:800;'
+            + 'text-align:center;margin:14px 0 4px';
+        panel.appendChild(head);
+        const note = document.createElement('div');
+        note.id = 'arena-coop-note';
+        note.textContent = this.coopPresent()
+            ? 'Two players, different jobs. Launches wait for '
+                + 'ready-up; your role shows in the HUD.'
+            : 'Solo runs the scaled variant (no hard lock). '
+                + 'Bring a partner for the split-role version.';
+        note.style.cssText = 'text-align:center;font-size:13px;'
+            + 'opacity:.9;margin-bottom:6px;overflow-wrap:anywhere';
+        panel.appendChild(note);
+        COOP_ENCOUNTERS.forEach((def, i) => {
+            const pb = this.modBest(`coop:${def.key}:`
+                + (this.coopPresent() ? 'coop' : 'scaled'));
+            const b = btn(`🤝 ${def.name} — ${def.tagline}`
+                + `${pb ? ` (best ${fmtMs(pb.ms)})` : ''}`,
+                () => this.startCoopEncounter(i), true);
+            b.id = `arena-coop-${def.key}`;
+            b.className = 'arena-coop-pick';
+            b.title = `${def.coopNote} ${def.soloNote}`;
+        });
+    }
+
+    recordCoopResult(spec, ms) {
+        const def = COOP_ENCOUNTERS[spec.order?.[0]];
+        if (!def) return false;
+        return this.recordModBest(`coop:${def.key}:`
+            + (spec.coopScaled ? 'scaled' : 'coop'), ms);
+    }
+
+    startCoopEncounter(index, opts = {}) {
+        if (!this.canPick()) return false;
+        if (run) return false;
+        if (this.currentBoss?.active && !this.currentBoss.dead) {
+            return false;
+        }
+        const def = COOP_ENCOUNTERS[index];
+        if (!def) return false;
+        const coop = this.coopPresent();
+        const spec = {
+            mode: 'coop', variant: 'standard', order: [index],
+            phase: 1, mods: [], dateKey: null, seed: null,
+            runId: opts.runId ?? newRunId(),
+            label: `CO-OP — ${def.name}`,
+            coopScaled: !coop,
+        };
+        if (coop && !opts.readyApproved && !opts.adopt) {
+            return this.requestReadyLaunch(spec);
+        }
+        const created = createCoopState(def.key, { coop });
+        if (!created) return false;
+        this.arenaModifiers = [];
+        this.clearWavePerks();
+        if (this.player) {
+            this.player.setStats();
+            this.player.health = this.player.healthMax;
+            GameManager.stats.health = this.player.healthMax;
+        }
+        this.hideBreakdown();
+        run = {
+            mode: 'coop', variant: 'standard', order: [index],
+            index: 0, startedAt: performance.now(),
+            bossStartedAt: performance.now(), splits: [],
+            phase: 1, mods: [], modKey: '',
+            damageTaken: 0, hitsLanded: 0, duoLeft: 1,
+            bossDeaths: 0, coopKey: def.key,
+            coop: created.state, coopEnemies: {},
+            coopAdds: new Set(), coopSyncAt: 0,
+            spec, runId: spec.runId,
+        };
+        if (opts.adopt) this.overlayCoopSnapshot(opts.adopt);
+        this.hideMenu();
+        this.sendLaunch(spec);
+        this.applyCoopEvents(opts.adopt
+            ? this.coopRespawnEvents() : created.events);
+        const role = def.roles.find(
+            (r) => r.key === run.coop.roles.host);
+        this.banner(`${def.name} — YOU: ${role?.label ?? ''}`
+            + `${run.coop.scaled ? ' (SCALED SOLO)' : ''}`, 24);
+        this.sendCoopSnapshot(true);
+        return true;
+    }
+
+    // Host left mid-encounter: the guest adopts from the last
+    // snapshot instead of soft-locking. Progress/timer/roles
+    // carry; entities respawn locally; alone => scaled.
+    adoptCoopEncounter() {
+        const snap = guestRun?.coop;
+        const index = guestRun?.order?.[0];
+        if (!snap || !COOP_ENCOUNTERS[index]) return false;
+        const startedAt = guestRun.startedAt;
+        const ok = this.startCoopEncounter(index,
+            { adopt: snap, readyApproved: true });
+        if (ok) guestRun = null;
+        if (ok && run) {
+            run.startedAt = startedAt;
+            this.banner('HOST LEFT — YOU LEAD (SCALED)', 24);
+        }
+        return ok;
+    }
+
+    overlayCoopSnapshot(snap) {
+        const state = run.coop;
+        state.round = snap.round;
+        state.timerMs = snap.timerMs;
+        state.windowMs = snap.windowMs;
+        state.shielded = snap.shielded;
+        state.charge = snap.charge;
+        state.roles = { ...snap.roles };
+        if (state.lantern && snap.lantern) {
+            state.lantern.x = snap.lantern.x;
+            state.lantern.hp = snap.lantern.hp;
+        }
+        for (const t of state.targets) {
+            const s = snap.targets.find((x) => x.slot === t.slot);
+            if (s) {
+                t.alive = s.alive;
+                t.pending = s.pending;
+                t.hpFrac = s.hpFrac;
+            }
+        }
+        // Alone after adoption: scaled rules from here.
+        if (!this.coopPresent()) {
+            const events = [];
+            setScaled(state, events);
+            run.spec.coopScaled = true;
+        }
+        state.objective = snap.objective;
+    }
+
+    coopRespawnEvents() {
+        const events = run.coop.targets.filter((t) => t.alive)
+            .map((t) => ({ type: 'spawnTarget', slot: t.slot,
+                hpFrac: t.hpFrac }));
+        if (run.coop.bossAlive) events.push({ type: 'spawnBoss',
+            hpFrac: run.coop.bossHpFrac });
+        return events;
+    }
+
+    spawnCoopEntities() {
+        run.coopEnemies = {};
+        run.coopAdds = new Set();
+        this.applyCoopEvents(this.coopRespawnEvents());
+        this.sendCoopSnapshot(true);
+    }
+
+    spawnCoopEnemy(type, x, y, hp) {
+        const METHODS = {
+            clapper: 'spawnClapper', prism: 'spawnPrism',
+            kite: 'spawnKite', tick: 'spawnTick',
+            duck: 'spawnDuck', mirrorling: 'spawnMirrorling',
+            latch: 'spawnLatch', urchin: 'spawnUrchin',
+        };
+        const enemy = this.spawnManager[METHODS[type]]?.(x, y);
+        if (!enemy) return null;
+        if (hp && hp > 0) {
+            enemy.maxHealth = Math.round(hp);
+            enemy.health = Math.round(hp);
+            enemy.updateHealthBar?.();
+        }
+        if (type === 'duck') enemy.off?.('die');
+        return enemy;
+    }
+
+    applyCoopEvents(events) {
+        if (!run || run.mode !== 'coop') return;
+        const def = COOP_BY_KEY[run.coopKey];
+        for (const ev of events ?? []) {
+            if (ev.type === 'spawnTarget') {
+                const target = run.coop.targets.find(
+                    (t) => t.slot === ev.slot);
+                if (!target) continue;
+                const hp = def.targetHp
+                    * (ev.hpFrac ?? target.hpFrac ?? 1);
+                const enemy = this.spawnCoopEnemy(
+                    def.targetType, target.x, target.y,
+                    Math.max(10, hp));
+                if (enemy) {
+                    run.coopEnemies[ev.slot] = enemy;
+                    target.netId = enemy.netId ?? null;
+                }
+            } else if (ev.type === 'spawnBoss') {
+                const bossDef = { key: 'miniboss',
+                    method: 'spawnMiniboss',
+                    label: 'THE DIVIDED CHOIR' };
+                this.currentBoss = this.spawnArenaBoss(
+                    bossDef, BOSS_X, 900);
+                if (this.currentBoss && ev.hpFrac
+                    && ev.hpFrac < 1) {
+                    this.currentBoss.health = Math.max(1,
+                        Math.floor(this.currentBoss.maxHealth
+                            * ev.hpFrac));
+                    this.currentBoss.updateHealthBar?.();
+                }
+                // Shield gate: wrapped once per spawn (pooled
+                // boss keeps its original, arena precedent).
+                const boss = this.currentBoss;
+                if (boss && !boss._coopShieldWrapped) {
+                    boss._coopShieldWrapped = true;
+                    const orig = boss.TakeDamage;
+                    boss.TakeDamage = (...args) => {
+                        if (run?.mode === 'coop'
+                            && run.coop.shielded
+                            && !boss.dead) {
+                            if (performance.now()
+                                > (this._coopShieldBannerAt ?? 0)) {
+                                this._coopShieldBannerAt
+                                    = performance.now() + 2500;
+                                this.banner('SHIELDED — BREAK '
+                                    + 'THE CONDUITS', 20);
+                            }
+                            return false;
+                        }
+                        return orig.apply(boss, args);
+                    };
+                }
+                run.coop.bossNetId
+                    = this.currentBoss?.netId ?? null;
+            } else if (ev.type === 'spawnAdds') {
+                ev.types.forEach((type, i) => {
+                    const baseX = ev.x ?? (i === 0 ? 640 : 1376);
+                    const x = ev.x
+                        ? baseX + (i === 0 ? -280 : 280)
+                        : baseX;
+                    const y = type === 'kite' ? 760 : 1080;
+                    const add = this.spawnCoopEnemy(type, x, y);
+                    if (add) run.coopAdds.add(add);
+                });
+            } else if (ev.type === 'message') {
+                this.banner(ev.text, 22);
+            } else if (ev.type === 'success') {
+                this.finishCoop(true);
+            } else if (ev.type === 'failed') {
+                this.finishCoop(false, ev.reason);
+            }
+        }
+        if (events?.length) this.sendCoopSnapshot(true);
+    }
+
+    finishCoop(success, reason) {
+        if (!run || run.mode !== 'coop') return;
+        const def = COOP_BY_KEY[run.coopKey];
+        const ms = Math.round(performance.now() - run.startedAt);
+        const scaled = run.coop.scaled;
+        run.spec.coopScaled = scaled;
+        // Clear leftover encounter entities so the menu/next
+        // fight starts clean (arena rewards already suppressed).
+        for (const e of [...Object.values(run.coopEnemies),
+            ...run.coopAdds]) {
+            if (e?.active && !e.dead) e.die?.(this.player);
+        }
+        if (this.currentBoss?.active && !this.currentBoss.dead) {
+            this.currentBoss.die?.(this.player);
+            this.currentBoss = null;
+        }
+        this.sendCoopSnapshot(true);
+        if (success) {
+            const isBest = this.recordCoopResult(run.spec, ms);
+            GameManager.save();
+            const card = {
+                title: `CO-OP — ${def.name}`
+                    + (scaled ? ' (SCALED SOLO)' : ''),
+                totalMs: ms,
+                splits: [{ label: def.name, ms }],
+                damageTaken: run.damageTaken,
+                hitsLanded: run.hitsLanded, medal: null, isBest,
+                badges: [scaled ? 'SCALED SOLO' : 'CO-OP',
+                    ...def.roles.map((r) => r.label)],
+            };
+            this.showBreakdown({ ...card,
+                badges: [...card.badges,
+                    ...masteryBadges(GameManager.flags.bestiary)] });
+            this.sendBreakdown('breakdown', {
+                launch: run.spec, ...card, medalKey: null,
+            });
+            this.banner(`${def.name} CLEAR ${fmtMs(ms)}`, 24);
+        } else {
+            this.banner(reason === 'lantern'
+                ? 'LANTERN SHATTERED — RETRY FROM MENU'
+                : 'TIME UP — RETRY FROM MENU', 24);
+        }
+        run = null;
+        this.hideCoopHud();
+        this.clearCoopMarkers();
+        this.time.delayedCall(1400, () => {
+            if (this.sys?.isActive() && !run && !guestRun) {
+                this.showMenu();
+            }
+        });
+    }
+
+    sendCoopSnapshot(force = false) {
+        if (!run || run.mode !== 'coop') return;
+        const now = performance.now();
+        if (!force && now < (run.coopSyncAt ?? 0)) return;
+        run.coopSyncAt = now + 250;
+        this.network?.sendArena?.({
+            kind: 'coop', launch: run.spec,
+            snapshot: coopSnapshot(run.coop),
+        });
+    }
+
+    // Host/solo tick + guest adoption check. Guests never tick
+    // the state machine; they render the host snapshot.
+    tickCoopEncounter(delta) {
+        if (!run || run.mode !== 'coop') {
+            if (guestRun?.mode === 'coop' && !guestRun.coop
+                && this.canPick()
+                && performance.now() - guestRun.startedAt > 5000) {
+                // Host vanished before the first snapshot:
+                // nothing to adopt, back to the menu.
+                guestRun = null;
+                this.banner('HOST LEFT — ENCOUNTER CLEARED', 22);
+                this.showMenu();
+                return;
+            }
+            if (guestRun?.mode === 'coop' && guestRun.coop
+                && guestRun.coop.phase === 'active'
+                && this.canPick()) {
+                // I am host/alone now and the host's encounter
+                // is still live: adopt it, never soft-lock.
+                this.adoptCoopEncounter();
+            }
+            return;
+        }
+        const state = run.coop;
+        const events = [];
+        if (state.coop && !this.coopPresent()) {
+            setScaled(state, events);
+        }
+        const players = [{
+            role: state.roles.host,
+            x: this.player?.x ?? 0, y: this.player?.y ?? 0,
+            alive: !!this.player?.alive,
+            downed: !!this.player?.downed,
+        }];
+        for (const id of this.coopOthers()) {
+            const ghost = this.network.otherPlayers[id];
+            players.push({
+                role: state.roles.guest,
+                x: ghost.x, y: ghost.y,
+                alive: true, downed: !!ghost.isDowned,
+            });
+        }
+        const targets = {};
+        for (const t of state.targets) {
+            const e = run.coopEnemies[t.slot];
+            targets[t.slot] = e ? {
+                alive: !!e.active && !e.dead,
+                hpFrac: e.health / Math.max(1, e.maxHealth),
+                x: e.x, y: e.y, netId: e.netId ?? null,
+            } : { alive: false, hpFrac: 0 };
+        }
+        const adds = [...run.coopAdds]
+            .filter((e) => e.active && !e.dead);
+        const lanternThreats = state.lantern
+            ? adds.filter((e) => Math.hypot(
+                e.x - state.lantern.x,
+                e.y - state.lantern.y) <= 85).length
+            : 0;
+        events.push(...tickCoop(state, {
+            dtMs: delta, players, targets,
+            boss: state.key === 'dividedChoir' ? {
+                alive: !!this.currentBoss?.active
+                    && !this.currentBoss.dead,
+                hpFrac: this.currentBoss
+                    ? this.currentBoss.health
+                        / Math.max(1, this.currentBoss.maxHealth)
+                    : 0,
+                netId: this.currentBoss?.netId ?? null,
+            } : null,
+            addsAlive: adds.length, lanternThreats,
+        }));
+        this.applyCoopEvents(events);
+        this.sendCoopSnapshot();
+    }
+
+    // Test/debug accessor: live encounter state (host) or
+    // guest snapshot, else null.
+    coopState() {
+        return run?.mode === 'coop' ? run.coop
+            : guestRun?.mode === 'coop' ? guestRun.coop ?? null
+            : null;
+    }
+
+    // Current encounter view for HUD/markers: host state or
+    // guest snapshot, plus which role is mine.
+    coopView() {
+        if (run?.mode === 'coop') {
+            return { snap: coopSnapshot(run.coop),
+                mine: run.coop.roles.host, host: true };
+        }
+        if (guestRun?.mode === 'coop' && guestRun.coop) {
+            return { snap: guestRun.coop,
+                mine: guestRun.coop.roles.guest, host: false };
+        }
+        return null;
+    }
+
+    syncCoopHud() {
+        const view = this.coopView();
+        if (!view || view.snap.phase !== 'active') {
+            if (this.coopHudEl) this.hideCoopHud();
+            return;
+        }
+        const { snap, mine } = view;
+        const def = COOP_BY_KEY[snap.key];
+        if (!this.coopHudEl) {
+            const el = document.createElement('div');
+            el.id = 'coop-hud';
+            el.setAttribute('role', 'status');
+            el.setAttribute('aria-label', 'Co-op encounter');
+            el.style.cssText = [
+                'position:fixed', 'z-index:17',
+                'pointer-events:none', 'box-sizing:border-box',
+                'left:8px', 'top:46px',
+                'width:min(92vw,420px)', 'padding:6px 10px 8px',
+                'background:rgba(16,16,28,.88)',
+                'border:2px solid #67e8f9', 'border-radius:12px',
+                'color:#fff', 'font:600 14px system-ui,sans-serif',
+                'text-align:center',
+            ].join(';');
+            const head = document.createElement('div');
+            head.className = 'coop-hud-head';
+            head.style.cssText = 'font-weight:800;'
+                + 'overflow-wrap:anywhere';
+            const obj = document.createElement('div');
+            obj.className = 'coop-hud-objective';
+            obj.style.cssText = 'font-size:13px;opacity:.95;'
+                + 'overflow-wrap:anywhere';
+            const track = document.createElement('div');
+            track.style.cssText = 'height:10px;margin-top:5px;'
+                + 'background:#26263a;border-radius:999px;'
+                + 'overflow:hidden';
+            const fill = document.createElement('div');
+            fill.className = 'coop-hud-fill';
+            fill.style.cssText = 'height:100%;width:0%;'
+                + 'background:#67e8f9;border-radius:999px';
+            track.appendChild(fill);
+            el.append(head, obj, track);
+            document.body.appendChild(el);
+            this.coopHudEl = el;
+            this.coopHudHead = head;
+            this.coopHudObj = obj;
+            this.coopHudFill = fill;
+        }
+        const myRole = def.roles.find((r) => r.key === mine);
+        const partnerRole = def.roles.find(
+            (r) => r.key !== mine);
+        const secs = Math.max(0, Math.ceil(snap.timerMs / 1000));
+        const timer = `${Math.floor(secs / 60)}:`
+            + `${String(secs % 60).padStart(2, '0')}`;
+        const window = snap.windowMs != null
+            ? ` · ⏱ ${(snap.windowMs / 1000).toFixed(1)}s` : '';
+        const extra = snap.key === 'crossfirePlates'
+            ? ` · charge ${Math.floor(snap.charge)}%`
+            : snap.key === 'lanternEscort' && snap.lantern
+                ? ` · lantern HP ${Math.ceil(snap.lantern.hp)}`
+                : snap.key === 'dividedChoir'
+                    ? (snap.shielded ? ' · SHIELDED'
+                        : ' · SHIELD DOWN')
+                    : ` · round ${snap.round}/${snap.rounds}`;
+        const head = `${def.name} · YOU: ${myRole?.label ?? mine}`
+            + (snap.scaled ? ' (SCALED SOLO)'
+                : ` · PARTNER: ${partnerRole?.label ?? ''}`)
+            + ` · ${timer}${window}${extra}`;
+        if (this.coopHudHead.textContent !== head) {
+            this.coopHudHead.textContent = head;
+            this.coopHudHead.style.color
+                = myRole?.color ?? '#fff';
+        }
+        if (this.coopHudObj.textContent !== snap.objective) {
+            this.coopHudObj.textContent = snap.objective;
+        }
+        this.coopHudFill.style.width
+            = `${Math.round(snap.progress * 100)}%`;
+        if (performance.now() >= (this._coopLayoutAt ?? 0)) {
+            this._coopLayoutAt = performance.now() + 250;
+            this.layoutCoopHud();
+        }
+    }
+
+    // Place the co-op HUD in the first HUD-free slot (duo-bars
+    // pattern): candidate widths/positions scored against the
+    // live HUD boxes. A centred 92vw bar at top overlaps the
+    // pause + Arena buttons in 360px portrait (phone-pass
+    // 2026-12-26); portrait lands below the minimap instead,
+    // landscape stays top-centre.
+    layoutCoopHud() {
+        const el = this.coopHudEl;
+        if (!el) return;
+        const vw = window.innerWidth, vh = window.innerHeight;
+        const boxes = [];
+        const domBox = (sel) => {
+            const n = document.querySelector(sel);
+            if (!n) return;
+            const r = n.getBoundingClientRect();
+            if (r.width && r.height
+                && getComputedStyle(n).display !== 'none'
+                && getComputedStyle(n).visibility !== 'hidden') {
+                boxes.push({ left: r.left, right: r.right,
+                    top: r.top, bottom: r.bottom });
+            }
+        };
+        domBox('#tc-pause');
+        domBox('#minimap');
+        domBox('#boss-arena-menubtn');
+        domBox('#tc-actions');
+        domBox('#wave-perk-hud');
+        domBox('#boss-arena-duo-bars');
+        const ui = this.scene.get('PlayerUI');
+        for (const t of [ui?.fpsText, ui?.scoreText,
+            this.timerText]) {
+            if (t?.getBounds) {
+                const b = t.getBounds();
+                if (b.width) boxes.push({ left: b.left,
+                    right: b.right, top: b.top, bottom: b.bottom });
+            }
+        }
+        boxes.push({ left: 0, right: 300, top: 150, bottom: 175 });
+        const widths = [...new Set([
+            Math.min(420, vw - 24), 320, 280, 240,
+        ].filter((w) => w >= 240 && w <= vw - 16))];
+        let best = null;
+        for (const w of widths) {
+            el.style.width = `${w}px`;
+            const h = el.offsetHeight;
+            const spots = [
+                [(vw - w) / 2, 46],
+                [8, 184], [(vw - w) / 2, 184],
+                [8, 260], [(vw - w) / 2, 260],
+                [8, 340], [(vw - w) / 2, 340],
+                [8, 430], [(vw - w) / 2, 430],
+                [8, vh - h - 150], [(vw - w) / 2, vh - h - 150],
+            ];
+            for (const [x, y] of spots) {
+                if (y < 40 || y + h > vh - 8) continue;
+                const hits = boxes.filter((b) =>
+                    x < b.right + 4 && x + w > b.left - 4
+                    && y < b.bottom + 4 && y + h > b.top - 4)
+                    .length;
+                if (!best || hits < best.hits) {
+                    best = { x, y, w, hits };
+                }
+                if (hits === 0) break;
+            }
+            if (best?.hits === 0) break;
+        }
+        if (!best) return;
+        el.style.width = `${best.w}px`;
+        el.style.left = `${Math.round(best.x)}px`;
+        el.style.top = `calc(env(safe-area-inset-top, 0px)`
+            + ` + ${Math.round(best.y)}px)`;
+    }
+
+    hideCoopHud() {
+        this.coopHudEl?.remove();
+        this.coopHudEl = null;
+        document.getElementById('coop-hud')?.remove();
+    }
+
+    clearCoopMarkers() {
+        this._coopG?.clear();
+        this._coopG?.destroy();
+        this._coopG = null;
+        for (const t of this._coopLabels ?? []) t.destroy();
+        this._coopLabels = null;
+    }
+
+    // World markers: role-coloured rings + labels over targets,
+    // plates, lantern, shielded boss, and both players. Drawn
+    // from the same snapshot on host and guest, so markers and
+    // telegraphs match. Nothing here blocks the player.
+    renderCoopMarkers() {
+        const view = this.coopView();
+        if (!view || view.snap.phase !== 'active') {
+            if (this._coopG) this.clearCoopMarkers();
+            return;
+        }
+        const { snap, mine } = view;
+        const def = COOP_BY_KEY[snap.key];
+        if (!this._coopG) {
+            this._coopG = this.add.graphics().setDepth(860);
+            this._coopLabels = [];
+        }
+        const g = this._coopG;
+        g.clear();
+        const labels = [];
+        const colorOf = (role) => parseInt(
+            (def.roles.find((r) => r.key === role)?.color
+                ?? '#ffffff').slice(1), 16);
+        const ring = (x, y, r, role, label, alpha = 0.95) => {
+            g.lineStyle(4, colorOf(role), alpha);
+            g.strokeCircle(x, y, r);
+            g.lineStyle(2, 0xffffff, alpha * 0.7);
+            g.strokeCircle(x, y, r + 5);
+            labels.push({ x, y: y - r - 16, label,
+                color: def.roles.find((q) => q.key === role)
+                    ?.color ?? '#fff' });
+        };
+        for (const t of snap.targets) {
+            if (t.pending) {
+                ring(t.x, t.y, 46, t.role,
+                    `${t.label} (SLEEPING)`, 0.4);
+            } else if (t.alive) {
+                const puppet = t.netId
+                    ? this.spawnManager?.netEnemies.get(t.netId)
+                    : null;
+                const x = puppet?.active ? puppet.x : t.x;
+                const y = puppet?.active ? puppet.y : t.y;
+                ring(x, y, 52, t.role,
+                    t.role === mine ? `▼ YOUR ${t.label}`
+                        : t.label);
+            }
+        }
+        for (const plate of snap.plates) {
+            const held = plate.occupied || plate.latchedMs > 0;
+            ring(plate.x, plate.y + 30, 58, plate.role,
+                `${plate.role === mine ? '▼ YOUR ' : ''}`
+                + `${plate.label}${held ? ' ●' : ' ○'}`
+                + (plate.latchedMs > 0 && !plate.occupied
+                    ? ` ${(plate.latchedMs / 1000).toFixed(0)}s`
+                    : ''),
+                held ? 1 : 0.65);
+        }
+        if (snap.lantern) {
+            const ringR = snap.scaled ? 220 : 170;
+            g.lineStyle(3, 0xfde68a,
+                snap.lantern.moving ? 0.9 : 0.45);
+            g.strokeCircle(snap.lantern.x, snap.lantern.y, ringR);
+            ring(snap.lantern.x, snap.lantern.y - 30, 30,
+                'escort',
+                `LANTERN HP ${Math.ceil(snap.lantern.hp)}`);
+            g.lineStyle(4, 0xfde68a, 0.8);
+            g.lineBetween(snap.lantern.x, snap.lantern.y - 60,
+                1450, snap.lantern.y - 60);
+            labels.push({ x: 1450, y: snap.lantern.y - 92,
+                label: 'GOAL ▶', color: '#fde68a' });
+        }
+        if (snap.key === 'dividedChoir' && snap.bossAlive) {
+            const boss = snap.bossNetId
+                ? this.spawnManager?.netEnemies.get(snap.bossNetId)
+                : this.currentBoss;
+            if (boss?.active && !boss.dead) {
+                ring(boss.x, boss.y, 84, mine,
+                    snap.shielded ? 'CHOIR — SHIELDED'
+                        : '▼ CHOIR — SHIELD DOWN',
+                    snap.shielded ? 0.55 : 1);
+            }
+        }
+        // Role rings over both players.
+        if (this.player?.alive) {
+            ring(this.player.x, this.player.y - 58, 20, mine,
+                'YOU', 0.9);
+        }
+        const partnerRole = def.roles.find(
+            (r) => r.key !== mine)?.key;
+        for (const id of this.coopOthers()) {
+            const ghost = this.network.otherPlayers[id];
+            ring(ghost.x, ghost.y - 58, 20, partnerRole,
+                ghost.isDowned ? 'PARTNER DOWNED' : 'PARTNER',
+                0.9);
+        }
+        // Label pool (text objects reused, hidden when unused).
+        labels.forEach((entry, i) => {
+            let text = this._coopLabels[i];
+            if (!text) {
+                text = this.add.text(0, 0, '', {
+                    fontSize: '17px', fontStyle: 'bold',
+                    stroke: '#000000', strokeThickness: 4,
+                }).setOrigin(0.5).setDepth(861);
+                this._coopLabels[i] = text;
+            }
+            text.setVisible(true);
+            text.setPosition(entry.x, entry.y);
+            if (text.text !== entry.label) {
+                text.setText(entry.label);
+            }
+            text.setColor(entry.color);
+        });
+        for (let i = labels.length;
+            i < this._coopLabels.length; i++) {
+            this._coopLabels[i].setVisible(false);
+        }
     }
 
     // ---- Stacked dual boss HP bars (Tag-Team Duo) ----
@@ -2386,6 +3251,8 @@ export default class BossArena extends BaseGame {
         clearReadyState();
         this.hideBreakdown();
         this.hideDuoBars();
+        this.hideCoopHud();
+        this.clearCoopMarkers();
         this.clearWavePerks();
         GameManager.useLastLocation = false;
         this.scene.start('Home');
@@ -2738,9 +3605,9 @@ export default class BossArena extends BaseGame {
             .map((m) => `${m.label} ${fmtMs(m.maxMs)}`).join(' · ');
         const randomOrder = randomFiveOrder(todayKey);
         note.textContent = this.canPick()
-            ? `Practice one boss, rush all eighteen, build a custom gauntlet, or survive endless waves. No rewards, no death penalty. Phase + modifiers below set the next fight's terms.${best ? ` Rush best ${fmtMs(best)}${bestMedal ? ` (${bestMedal.label})` : ''}.` : ''} Medals: ${medalLine}. Daily order: ${dailyRushOrder(todayKey).map((i) => ARENA_BOSSES[i].label.replace('THE ', '')).join(' → ')}. Random 5 seed R5-${todayKey}: ${randomOrder.map((i) => ARENA_BOSSES[i].label.replace('THE ', '')).join(' → ')}.`
+            ? `Practice one boss, rush all twenty-one, build a custom gauntlet, survive endless waves, or run a split-role co-op encounter (scaled solo works too). No rewards, no death penalty. Phase + modifiers below set the next fight's terms.${best ? ` Rush best ${fmtMs(best)}${bestMedal ? ` (${bestMedal.label})` : ''}.` : ''} Medals: ${medalLine}. Daily order: ${dailyRushOrder(todayKey).map((i) => ARENA_BOSSES[i].label.replace('THE ', '')).join(' → ')}. Random 5 seed R5-${todayKey}: ${randomOrder.map((i) => ARENA_BOSSES[i].label.replace('THE ', '')).join(' → ')}.`
             : 'The host picks the boss — yours arrives synced. '
-                + 'Rush, gauntlet and Duo launches wait for your '
+                + 'Rush, gauntlet, Duo and co-op encounter launches wait for your '
                 + 'ready-up below.';
         note.style.cssText = 'text-align:center;opacity:.85;margin-bottom:12px;font-size:13px';
         panel.append(title, note);
@@ -2793,6 +3660,7 @@ export default class BossArena extends BaseGame {
         const waveBest = GameManager.flags.bestiary?.waveBest ?? 0;
         btn(`WAVE SURVIVAL — ENDLESS + DRAFT${waveBest ? ` (best wave ${waveBest})` : ''}`,
             () => this.startWave(), true);
+        this.buildCoopSection(panel, btn);
         this.buildReadySection(panel, btn);
         this.buildTermsSection(panel);
         this.buildCustomSection(panel, btn);
@@ -2939,11 +3807,12 @@ export default class BossArena extends BaseGame {
                 ? `\nPending: ${readyState.pending.label}`
                     + (secs !== null ? ` (${secs}s to ready up)` : '')
                 : this.canPick()
-                    ? '\nPick Boss Rush, a gauntlet, or a Duo '
-                        + 'practice — it launches when your guest '
-                        + 'readies up.'
-                    : '\nReady up any time; Rush, gauntlet and '
-                        + 'Duo launches wait for both players.');
+                    ? '\nPick Boss Rush, a gauntlet, a Duo '
+                        + 'practice, or a co-op encounter — it '
+                        + 'launches when your guest readies up.'
+                    : '\nReady up any time; Rush, gauntlet, '
+                        + 'Duo and co-op launches wait for '
+                        + 'both players.');
         status.style.cssText = 'text-align:center;font-size:14px;'
             + 'white-space:pre-line;margin-bottom:6px;'
             + 'overflow-wrap:anywhere';

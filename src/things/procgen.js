@@ -60,6 +60,26 @@
 // gate, and a featured weapon/relic challenge that is
 // recognition only — never a physics/movement change, and
 // relics stay inert on Daily (relics.js gate unchanged).
+//
+// Milestone 5 procgen/Daily quality: pacing beats (three signed
+// rest/reward rooms per map break up combat/hazard runs),
+// main-path signage at every bend/rest/finale choice, hazard
+// fairness guardrails (landing/checkpoint clearance, >=3-tile
+// safe gap between floor hazards, laser off-window >=1350ms),
+// on-screen enemy placement (Milestone-1 snap enemies join the
+// pools; long-range types kept out of landing/shaft pockets and
+// their fire/dive range capped in ProceduralLevel at
+// PROC_AGGRO_CAP_PX; LOS placement audit), and an OPTIONAL
+// boss finale: a BossArena-geometry annex (34x32 interior,
+// ledges, baffles) below the route, entered by portal PAST the
+// finish line (so Daily/PB timing is untouched — finish first,
+// then choose), with a return/bail portal, shard + coins, and
+// a boss drawn deterministically from the arena-proven roster
+// (FINALE_BOSSES; exclusions documented there). Daily maps
+// change again with this milestone — flag for Evan: same UTC
+// date still derives the identical map on every client, but
+// the map itself differs from the previously live one, so
+// daily bests set on the old layout are not comparable.
 import { WEAPON_DEFS } from '../weapons/weaponDefs.js';
 
 export const CHUNK_W = 24;
@@ -73,19 +93,21 @@ const STONE = 157;
 // gids), enemies = slot pool for that biome (harder deeper).
 export const BIOMES = [
   { id: 'stone', name: 'STONE FOOT', gid: 157,
-    enemies: ['spawnDuck', 'spawnBat'] },
+    enemies: ['spawnDuck', 'spawnBat', 'spawnMetronome'] },
   { id: 'brick', name: 'BRICK RISE', gid: 182,
-    enemies: ['spawnSwarmer', 'spawnCharger', 'spawnBat'] },
+    enemies: ['spawnSwarmer', 'spawnCharger', 'spawnBat',
+      'spawnUrchin'] },
   { id: 'rust', name: 'RUST BELT', gid: 212,
     enemies: ['spawnSpitter', 'spawnSplitter', 'spawnBomber',
-      'spawnTurret', 'spawnLatch'] },
+      'spawnTurret', 'spawnLatch', 'spawnPrism'] },
   { id: 'slate', name: 'SLATE PRESSURE', gid: 282,
     enemies: ['spawnHarrier', 'spawnAegis', 'spawnSpitter',
-      'spawnTurret', 'spawnTick', 'spawnClapper'] },
+      'spawnTurret', 'spawnTick', 'spawnClapper',
+      'spawnKite', 'spawnMetronome'] },
   { id: 'ember', name: 'EMBER CROWN', gid: 186,
     enemies: ['spawnNeedler', 'spawnWisp', 'spawnAegis',
       'spawnHarrier', 'spawnSunman', 'spawnGloam',
-      'spawnMirrorling'] },
+      'spawnMirrorling', 'spawnAnvil', 'spawnUrchin'] },
 ];
 
 // Which biome a chunk row belongs to: rows band evenly across
@@ -110,7 +132,8 @@ export const PROC_ARCHETYPES = [
   { id: 'spire', name: 'Vertical Spire', cols: 2, rows: 10,
     biomeBands: [0, 0, 1, 1, 2, 2, 3, 3, 4, 4], accentGid: 282,
     ecosystem: ['spawnBat', 'spawnHarrier', 'spawnWisp',
-      'spawnPercher', 'spawnNeedler'],
+      'spawnPercher', 'spawnNeedler', 'spawnKite',
+      'spawnPrism'],
     ecosystemChance: 0.35, loops: 2, ambushes: 1, gates: 1,
     timed: 1, dualChance: 0.95,
     desc: 'Narrow 2-wide spire, ten short halls and constant '
@@ -118,7 +141,8 @@ export const PROC_ARCHETYPES = [
   { id: 'gauntlet', name: 'Gauntlet Run', cols: 4, rows: 5,
     biomeBands: [0, 1, 2, 3, 4], accentGid: null,
     ecosystem: ['spawnCharger', 'spawnSpitter', 'spawnTurret',
-      'spawnLatch', 'spawnClapper'],
+      'spawnLatch', 'spawnClapper', 'spawnUrchin',
+      'spawnMetronome'],
     ecosystemChance: 0.3, loops: 2, ambushes: 1, gates: 1,
     timed: 2, dualChance: 0.95,
     desc: 'Long serpentine halls, lane-pressure enemies and '
@@ -126,7 +150,7 @@ export const PROC_ARCHETYPES = [
   { id: 'citadel', name: 'Arena Citadel', cols: 5, rows: 4,
     biomeBands: [1, 2, 3, 4], accentGid: 157,
     ecosystem: ['spawnAegis', 'spawnBellcrab', 'spawnStrider',
-      'spawnCharger', 'spawnClapper'],
+      'spawnCharger', 'spawnClapper', 'spawnAnvil'],
     ecosystemChance: 0.4, loops: 2, ambushes: 2, gates: 1,
     timed: 1, dualChance: 0.95,
     desc: 'Wide arena halls in stone trim, brute ecosystem, '
@@ -134,7 +158,8 @@ export const PROC_ARCHETYPES = [
   { id: 'labyrinth', name: 'Split-Path Labyrinth', cols: 3,
     rows: 7, biomeBands: [0, 0, 1, 2, 3, 3, 4], accentGid: 212,
     ecosystem: ['spawnSplitter', 'spawnBomber', 'spawnSpool',
-      'spawnMirrorling', 'spawnGloam', 'spawnSwarmer'],
+      'spawnMirrorling', 'spawnGloam', 'spawnSwarmer',
+      'spawnPrism', 'spawnKite'],
     ecosystemChance: 0.35, loops: 'all', ambushes: 1, gates: 2,
     timed: 1, dualChance: 0.95,
     desc: 'Every middle room splits: safe floor line or a '
@@ -282,7 +307,108 @@ export const ELITE_ENEMIES = [
   { spawn: 'spawnSpool', name: 'Spool' },
   { spawn: 'spawnPercher', name: 'Percher' },
   { spawn: 'spawnSerpent', name: 'Serpent' },
+  { spawn: 'spawnAnvil', name: 'Anvil' },
+  { spawn: 'spawnPrism', name: 'Prism' },
 ];
+
+// --- Optional boss finale (Milestone 5) ----------------------
+// End-of-run choice: the finale portal sits PAST the finish
+// line, so the run clock (Daily board / PB ghost) is already
+// stopped before the player opts in; skipping it costs nothing
+// and taking it never pollutes a timed run. The annex below
+// the route replicates the BossArena geometry the roster is
+// proven in (34x32 interior, floor-4 side ledges, floor-7
+// centre ledge), so telegraphs fit by construction, and the
+// boss is an ordinary tilemap spawn: host-authoritative
+// constructs sync gives guests the same telegraphs, and the
+// return portal doubles as a bail-out (the fight is optional,
+// never a trap). Reward: boss bounty/loot + finale shard +
+// coins in the annex (proc pickups do not persist — snapshot
+// restore — so the reward is run-local; flagged for Evan).
+// Roster = the arena-proven subset of boss2-33 (the BossArena
+// roster: Sniper + boss14-33). Excluded, with reasons in
+// FINALE_EXCLUDED: the world/scripted-arena bosses whose
+// patterns own or rebuild their room geometry, summon extra
+// mobs against the broadcast cap, or were never proven in the
+// generic arena. Numbers (HP etc.) are the bosses' own,
+// provisional as everywhere.
+export const FINALE_BOSSES = [
+  { spawn: 'spawnBoss9', key: 'boss9', name: 'Sniper' },
+  { spawn: 'spawnBoss14', key: 'boss14', name: 'Counterweight' },
+  { spawn: 'spawnBoss15', key: 'boss15', name: 'Floodwarden' },
+  { spawn: 'spawnBoss16', key: 'boss16', name: 'Bellwright' },
+  { spawn: 'spawnBoss17', key: 'boss17', name: 'Orrery' },
+  { spawn: 'spawnBoss18', key: 'boss18', name: 'Loomweaver' },
+  { spawn: 'spawnBoss19', key: 'boss19', name: 'Glasswright' },
+  { spawn: 'spawnBoss20', key: 'boss20', name: 'Clockwright' },
+  { spawn: 'spawnBoss21', key: 'boss21', name: 'Lamplighter' },
+  { spawn: 'spawnBoss22', key: 'boss22', name: 'Tollkeeper' },
+  { spawn: 'spawnBoss23', key: 'boss23', name: 'Mirrorwright' },
+  { spawn: 'spawnBoss24', key: 'boss24', name: 'Gatewright' },
+  { spawn: 'spawnBoss25', key: 'boss25', name: 'Checkerboard King' },
+  { spawn: 'spawnBoss26', key: 'boss26', name: 'Moonkeeper' },
+  { spawn: 'spawnBoss27', key: 'boss27', name: 'Carouselle' },
+  { spawn: 'spawnBoss28', key: 'boss28', name: 'Furnace Heart' },
+  { spawn: 'spawnBoss29', key: 'boss29', name: 'Starweaver' },
+  { spawn: 'spawnBoss30', key: 'boss30', name: 'Examiner' },
+  { spawn: 'spawnBoss31', key: 'boss31', name: 'Cartographer' },
+  { spawn: 'spawnBoss32', key: 'boss32', name: 'Archivist' },
+  { spawn: 'spawnBoss33', key: 'boss33', name: 'Prismarch' },
+];
+export const FINALE_EXCLUDED = [
+  { spawn: 'spawnBoss2', name: 'Iron Warden',
+    reason: 'world-arena boss, not proven in generic arena' },
+  { spawn: 'spawnBoss3', name: 'Sentinel',
+    reason: 'tall-tower vertical arena script' },
+  { spawn: 'spawnBoss4', name: 'Architect',
+    reason: 'builds solid pylons that would seal the return portal' },
+  { spawn: 'spawnBoss5', name: 'Choreographer',
+    reason: 'sliding walls + edge spike strips own the room edges' },
+  { spawn: 'spawnBoss6', name: 'Ritualist',
+    reason: 'corner-node puzzle assumes its scripted arena' },
+  { spawn: 'spawnBoss7', name: 'Duelist',
+    reason: 'world-arena melee script, not generic-arena proven' },
+  { spawn: 'spawnBoss8', name: 'Rememberer',
+    reason: 'world-arena echo script, not generic-arena proven' },
+  { spawn: 'spawnBoss10', name: 'Flip',
+    reason: 'mirrors room geometry; annex ledges/portal break the mirror' },
+  { spawn: 'spawnBoss11', name: 'Swarm Conductor',
+    reason: 'summons real mobs against the 48-entry broadcast cap' },
+  { spawn: 'spawnBoss12', name: 'Decoy',
+    reason: 'multi-body troupe not generic-arena proven' },
+  { spawn: 'spawnBoss13', name: 'Reshuffler',
+    reason: 'rebuilds/seals arena routes; could seal the return portal' },
+];
+
+// Finale boss for a seed: own RNG namespace (never perturbs
+// the map stream), so Daily is deterministic per UTC date and
+// ordinary seeds are stable per seed.
+export function finaleForSeed(seed) {
+  const rng = seedRng(`finale-${String(seed)}`);
+  return FINALE_BOSSES[Math.floor(rng() * FINALE_BOSSES.length)];
+}
+
+// On-screen fight cap (Milestone 5): no procgen enemy starts a
+// fight from beyond this range. ProceduralLevel clamps
+// fireRange/diveRange to it after setup (needler 900, turret
+// 750, harrier 700, spitter 520 in the wild); chase (450),
+// snap enemies (340-430), percher (460) and charger (380)
+// already sit inside it. 480px = 15 tiles: inside a landscape
+// phone/desktop view with the telegraph flash as the warning,
+// and every initiation is LOS-gated in the enemy AI, so no
+// through-wall aggro/sniping. Provisional for Evan.
+export const PROC_AGGRO_CAP_PX = 480;
+export const PROC_ENEMY_RANGES = {
+  spawnNeedler: 900, spawnTurret: 750, spawnHarrier: 700,
+  spawnSpitter: 520, spawnPercher: 460, spawnKite: 430,
+  spawnPrism: 420, spawnCharger: 380, spawnAnvil: 340,
+  spawnMetronome: 340, spawnUrchin: 340,
+};
+// Long-range types kept out of landing/shaft/spawn/finish
+// pockets at spawn-pick time (they would snipe the pocket).
+export const PROC_LONG_RANGE = new Set(
+  Object.entries(PROC_ENEMY_RANGES)
+    .filter(([, r]) => r > 430).map(([n]) => n));
 
 // --- Daily themes / mutators (Pillar 4) ----------------------
 // Deterministic from the UTC date alone (own RNG namespace, so
@@ -297,19 +423,22 @@ export const DAILY_ROSTER_THEMES = [
   { id: 'classic', name: 'Classic Descent', enemies: [],
     desc: 'Biome rosters as usual, stone to ember.' },
   { id: 'swarm', name: 'Swarm Day',
-    enemies: ['spawnSwarmer', 'spawnBat', 'spawnTick', 'spawnDuck'],
+    enemies: ['spawnSwarmer', 'spawnBat', 'spawnTick', 'spawnDuck',
+      'spawnKite'],
     desc: 'Most rooms roll swarmers, bats, ticks and ducks.' },
   { id: 'marksmen', name: 'Marksmen Day',
     enemies: ['spawnTurret', 'spawnSpitter', 'spawnNeedler',
-      'spawnPercher', 'spawnLatch'],
+      'spawnPercher', 'spawnLatch', 'spawnPrism'],
     desc: 'Most rooms roll turrets, spitters, needlers, perchers, latches.' },
   { id: 'brutes', name: 'Brutes Day',
     enemies: ['spawnCharger', 'spawnAegis', 'spawnBellcrab',
-      'spawnStrider', 'spawnClapper'],
+      'spawnStrider', 'spawnClapper', 'spawnAnvil',
+      'spawnUrchin'],
     desc: 'Most rooms roll chargers, aegis, bellcrabs, striders, clappers.' },
   { id: 'tricksters', name: 'Tricksters Day',
     enemies: ['spawnSplitter', 'spawnBomber', 'spawnWisp',
-      'spawnGloam', 'spawnSpool', 'spawnMirrorling'],
+      'spawnGloam', 'spawnSpool', 'spawnMirrorling',
+      'spawnMetronome', 'spawnKite'],
     desc: 'Most rooms roll splitters, bombers, wisps, gloam, spools, mirrorlings.' },
 ];
 
@@ -342,6 +471,10 @@ export const DAILY_FEATURED_RELICS = [
   { key: 'echobell', label: 'Echo Bell' },
   { key: 'overchargecell', label: 'Overcharge Cell' },
   { key: 'thornplatesigil', label: 'Thornplate Sigil' },
+  { key: 'bloodrootcharm', label: 'Bloodroot Charm' },
+  { key: 'stillpointpendulum', label: 'Stillpoint Pendulum' },
+  { key: 'ripostespring', label: 'Riposte Spring' },
+  { key: 'forkedtongue', label: 'Forked Tongue' },
 ];
 
 export function dailyThemeForDateKey(key) {
@@ -357,6 +490,7 @@ export function dailyThemeForDateKey(key) {
   const featuredWeapon = pick(WEAPON_DEFS);
   const featuredRelic = pick(DAILY_FEATURED_RELICS);
   const archetype = procArchetypeForDateKey(key);
+  const finale = finaleForSeed(`daily-${key}`);
   const lines = [
     `Archetype: ${archetype.name} — ${archetype.desc}`,
     `Roster: ${roster.name} — ${roster.desc}`,
@@ -365,16 +499,20 @@ export function dailyThemeForDateKey(key) {
     `Featured: ${featuredWeapon.label} + ${featuredRelic.label} `
       + '— finish with either equipped for a featured mark '
       + '(recognition only; relics stay inert on Daily).',
+    `Optional finale: the ${finale.name} waits past the finish `
+      + 'line — finish first (clock stops), then take the portal '
+      + 'if you want the fight; it never affects your time.',
   ];
   return {
-    date: key, roster, hazardSurge, miniBoss,
+    date: key, roster, hazardSurge, miniBoss, finale,
     archetype: { id: archetype.id, name: archetype.name },
     featuredWeapon: { key: featuredWeapon.key,
       label: featuredWeapon.label },
     featuredRelic, lines,
     hudLine: `${archetype.name} · ${roster.name} `
       + `· ${hazardSurge.name} · Mini: ${miniBoss.name} `
-      + `· Featured: ${featuredWeapon.label}`,
+      + `· Featured: ${featuredWeapon.label} `
+      + `· Finale: ${finale.name}`,
   };
 }
 
@@ -632,21 +770,21 @@ function authoredRoom(kind, type, n, biomeIdx, shardId) {
       platforms: [...stepAt(8), [12, 11, 4]],
       slots: [['C', 6, 13], ['E', 13, 11],
         ['S', 15, 10, { link, duration: 0 }],
-        ['H', 18, 14], ['D', 20, 14, { link, height: 10 }],
+        ['H', 18, 14, { width: 2 }], ['D', 20, 14, { link, height: 10 }],
         ['E', 22, 14]],
     };
     if (type === 2) return {
       platforms: [...stepAt(2), [6, 11, 4]],
       slots: [['C', 5, 13], ['E', 7, 11],
         ['S', 8, 10, { link, duration: 0 }],
-        ['H', 12, 14], ['D', 14, 14, { link, height: 10 }],
+        ['H', 12, 14, { width: 2 }], ['D', 14, 14, { link, height: 10 }],
         ['E', 15, 14]],
     };
     return {
       platforms: [...stepAt(2), [6, 11, 7]],
       slots: [['C', 5, 13], ['E', 8, 11], ['E', 9, 14],
         ['S', 11, 10, { link, duration: 0 }],
-        ['H', 15, 14], ['D', 18, 14, { link, height: 10 }]],
+        ['H', 15, 14, { width: 2 }], ['D', 18, 14, { link, height: 10 }]],
     };
   }
   if (kind === 'ambush') {
@@ -654,52 +792,59 @@ function authoredRoom(kind, type, n, biomeIdx, shardId) {
     // arena plate is held (6s hold after stepping off), with
     // the guard pack converging on the plate and a spike bed
     // between plate and door. Checkpoint on the entry side.
+    // Pack stands clear of the spike bed + its 2-tile landing
+    // (Milestone 5 hazard fairness, audited for every room).
     if (type === 3) return {
-      platforms: [[10, 11, 8]],
-      slots: [['C', 6, 13], ['E', 12, 14], ['E', 16, 14],
-        ['E', 19, 14], ['P', 14, 14, { link, hold: 6 }],
-        ['H', 20, 14], ['D', 22, 14, { link, height: 10 }]],
+      platforms: [[10, 11, 6]],
+      slots: [['C', 6, 13], ['E', 11, 14], ['E', 14, 14],
+        ['E', 16, 14], ['P', 13, 14, { link, hold: 6 }],
+        ['H', 19, 14], ['D', 22, 14, { link, height: 10 }]],
     };
     if (type === 2) return {
       platforms: [[3, 11, 8]],
-      slots: [['C', 3, 13], ['E', 6, 14], ['E', 10, 14],
-        ['E', 12, 14], ['P', 8, 14, { link, hold: 6 }],
+      slots: [['C', 3, 13], ['E', 5, 14], ['E', 8, 14],
+        ['E', 10, 14], ['P', 7, 14, { link, hold: 6 }],
         ['H', 13, 14], ['D', 15, 14, { link, height: 10 }]],
     };
     return {
-      platforms: [[4, 11, 12]],
-      slots: [['C', 3, 13], ['E', 8, 14], ['E', 14, 14],
-        ['E', 17, 14], ['P', 11, 14, { link, hold: 6 }],
-        ['H', 18, 14], ['D', 20, 14, { link, height: 10 }]],
+      platforms: [[4, 11, 10]],
+      slots: [['C', 3, 13], ['E', 7, 14], ['E', 11, 14],
+        ['E', 14, 14], ['P', 10, 14, { link, hold: 6 }],
+        ['H', 17, 14], ['D', 20, 14, { link, height: 10 }]],
     };
   }
   // timed: switch at the entry opens the exit gate for 12s;
   // flicker lasers (deep biomes) or spike beds between, phases
   // staggered so the corridor always has an opening rhythm.
+  // Width-2 beds / staggered lasers with >=3-tile safe ground
+  // between floor hazards and enemies standing on that safe
+  // ground (Milestone 5 fairness; the old 4-apart width-3 beds
+  // left a 1-tile landing with an enemy in it).
   const hazard = (u, i) => biomeIdx >= 3
-    ? ['L', u, 10, { start: i * 900 }] : ['H', u, 14];
+    ? ['L', u, 10, { start: i * 1150 }]
+    : ['H', u, 14, { width: 2 }];
   if (type === 3) return {
     platforms: [],
     slots: [['C', 6, 13],
-      ['S', 9, 14, { link, duration: 12 }],
-      ['E', 11, 14], hazard(13, 0), ['E', 15, 14],
-      hazard(17, 1), hazard(20, 2),
+      ['S', 8, 14, { link, duration: 12 }],
+      hazard(11, 0), ['E', 14, 14],
+      hazard(16, 1), hazard(20, 2),
       ['D', 22, 14, { link, height: 10 }]],
   };
   if (type === 2) return {
     platforms: [],
-    slots: [['C', 3, 13],
+    slots: [['C', 2, 13],
       ['S', 4, 14, { link, duration: 12 }],
-      hazard(6, 0), ['E', 8, 14], hazard(9, 1),
-      ['E', 11, 14], hazard(12, 2),
+      hazard(6, 0), ['E', 9, 14],
+      hazard(11, 1),
       ['D', 14, 14, { link, height: 10 }]],
   };
   return {
     platforms: [],
     slots: [['C', 3, 13],
       ['S', 5, 14, { link, duration: 12 }],
-      hazard(9, 0), ['E', 11, 14], hazard(13, 1),
-      ['E', 15, 14], hazard(17, 2),
+      hazard(8, 0), ['E', 11, 14], hazard(13, 1),
+      ['E', 16, 14], hazard(18, 2),
       ['D', 20, 14, { link, height: 10 }]],
   };
 }
@@ -767,14 +912,63 @@ function planAuthoredRooms(archetype, route) {
   return plan;
 }
 
+// Pacing beats (Milestone 5): three signed rest/reward rooms per
+// map break the route into combat/hazard runs of at most ~7
+// rooms (baseline: every room fought, zero rest rooms in 500
+// seeds). Rest rooms carry a checkpoint + coin arc and no
+// enemies/hazards; they are never authored set-pieces, spawn,
+// finish, warm-up or the climax-elite room. Placement is
+// seed-varied (own namespace) around the 1/3 and 2/3 marks so
+// the beat lands after a combat stretch and before the climax.
+function planRestRooms(seed, route, authored, archetype) {
+  const rng = seedRng(`rest-${String(seed)}`);
+  const rest = new Set();
+  for (const frac of [0.25, 0.5, 0.75]) {
+    const target = Math.round(frac * (route.length - 1));
+    const eligible = route.filter((c) => c.order > 2
+      && c.order < route.length - 2
+      && !rest.has(c.order)
+      && [...rest].every((o) => Math.abs(o - c.order) >= 3)
+      && Math.abs(c.order - target) <= 5);
+    // Plain rooms first; a (non-shard) loop room only as a
+    // fallback where authored rooms claim the whole window
+    // (Labyrinth), so loop counts survive elsewhere.
+    let pool = eligible.filter((c) => !authored.has(c.order));
+    const plainDist = pool.length ? Math.min(
+      ...pool.map((c) => Math.abs(c.order - target))) : 99;
+    if (!pool.length
+        || (archetype.loops === 'all' && plainDist > 2)) {
+      pool = eligible.filter((c) => !authored.has(c.order)
+        || (authored.get(c.order)?.kind === 'loop'
+          && !authored.get(c.order).shard));
+    }
+    if (!pool.length) continue;
+    pool.sort((a, b) => Math.abs(a.order - target)
+      - Math.abs(b.order - target));
+    const minDist = Math.abs(pool[0].order - target);
+    const near = pool.filter((c) =>
+      Math.abs(c.order - target) <= minDist);
+    rest.add(near[Math.floor(rng() * near.length)].order);
+  }
+  return rest;
+}
+
 export function generateProcMap(seed) {
   const rng = seedRng(seed);
   const archetype = procArchetypeForSeed(seed);
   const cols = archetype.cols, rows = archetype.rows;
-  const W = cols * CHUNK_W, H = rows * CHUNK_H + 6;
+  const W = cols * CHUNK_W;
+  const routeH = rows * CHUNK_H + 6;
+  // Finale annex below the route (Milestone 5): ceiling 2 +
+  // 32 interior + floor/foundation 4 = 38 rows, BossArena
+  // geometry. The route shell/foundation only spans routeH.
+  const ANNEX_H = 38;
+  const H = routeH + ANNEX_H;
+  const finale = finaleForSeed(seed);
   const { types, dirs, route, startCol, finishCol } =
     layoutGrid(rng, cols, rows);
   const authored = planAuthoredRooms(archetype, route);
+  const restRooms = planRestRooms(seed, route, authored, archetype);
   const shardId = `proc-${hashSeed(String(seed)).toString(16)}-loop`;
   // Daily mutators derive from their own RNG namespace; the
   // climax elite rolls here (after layout, so procLayout still
@@ -811,7 +1005,7 @@ export function generateProcMap(seed) {
   // down into the next row's entry, and there is no other gap).
   for (let x = 0; x < W; x++) {
     set(x, 0); set(x, 1);
-    for (let y = H - 4; y < H; y++) set(x, y);
+    for (let y = routeH - 4; y < routeH; y++) set(x, y);
   }
   for (let y = 0; y < H; y++) {
     set(0, y); set(1, y); set(W - 2, y); set(W - 1, y);
@@ -824,6 +1018,9 @@ export function generateProcMap(seed) {
   const byBiomeType = BIOMES.map(() => [[], [], [], []]);
   for (const c of CHUNKS) byBiomeType[c.biome][c.type].push(c);
 
+  // Last floor hazard placed (route-progress coordinates), for
+  // the cross-room hazard-spacing guardrail below.
+  let prevFloorHazard = null;
   for (const cell of route) {
     const { row, col, dir, type } = cell;
     const biomeIdx = archetype.biomeBands[row];
@@ -838,6 +1035,7 @@ export function generateProcMap(seed) {
     const isFinishCell = cell.order === route.length - 1;
     const isEntryCell = type === 3;
     const isExitCell = type === 2;
+    const isRestCell = restRooms.has(cell.order);
     const stage = procPacingStage(cell.order, route.length);
 
     // Mirror the template into travel direction.
@@ -860,6 +1058,14 @@ export function generateProcMap(seed) {
         dir > 0 ? [px, py, pw] : [CHUNK_W - px - pw, py, pw]);
       slots = room.slots.map(([kind, u, sy, extra]) =>
         [kind, ux(u, dir), sy, extra]);
+    }
+
+    if (isRestCell) {
+      // Rest/reward beat: checkpoint + coin arc, no threats.
+      // Platforms stay (the room still reads as its biome);
+      // pressure/density/dual/elite additions skip rest rooms.
+      slots = [['C', ux(10, dir), 13], ['T', ux(7, dir), 13],
+        ['T', ux(14, dir), 13]];
     }
 
     // Protected pocket: spawn / finish / landing columns stay
@@ -928,7 +1134,8 @@ export function generateProcMap(seed) {
       .sort((a, b) => Math.min(...floorSlotXs().map((t) => Math.abs(t - b)), 99)
         - Math.min(...floorSlotXs().map((t) => Math.abs(t - a)), 99))[0]
       ?? null;
-    if (!authoredCell && !slots.some(([kind]) => kind === 'E')) {
+    if (!authoredCell && !isRestCell
+        && !slots.some(([kind]) => kind === 'E')) {
       const x = centreSpot();
       if (x !== null) slots.push(['E', x, 14]);
     }
@@ -936,7 +1143,7 @@ export function generateProcMap(seed) {
     // (variety enforced at spawn pick below); gauntlet/climax
     // rooms always carry a hazard on the flow line, and a Daily
     // hazard surge extends that guarantee to mixed rooms too.
-    if (!authoredCell
+    if (!authoredCell && !isRestCell
         && (stage.id === 'mixed' || stage.id === 'climax')
         && slots.filter(([k]) => k === 'E').length < 2) {
       const x = guaranteedSpot();
@@ -949,7 +1156,7 @@ export function generateProcMap(seed) {
       || stage.id === 'climax'
       || (theme && theme.hazardSurge.level >= 1
         && stage.id === 'mixed');
-    if (!authoredCell && !hasHazard
+    if (!authoredCell && !isRestCell && !hasHazard
         && (hazardGuaranteed || !hasFloorThreat
           || rng() < 0.25 + 0.45 * danger.depth)) {
       const x = hazardGuaranteed ? guaranteedSpot() : centreSpot();
@@ -980,16 +1187,16 @@ export function generateProcMap(seed) {
       : danger.extraSpikeChance
         + (stage.id === 'gauntlet' ? 0.25 : 0)
         + 0.15 * surge;
-    if (!authoredCell && !isSpawnCell && !isFinishCell
+    if (!authoredCell && !isRestCell && !isSpawnCell && !isFinishCell
         && rng() < extraEnemyChance) {
       const x = takeSpot(); if (x !== null) slots.push(['E', x, 14]);
     }
-    if (!authoredCell && !isSpawnCell && !isFinishCell
+    if (!authoredCell && !isRestCell && !isSpawnCell && !isFinishCell
         && stage.id !== 'warmup'
         && rng() < danger.secondEnemyChance) {
       const x = takeSpot(); if (x !== null) slots.push(['E', x, 14]);
     }
-    if (!authoredCell && !isSpawnCell && !isFinishCell
+    if (!authoredCell && !isRestCell && !isSpawnCell && !isFinishCell
         && rng() < extraSpikeChance) {
       const x = takeSpot(); if (x !== null) slots.push(['H', x, 14]);
     }
@@ -1010,13 +1217,135 @@ export function generateProcMap(seed) {
       }
       return ux(candidates[0], dir);
     };
+    const safeElite = (spawn) => {
+      const sensitive = isFinishCell || isEntryCell || isExitCell;
+      if (!sensitive || !PROC_LONG_RANGE.has(spawn)) return spawn;
+      return ELITE_ENEMIES.find((e) =>
+        !PROC_LONG_RANGE.has(e.spawn)).spawn;
+    };
     if (!authoredCell && cell.order === route.length - 2) {
       slots.push(['X', eliteSpot([12, 9, 15, 7]), 14,
-        climaxElite.spawn]);
+        safeElite(climaxElite.spawn)]);
     }
     if (theme && isFinishCell) {
       slots.push(['X', eliteSpot([11, 9, 13, 7]), 14,
-        theme.miniBoss.spawn]);
+        safeElite(theme.miniBoss.spawn)]);
+    }
+
+    // Hazard fairness guardrails (Milestone 5). Baseline over
+    // 500 seeds: 331 floor-hazard pairs with <2 tiles of safe
+    // ground between them (min gap -1, overlapping), 726 enemy
+    // placements inside a hazard span, 1721 in its 2-tile
+    // landing, 407 hazards in the landing approach. Rules for
+    // generated (non-authored) rooms; authored templates are
+    // hand-fixed to the same thresholds and audited alike:
+    //  * >=3 tiles of safe ground between floor hazards in a
+    //    row (edge gap, across room boundaries too);
+    //  * no floor hazard in the landing/spawn approach (u<11),
+    //    the finish approach (u>12) or the drop-shaft takeoff
+    //    (exit u>12) — never unavoidable on the required route;
+    //  * no floor hazard within 4 tiles of a checkpoint slot
+    //    (respawn must not land in a spike bed);
+    //  * no floor enemy inside a hazard span or its 2-tile
+    //    landing — relocated to safe ground, dropped only if
+    //    the room keeps another enemy.
+    // A dropped stage-guaranteed hazard is relocated to the
+    // first candidate spot that satisfies every rule.
+    {
+      const uOf = (sx) => (dir > 0 ? sx : CHUNK_W - 1 - sx);
+      const progOf = (sx) => cell.order * CHUNK_W + uOf(sx);
+      const widthOf = ([kind, , , extra]) => kind === 'L' ? 1
+        : (extra?.width ?? danger.spikeWidth);
+      const isFloorHazard = ([kind, , sy]) =>
+        (kind === 'H' && sy >= 14) || kind === 'L';
+      const checkpointUs = slots.filter(([k]) => k === 'C')
+        .map(([, sx]) => uOf(sx));
+      const hazardOk = (sx, width, kept) => {
+        const u = uOf(sx);
+        if (isEntryCell && u < 14) return false;
+        if (isSpawnCell && u < 11) return false;
+        if (isFinishCell && u > 11) return false;
+        if (isExitCell && u > 12) return false;
+        if (checkpointUs.some((cu) => Math.abs(cu - u) < 4)) {
+          return false;
+        }
+        const prev = kept.length ? kept[kept.length - 1]
+          : (prevFloorHazard?.row === row ? prevFloorHazard
+            : null);
+        if (prev && progOf(sx) - prev.prog
+            < (width + prev.width) / 2 + 3) return false;
+        return true;
+      };
+      let keptHazards = [];
+      if (!authoredCell && !isRestCell) {
+        const hazards = slots.filter(isFloorHazard)
+          .sort((a, b) => progOf(a[1]) - progOf(b[1]));
+        for (const hz of hazards) {
+          if (hazardOk(hz[1], widthOf(hz), keptHazards)) {
+            keptHazards.push({ prog: progOf(hz[1]),
+              width: widthOf(hz), slot: hz });
+          }
+        }
+        const keptSlots = new Set(keptHazards.map((h) => h.slot));
+        slots = slots.filter((slot) => !isFloorHazard(slot)
+          || keptSlots.has(slot));
+        if (hazardGuaranteed && !keptHazards.length) {
+          for (const u of [12, 14, 10, 16, 9, 15, 18, 7, 19, 5]) {
+            const x = ux(u, dir);
+            const laser = biomeIdx >= 3;
+            const width = laser ? 1 : danger.spikeWidth;
+            if (!hazardOk(x, width, keptHazards)) continue;
+            const slot = laser ? ['L', x, 10] : ['H', x, 14];
+            slots.push(slot);
+            keptHazards.push({ prog: progOf(x), width, slot });
+            break;
+          }
+        }
+        // Enemy landing relocation.
+        const enemyCount = () =>
+          slots.filter(([k]) => k === 'E').length;
+        slots = slots.filter((slot) => {
+          const [kind, sx, sy] = slot;
+          if (!((kind === 'E' || kind === 'X') && sy >= 14)) {
+            return true;
+          }
+          const bad = keptHazards.some((h) => {
+            const d = progOf(sx) - h.prog;
+            return Math.abs(d) <= h.width / 2
+              || (d > h.width / 2 && d < h.width / 2 + 2);
+          });
+          if (!bad) return true;
+          for (const minSep of [2, 1]) {
+           for (const u of [6, 18, 9, 15, 12, 5, 19, 8, 16,
+              4, 20, 7, 17, 10, 14, 11, 13, 3, 21]) {
+            const x = ux(u, dir);
+            if (pocket && inSpan(x, pocket)) continue;
+            if (dropSpan && inSpan(x, dropSpan)) continue;
+            if (slots.some(([k, tx, ty]) => ty >= 14
+                && k !== 'T' && Math.abs(tx - x) < minSep)) {
+              continue;
+            }
+            const clash = keptHazards.some((h) => {
+              const d = progOf(x) - h.prog;
+              return Math.abs(d) <= h.width / 2 + 2;
+            });
+            if (clash) continue;
+            slot[1] = x;
+            return true;
+           }
+          }
+          return kind === 'X' || enemyCount() <= 1;
+        });
+      } else {
+        keptHazards = slots.filter(isFloorHazard)
+          .map((hz) => ({ prog: progOf(hz[1]),
+            width: widthOf(hz), slot: hz }));
+      }
+      if (keptHazards.length) {
+        const last = keptHazards[keptHazards.length - 1];
+        prevFloorHazard = { row, prog: last.prog,
+          width: last.width };
+      }
     }
 
     // Dual line: most middle rooms get an optional upper
@@ -1026,7 +1355,7 @@ export function generateProcMap(seed) {
     // below so it never becomes a safe bypass: the gap over a
     // spike bed/laser is the risk. Entry/exit rooms are
     // excluded (landing/drop shafts own those columns).
-    const dualEligible = !authoredCell
+    const dualEligible = !authoredCell && !isRestCell
       && !isSpawnCell && !isFinishCell;
     if (dualEligible && rng() < archetype.dualChance) {
       for (const [u, py, pw] of [[1, 11, 5], [7, 10, 6],
@@ -1056,6 +1385,71 @@ export function generateProcMap(seed) {
       slots = slots.map(([kind, sx, sy, ...rest]) =>
         kind === 'E' && sy < 14 && !supported(sx, sy)
           ? [kind, sx, 14, ...rest] : [kind, sx, sy, ...rest]);
+      // A perch enemy dropped to the floor must not land in a
+      // hazard span/landing (fairness pass above ran before
+      // trimming): shift it to the first safe floor spot.
+      const floorHaz = slots.filter(([k, , sy]) =>
+        (k === 'H' && sy >= 14) || k === 'L');
+      const dropSlots = new Set();
+      for (const slot of slots) {
+        if (slot[0] !== 'E' || slot[2] < 14) continue;
+        const u = dir > 0 ? slot[1] : CHUNK_W - 1 - slot[1];
+        const bad = floorHaz.some(([k, hx, , extra]) => {
+          const hu = dir > 0 ? hx : CHUNK_W - 1 - hx;
+          const w = k === 'L' ? 1
+            : (extra?.width ?? danger.spikeWidth);
+          const d = u - hu;
+          return Math.abs(d) <= w / 2
+            || (d > w / 2 && d < w / 2 + 2);
+        });
+        if (!bad) continue;
+        for (const minSep of [2, 1]) {
+         for (const candU of [6, 18, 9, 15, 12, 5, 19, 8, 16,
+            4, 20, 7, 17, 10, 14, 3, 21]) {
+          const x = ux(candU, dir);
+          if (pocket && inSpan(x, pocket)) continue;
+          if (dropSpan && inSpan(x, dropSpan)) continue;
+          if (slots.some(([k, tx, ty]) => ty >= 14
+              && k !== 'T' && Math.abs(tx - x) < minSep)) {
+            continue;
+          }
+          if (floorHaz.some(([k, hx, , extra]) => {
+            const hu = dir > 0 ? hx : CHUNK_W - 1 - hx;
+            const w = k === 'L' ? 1
+              : (extra?.width ?? danger.spikeWidth);
+            return Math.abs(candU - hu) <= w / 2 + 2;
+          })) continue;
+          slot[1] = x;
+          break;
+         }
+         if (!floorHaz.some(([k, hx, , extra]) => {
+           const hu = dir > 0 ? hx : CHUNK_W - 1 - hx;
+           const w = k === 'L' ? 1
+             : (extra?.width ?? danger.spikeWidth);
+           const uu = dir > 0 ? slot[1] : CHUNK_W - 1 - slot[1];
+           const d = uu - hu;
+           return Math.abs(d) <= w / 2
+             || (d > w / 2 && d < w / 2 + 2);
+         })) break;
+        }
+        // Crowded climax room with no safe floor spot: drop
+        // the perch enemy rather than land it in the spikes
+        // (the room keeps its other enemies + elite).
+        const uu = dir > 0 ? slot[1] : CHUNK_W - 1 - slot[1];
+        if (floorHaz.some(([k, hx, , extra]) => {
+          const hu = dir > 0 ? hx : CHUNK_W - 1 - hx;
+          const w = k === 'L' ? 1
+            : (extra?.width ?? danger.spikeWidth);
+          const d = uu - hu;
+          return Math.abs(d) <= w / 2
+            || (d > w / 2 && d < w / 2 + 2);
+        }) && slots.filter(([k]) => k === 'E').length > 2) {
+          dropSlots.add(slot);
+        }
+      }
+      if (dropSlots.size) {
+        slots = slots.filter((slot) => !dropSlots.has(slot));
+      }
     }
 
     // Floor slab (drop-shaft gap in exit rooms), platforms.
@@ -1080,6 +1474,24 @@ export function generateProcMap(seed) {
         // Archetype ecosystem overlay (Pillar 6): the spire's
         // flyers, the citadel's brutes, etc., over biome natives.
         pool2 = archetype.ecosystem;
+      }
+      // Placement fairness (Milestone 5): long-range types
+      // never spawn where they would snipe a landing/shaft/
+      // spawn/finish pocket, and ground snap verbs (anvil/
+      // metronome/urchin) never perch — their telegraphs are
+      // floor shapes. Kite (flyer) and prism (beam) may perch.
+      const u = dir > 0 ? sx : CHUNK_W - 1 - sx;
+      const sensitive = isSpawnCell || isFinishCell
+        || (isEntryCell && u < 12) || (isExitCell && u > 11);
+      if (sensitive) {
+        const safe = pool2.filter((n) => !PROC_LONG_RANGE.has(n));
+        if (safe.length) pool2 = safe;
+      }
+      if (sy < 14) {
+        const grounded = pool2.filter((n) =>
+          !['spawnAnvil', 'spawnMetronome', 'spawnUrchin']
+            .includes(n));
+        if (grounded.length) pool2 = grounded;
       }
       // Variety: prefer a type unused in this room, then unused
       // in this pacing stage (mixed rooms read as mixed).
@@ -1151,18 +1563,23 @@ export function generateProcMap(seed) {
           [prop('id', 'string', extra.id)], true);
       } else if (kind === 'L') {
         // Flicker laser firing down to the floor across the
-        // route; off-time shrinks with depth but the beam
-        // always opens — timing it is the test, not tanking it.
+        // route. Milestone 5 fairness: the safe (off) window
+        // never drops below 1350ms (baseline deep lasers gave
+        // 1000ms), on-time is shorter so waiting reads as
+        // timing, and phases stagger deterministically by
+        // laser index so neighbouring beams never sync into
+        // one long wall. Timing it is the test, not tanking it.
         add('spawnLaser', ox + sx, oy + sy, [
           prop('length', 'int', 128),
           prop('index', 'int', ++laserIdx),
           prop('doesFlicker', 'bool', true),
           prop('start', 'int', extra?.start
-            ?? Math.floor(rng() * 1500)),
-          prop('onTime', 'int', 2600),
-          prop('offTime', 'int', Math.round(1500 - 500 * danger.depth)),
+            ?? (laserIdx * 733) % 3450),
+          prop('onTime', 'int', 2100),
+          prop('offTime', 'int',
+            Math.round(1600 - 250 * danger.depth)),
         ], false, 90);
-      } else if (kind === 'C' && (row > 0 || authoredCell)) {
+      } else if (kind === 'C' && (row > 0 || authoredCell || isRestCell)) {
         add('spawnCheckpoint', ox + sx, oy + 13,
           [prop('index', 'int', 0)]); // renumbered by route below
       }
@@ -1190,6 +1607,33 @@ export function generateProcMap(seed) {
           !== archetype.biomeBands[row - 1]) {
       const sign = add('spawnText', ox + ux(4, dir), oy + 4);
       sign.text = { text: biome.name, wrap: true };
+    }
+    // Main-path signage (Milestone 5): every bend, rest beat
+    // and the finale choice is signed in the direction of
+    // travel, so the route reads without a minimap. Archetype
+    // identity is already carried by palette/ecosystem/spawn
+    // sign; these are the flow landmarks.
+    const arrow = dir > 0 ? '\u2192' : '\u2190';
+    if (isExitCell) {
+      const sign = add('spawnText', ox + ux(12, dir), oy + 4);
+      sign.text = { text: `DROP \u25bc ${arrow}`, wrap: true };
+    }
+    if (isEntryCell) {
+      const sign = add('spawnText', ox + ux(10, dir), oy + 4);
+      sign.text = { text: `CONTINUE ${arrow}`, wrap: true };
+    }
+    if (isRestCell) {
+      const sign = add('spawnText', ox + ux(10, dir), oy + 4);
+      sign.text = { text: `REST \u2014 CHECKPOINT ${arrow}`,
+        wrap: true };
+    }
+    if (isFinishCell) {
+      const sign = add('spawnText', ox + ux(10, dir), oy + 4);
+      sign.text = {
+        text: `FINISH ${arrow} THEN OPTIONAL FINALE: `
+          + `${finale.name.toUpperCase()} (PORTAL PAST FINISH)`,
+        wrap: true,
+      };
     }
   }
 
@@ -1219,6 +1663,70 @@ export function generateProcMap(seed) {
   };
   carve(spawnTx, 2);
   carve(finishTx, 2 + (rows - 1) * CHUNK_H);
+
+  // --- Optional boss finale annex (Milestone 5) -------------
+  // Solid band below the route with a carved 34x32 arena
+  // (BossArena geometry: floor-4 side ledges, floor-7 centre
+  // ledge, boss 8 tiles over the floor at centre+0 so its
+  // arena probe column is clear). Baffle tiles on both inner
+  // walls break wall-run columns (lint) without touching the
+  // probe row (floor-5). Entry portal past the finish line;
+  // annex portal is the return/bail-out. Portal rotation =
+  // exit direction at the far end (portal.js): entry portal
+  // exits east into the arena, return portal exits back
+  // toward the finish line. A checkpoint before the finish
+  // makes a finale death replay only the choice, not the row.
+  {
+    const emberGid = BIOMES[4].gid;
+    const ax = Math.max(2, Math.floor((W - 34) / 2));
+    const top = routeH;
+    const floorTy = top + 34;
+    for (let y = top; y < H; y++) {
+      for (let x = 0; x < W; x++) set(x, y, emberGid);
+    }
+    for (let y = top + 2; y < floorTy; y++) {
+      for (let x = ax; x < ax + 34; x++) walls[y * W + x] = 0;
+    }
+    const ledge = (x0, x1, ty) => {
+      for (let x = x0; x <= x1; x++) {
+        set(x, ty, archetype.accentGid ?? emberGid);
+      }
+    };
+    ledge(ax + 3, ax + 7, floorTy - 4);
+    ledge(ax + 26, ax + 30, floorTy - 4);
+    ledge(ax + 11, ax + 16, floorTy - 7);
+    for (const dy of [10, 18, 26]) {
+      set(ax, floorTy - dy, emberGid);
+      set(ax + 33, floorTy - dy, emberGid);
+    }
+    add(finale.spawn, ax + 17, floorTy - 8);
+    const annexSign = add('spawnText', ax + 17, top + 4);
+    annexSign.text = {
+      text: `OPTIONAL FINALE \u2014 ${finale.name.toUpperCase()}`
+        + ' \u00b7 PORTAL = BAIL OUT',
+      wrap: true,
+    };
+    add('spawnShard', ax + 29, floorTy - 2,
+      [prop('id', 'string',
+        `proc-finale-${hashSeed(String(seed)).toString(16)}`)],
+      true);
+    for (const cx of [ax + 23, ax + 25, ax + 27]) {
+      add('spawnCoin', cx, floorTy - 2,
+        [prop('float', 'bool', true)]);
+    }
+    const finishOy = 2 + (rows - 1) * CHUNK_H;
+    add('spawnCheckpoint',
+      finishCol * CHUNK_W + ux(14, finishDir), finishOy + 13,
+      [prop('index', 'int', 0)]);
+    add('spawnPortal',
+      finishCol * CHUNK_W + ux(22, finishDir), finishOy + 12,
+      [prop('index', 'int', 1), prop('otherPortal', 'int', 2),
+       prop('color', 'int', 0x818cf8)], true, 90);
+    add('spawnPortal', ax + 3, floorTy - 2,
+      [prop('index', 'int', 2), prop('otherPortal', 'int', 1),
+       prop('color', 'int', 0x818cf8)], true,
+      finishDir > 0 ? 270 : 90);
+  }
 
   add('spawnPlayer', spawnTx, 2 + 11);
   add('spawnCheckpoint', startCol * CHUNK_W + ux(6, startDir), 2 + 13,
@@ -1294,7 +1802,7 @@ export function generateProcMap(seed) {
 // every gate on the route opens, and zero trap/dead-end cells
 // (every spawn-reachable cell can still reach the finish with
 // doors open — side loops rejoin, nothing is a one-way pocket).
-export function solveProcMap(map) {
+export function solveProcMap(map, { portals = true } = {}) {
   const W = map.width, H = map.height;
   const walls = map.layers.find((l) => l.name === 'walls').data;
   const objects = map.layers.find((l) => l.objects).objects;
@@ -1410,6 +1918,46 @@ export function solveProcMap(map) {
       }
     }
   }
+  // Portal edges (Milestone 5 finale): standing near a portal
+  // reaches standable ground near its pair. This proves the
+  // optional finale is reachable AND returnable (annex cells
+  // are not traps) while the finish proof below never needs
+  // the portal — optionality is the solver's finishReachable
+  // on the walking graph, pinned by audit.finale.optional.
+  if (portals) {
+    const byIndex = new Map();
+    for (const o of objects) {
+      if (o.name === 'spawnPortal') {
+        byIndex.set(propsOf(o).index, o);
+      }
+    }
+    const landNear = (tx, ty) => {
+      for (let y = Math.max(2, ty - 2); y < H - 1; y++) {
+        for (let x = Math.max(0, tx - 2);
+             x <= Math.min(W - 1, tx + 2); x++) {
+          if (standable[y * W + x]) return y * W + x;
+        }
+      }
+      return -1;
+    };
+    for (const o of objects) {
+      if (o.name !== 'spawnPortal') continue;
+      const other = byIndex.get(propsOf(o).otherPortal);
+      if (!other) continue;
+      const [ox2, oy2] = tileOf(o);
+      const [tx2, ty2] = tileOf(other);
+      const land = landNear(tx2, ty2);
+      if (land < 0) continue;
+      for (let y = oy2 - 3; y <= oy2 + 3; y++) {
+        for (let x = ox2 - 3; x <= ox2 + 3; x++) {
+          if (x < 0 || y < 0 || x >= W || y >= H) continue;
+          if (standable[y * W + x]) {
+            addEdge(y * W + x, land, 0, 0);
+          }
+        }
+      }
+    }
+  }
   const spawn = objects.find((o) => o.name === 'spawnPlayer');
   const finish = objects.find((o) => o.name === 'spawnFinishLine');
   const [sx, sy] = tileOf(spawn);
@@ -1502,12 +2050,14 @@ export function solveProcMap(map) {
       return false;
     });
   let maxRise = 0, pathCells = 0, minHeadroom = 99;
+  let pathMaxTileY = 0;
   if (finishState >= 0) {
     for (let id = finishState; id >= 0; id = stateParent[id]) {
       maxRise = Math.max(maxRise, stateRise[id]);
       pathCells++;
       const cell = stateCell[id];
       const x = cell % W, y = Math.floor(cell / W);
+      pathMaxTileY = Math.max(pathMaxTileY, y);
       let head = 0;
       while (head < 4 && !solid(x, y - head)) head++;
       minHeadroom = Math.min(minHeadroom, head);
@@ -1529,6 +2079,7 @@ export function solveProcMap(map) {
     maxRise,
     minHeadroom: finishState >= 0 ? minHeadroom : 0,
     pathCells,
+    pathMaxTileY,
   };
 }
 
@@ -1720,20 +2271,42 @@ export function auditProcMap(map, seed) {
   const stages = {};
   for (const st of PACING_STAGES) {
     stages[st.id] = { cells: 0, enemies: 0, hazardCells: 0,
-      hazards: 0, types: new Set(), dualLineCells: 0 };
+      hazards: 0, types: new Set(), dualLineCells: 0,
+      restCells: 0 };
   }
   let dualLineCells = 0, dualLineEligible = 0;
   const allTypes = new Set();
+  // Rest rooms are signed in the shipped map (Milestone 5).
+  const restOrders = new Set();
+  const signCounts = { rest: 0, drop: 0, continue: 0,
+    finale: 0, biome: 0 };
+  for (const o of objects) {
+    if (o.name !== 'spawnText') continue;
+    const text = o.text?.text ?? '';
+    const { col, row } = cellOf(o);
+    const cell = route.find((c) => c.row === row && c.col === col);
+    if (text.startsWith('REST')) {
+      signCounts.rest++;
+      if (cell && o.y < (rows * CHUNK_H + 6) * 32) {
+        restOrders.add(cell.order);
+      }
+    } else if (text.startsWith('DROP')) signCounts.drop++;
+    else if (text.startsWith('CONTINUE')) signCounts.continue++;
+    else if (text.includes('FINALE')) signCounts.finale++;
+    else signCounts.biome++;
+  }
   for (const cell of perCell.values()) {
     const c = cell.routeCell;
     const agg = stages[cell.stage];
     agg.cells++;
+    if (restOrders.has(c.order)) agg.restCells++;
     agg.enemies += cell.enemy;
     agg.hazards += cell.hazard;
     if (cell.hazard > 0) agg.hazardCells++;
     for (const t of cell.types) { agg.types.add(t); allTypes.add(t); }
     const eligible = c.order > 0
-      && c.order < route.length - 1;
+      && c.order < route.length - 1
+      && !restOrders.has(c.order);
     if (!eligible) continue;
     dualLineEligible++;
     const oy = 2 + c.row * CHUNK_H;
@@ -1784,6 +2357,211 @@ export function auditProcMap(map, seed) {
     if (ty < 2 + row * CHUNK_H + 14) loopRoomKeys.add(`${row},${col}`);
   }
   const solver = solveProcMap(map);
+
+  // --- Milestone 5 quality audit ------------------------------
+  const routeH = rows * CHUNK_H + 6;
+  const propsOf = (o) => Object.fromEntries(
+    (o.properties || []).map((pr) => [pr.name, pr.value]));
+  const progOfObj = (o) => {
+    const { tx, col, row } = cellOf(o);
+    const cell = route.find((c) => c.row === row && c.col === col);
+    const lx = tx - col * CHUNK_W;
+    const u = cell.dir > 0 ? lx : CHUNK_W - 1 - lx;
+    return { cell, u, prog: cell.order * CHUNK_W + u, tx,
+      ty: Math.floor(o.y / 32) };
+  };
+  // Pacing beats: rest rooms + longest high-intensity run
+  // (enemy>=2 or hazard) without a rest/low room.
+  const orderedCells = [...perCell.values()]
+    .sort((a, b) => a.routeCell.order - b.routeCell.order);
+  let maxHighRun = 0, highRun = 0;
+  for (const cell of orderedCells) {
+    const high = !restOrders.has(cell.routeCell.order)
+      && (cell.enemy >= 2 || cell.hazard > 0);
+    highRun = high ? highRun + 1 : 0;
+    maxHighRun = Math.max(maxHighRun, highRun);
+  }
+  const restCellsClean = orderedCells
+    .filter((c) => restOrders.has(c.routeCell.order))
+    .every((c) => c.enemy === 0 && c.hazard === 0);
+  // Hazard fairness from shipped objects.
+  const floorHazards = objects
+    .filter((o) => (o.name === 'spawnSpikes'
+      || o.name === 'spawnLaser')
+      && Math.floor(o.y / 32) < routeH)
+    .map((o) => {
+      const at = progOfObj(o);
+      const oy = 2 + at.cell.row * CHUNK_H;
+      return { o, ...at,
+        floor: o.name === 'spawnLaser' || at.ty >= oy + 14,
+        width: o.name === 'spawnLaser' ? 1
+          : (propsOf(o).width ?? 1) };
+    })
+    .filter((h) => h.floor)
+    .sort((a, b) => a.prog - b.prog);
+  let minHazardGap = Infinity, hazardGapViolations = 0;
+  for (let i = 1; i < floorHazards.length; i++) {
+    if (floorHazards[i].cell.row
+        !== floorHazards[i - 1].cell.row) continue;
+    const gap = floorHazards[i].prog - floorHazards[i - 1].prog
+      - (floorHazards[i].width + floorHazards[i - 1].width) / 2;
+    minHazardGap = Math.min(minHazardGap, gap);
+    if (gap < 3) hazardGapViolations++;
+  }
+  let hazardPocketViolations = 0;
+  for (const h of floorHazards) {
+    if ((h.cell.type === 3 && h.u < 11)
+        || (h.cell.order === 0 && h.u < 11)
+        || (h.cell.type === 2 && h.u > 12)
+        || (h.cell.order === route.length - 1 && h.u > 11)) {
+      hazardPocketViolations++;
+    }
+  }
+  const checkpointProgs = objects
+    .filter((o) => o.name === 'spawnCheckpoint')
+    .map((o) => progOfObj(o));
+  let hazardCheckpointViolations = 0;
+  for (const h of floorHazards) {
+    if (checkpointProgs.some((c) => c.cell.row === h.cell.row
+        && Math.abs(c.prog - h.prog) < 4)) {
+      hazardCheckpointViolations++;
+    }
+  }
+  const routeEnemies = objects
+    .filter((o) => enemyNames.has(o.name)
+      && Math.floor(o.y / 32) < routeH)
+    .map((o) => ({ o, ...progOfObj(o) }));
+  let enemyHazardViolations = 0;
+  for (const e of routeEnemies) {
+    const oy = 2 + e.cell.row * CHUNK_H;
+    if (e.ty < oy + 13) continue; // perch/flyer, not floor
+    if (floorHazards.some((h) => {
+      if (h.cell.row !== e.cell.row) return false;
+      const d = e.prog - h.prog;
+      return Math.abs(d) <= h.width / 2
+        || (d > h.width / 2 && d < h.width / 2 + 2);
+    })) enemyHazardViolations++;
+  }
+  const lasers = objects.filter((o) => o.name === 'spawnLaser');
+  const laserMinOff = lasers.length ? Math.min(
+    ...lasers.map((o) => propsOf(o).offTime ?? 0)) : Infinity;
+  const laserMaxOn = lasers.length ? Math.max(
+    ...lasers.map((o) => propsOf(o).onTime ?? 0)) : 0;
+  // Enemy placement LOS / on-screen audit. Route floor points
+  // every tile; LOS sampled against solid tiles (the same
+  // walls-block-sight rule as combatFeel.js).
+  const losClear = (x0, y0, x1, y1) => {
+    const dist = Math.hypot(x1 - x0, y1 - y0);
+    const steps = Math.max(1, Math.floor(dist / 8));
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      if (t * dist < 16 || (1 - t) * dist < 16) continue;
+      const tx = Math.floor((x0 + (x1 - x0) * t) / 32);
+      const ty = Math.floor((y0 + (y1 - y0) * t) / 32);
+      if (tx < 0 || ty < 0 || tx >= W || ty >= map.height
+          || solid(tx, ty)) return false;
+    }
+    return true;
+  };
+  const routePoints = [];
+  for (const c of route) {
+    const oy = 2 + c.row * CHUNK_H;
+    for (let u = 0; u < CHUNK_W; u++) {
+      const tx = c.col * CHUNK_W + ux(u, c.dir);
+      routePoints.push({ prog: c.order * CHUNK_W + u,
+        row: c.row, x: tx * 32 + 16, y: (oy + 13) * 32 + 16 });
+    }
+  }
+  let enemiesInCover = 0, crossRowAggro = 0;
+  let longRangeInPocket = 0;
+  const newEnemyCounts = {};
+  for (const e of routeEnemies) {
+    if (['spawnKite', 'spawnAnvil', 'spawnMetronome',
+      'spawnPrism', 'spawnUrchin'].includes(e.o.name)) {
+      newEnemyCounts[e.o.name] =
+        (newEnemyCounts[e.o.name] ?? 0) + 1;
+    }
+    if (PROC_LONG_RANGE.has(e.o.name)
+        && (e.cell.order === 0
+          || e.cell.order === route.length - 1
+          || (e.cell.type === 3 && e.u < 12)
+          || (e.cell.type === 2 && e.u > 11))) {
+      longRangeInPocket++;
+    }
+    const ex = e.o.x + 16, ey = e.o.y + 32;
+    // routePoints is indexed by route progress.
+    const approach = routePoints
+      .slice(Math.max(0, e.prog - PROC_AGGRO_CAP_PX / 32),
+        e.prog + 1)
+      .filter((pt) => pt.row === e.cell.row)
+      .reverse(); // nearest first: LOS usually clears at once
+    if (!approach.some((pt) => losClear(pt.x, pt.y, ex, ey))) {
+      enemiesInCover++;
+    }
+    const prevRow = route.filter((c) => c.row === e.cell.row - 1);
+    const cross = prevRow.length ? routePoints
+      .slice(prevRow[0].order * CHUNK_W,
+        (prevRow[prevRow.length - 1].order + 1) * CHUNK_W)
+      .filter((pt) =>
+        Math.hypot(pt.x - ex, pt.y - ey) <= PROC_AGGRO_CAP_PX)
+      : [];
+    if (cross.some((pt) => losClear(pt.x, pt.y, ex, ey))) {
+      crossRowAggro++;
+    }
+  }
+  // Finale audit: boss, annex geometry (boss arena probe),
+  // portal pair past the finish, optionality proof.
+  const finaleDef = finaleForSeed(seed);
+  const bossObj = objects.find((o) =>
+    FINALE_BOSSES.some((b) => b.spawn === o.name));
+  const portals = objects.filter((o) => o.name === 'spawnPortal');
+  const portalPairLinked = portals.length === 2
+    && propsOf(portals[0]).otherPortal === propsOf(portals[1]).index
+    && propsOf(portals[1]).otherPortal === propsOf(portals[0]).index;
+  let finaleGeom = null;
+  if (bossObj) {
+    const bx = Math.floor(bossObj.x / 32);
+    const by = Math.floor(bossObj.y / 32);
+    let floorTy = by;
+    while (floorTy < map.height && !solid(bx, floorTy)) floorTy++;
+    const probeY = floorTy - 5;
+    let left = bx;
+    while (left > 0 && !solid(left - 1, probeY)) left--;
+    let right = bx;
+    while (right < W - 1 && !solid(right + 1, probeY)) right++;
+    let ceilTy = by;
+    while (ceilTy > 0 && !solid(bx, ceilTy - 1)) ceilTy--;
+    finaleGeom = { interiorW: right - left + 1,
+      interiorH: floorTy - ceilTy, floorTy, left, right };
+  }
+  const entryPortal = portals.find((o) =>
+    Math.floor(o.y / 32) < routeH);
+  const annexPortal = portals.find((o) =>
+    Math.floor(o.y / 32) >= routeH);
+  const finaleAudit = {
+    boss: bossObj?.name ?? null,
+    bossName: finaleDef.name,
+    bossMatchesSeed: bossObj?.name === finaleDef.spawn,
+    excluded: FINALE_EXCLUDED.map((b) => b.spawn),
+    portalPairLinked,
+    portalPastFinish: !!entryPortal && !!finish
+      && progOfObj(entryPortal).prog > progOfObj(finish).prog,
+    returnPortalInAnnex: !!annexPortal,
+    interiorW: finaleGeom?.interiorW ?? 0,
+    interiorH: finaleGeom?.interiorH ?? 0,
+    // Shortest solver path staying in the route proves the
+    // finish never needs the finale portal; fall back to a
+    // portal-free solve if it ever detoured through the annex.
+    optional: solver.pathMaxTileY < routeH
+      || solveProcMap(map, { portals: false }).finishReachable,
+    reachable: solver.shardReachable && solver.trapCells === 0,
+    rewardShard: objects.some((o) => o.name === 'spawnShard'
+      && Math.floor(o.y / 32) >= routeH),
+    rewardCoins: objects.filter((o) => o.name === 'spawnCoin'
+      && Math.floor(o.y / 32) >= routeH).length,
+  };
+  const totalEnemies = routeEnemies.length + (bossObj ? 1 : 0);
+
   return {
     archetype: { id: archetype.id, name: archetype.name,
       cols, rows },
@@ -1791,7 +2569,10 @@ export function auditProcMap(map, seed) {
       switches: countName('spawnSwitch'),
       doors: countName('spawnDoor'),
       plates: countName('spawnPressurePlate'),
-      shards: countName('spawnShard'),
+      shards: objects.filter((o) => o.name === 'spawnShard'
+        && !String((o.properties || [])
+          .find((pr) => pr.name === 'id')?.value ?? '')
+          .startsWith('proc-finale-')).length,
       timedSwitches: objects.filter((o) =>
         o.name === 'spawnSwitch'
         && (o.properties || []).find((pr) =>
@@ -1834,6 +2615,33 @@ export function auditProcMap(map, seed) {
     climaxElite: cellAtOrder(route.length - 2)?.elite ?? 0,
     finishElite: cellAtOrder(route.length - 1)?.elite ?? 0,
     theme,
+    // Milestone 5 quality metrics.
+    restRooms: restOrders.size,
+    restOrders: [...restOrders].sort((a, b) => a - b),
+    restCellsClean,
+    maxHighRun,
+    signCounts,
+    hazardFairness: {
+      floorHazards: floorHazards.length,
+      minGap: minHazardGap === Infinity ? 99 : minHazardGap,
+      gapViolations: hazardGapViolations,
+      pocketViolations: hazardPocketViolations,
+      checkpointViolations: hazardCheckpointViolations,
+      enemyViolations: enemyHazardViolations,
+      laserMinOff, laserMaxOn,
+    },
+    enemyPlacement: {
+      totalEnemies,
+      newEnemyCounts,
+      enemiesInCover,
+      crossRowAggro,
+      longRangeInPocket,
+      aggroCapPx: PROC_AGGRO_CAP_PX,
+      maxEffectiveRange: Math.min(PROC_AGGRO_CAP_PX,
+        Math.max(0, ...routeEnemies.map((e) =>
+          PROC_ENEMY_RANGES[e.o.name] ?? 450))),
+    },
+    finale: finaleAudit,
     spawnAtRouteStart: !!spawnCell
       && spawnCell.row === route[0].row
       && spawnCell.col === route[0].col,

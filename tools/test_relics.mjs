@@ -22,6 +22,7 @@ const SY = await import('../src/things/loadoutSynergy.js');
 const { synergyCallouts } = SY;
 const { WEAPON_DEFS } = await import('../src/weapons/weaponDefs.js');
 const WD = await import('../src/things/waveDraft.js');
+const RD = await import('../src/things/runDraft.js');
 
 let failures = 0;
 function check(name, ok, detail = '') {
@@ -120,16 +121,20 @@ check('no scene: active (boss-card roll path)', R.relicCardLuck() === 0
 // --- every relic def is movement-free by construction ---
 check('no relic carries movement fields', R.RELICS.every((r) =>
     !('speed' in r) && !('jump' in r) && !('dash' in r) && !('gravity' in r)));
-check('14 relics, unique keys/flags',
-    R.RELICS.length === 14
-    && new Set(R.RELICS.map((r) => r.key)).size === 14
-    && new Set(R.RELICS.map((r) => r.flag)).size === 14);
+check('18 relics, unique keys/flags',
+    R.RELICS.length === 18
+    && new Set(R.RELICS.map((r) => r.key)).size === 18
+    && new Set(R.RELICS.map((r) => r.flag)).size === 18);
 // Pillar 2 trigger relics: Arena/Wave milestone grants, no
 // passive multipliers (cap untouched), claim text for the panel.
 loadSave(base());
 for (const [flag, key] of [['arenaWave5', 'galvanicheart'],
     ['arenaWave10', 'echobell'], ['arenaRushClear', 'overchargecell'],
-    ['arenaRushSilver', 'thornplatesigil']]) {
+    ['arenaRushSilver', 'thornplatesigil'],
+    ['arenaWave15', 'bloodrootcharm'],
+    ['arenaRushGold', 'stillpointpendulum'],
+    ['arenaWave20', 'ripostespring'],
+    ['arenaCustom5', 'forkedtongue']]) {
     const def = R.grantRelicForFlag(flag);
     check(`milestone ${flag} grants ${key}`,
         def?.key === key && R.ownsRelic(key)
@@ -139,9 +144,11 @@ for (const [flag, key] of [['arenaWave5', 'galvanicheart'],
         R.grantRelicForFlag(flag) === null);
 }
 // Milestone flags survive save -> load (both GameManager lists).
-loadSave({ ...base(), flags: { arenaWave5: true, arenaRushSilver: true } });
+loadSave({ ...base(), flags: { arenaWave5: true, arenaRushSilver: true,
+    arenaWave15: true, arenaCustom5: true } });
 check('milestone flags derive ownership after reload',
     R.ownsRelic('galvanicheart') && R.ownsRelic('thornplatesigil')
+    && R.ownsRelic('bloodrootcharm') && R.ownsRelic('forkedtongue')
     && !R.ownsRelic('echobell'));
 check('World 8 relic grants on boss16 first kill',
     R.grantRelicForFlag('boss16RewardPaid')?.key === 'bellwrightchime'
@@ -219,10 +226,18 @@ check('campaign scene still active after daily check',
     check('synergy: no relics, no cap claim',
         !synergyCallouts({ left: 'sword', right: 'whip' })
             .some((l) => l.includes('x1.21')));
-    check('weapon defs include coil + mortar (8 weapons)',
-        WEAPON_DEFS.length === 8
-        && WEAPON_DEFS.some((w) => w.key === 'voltaiccoil')
-        && WEAPON_DEFS.some((w) => w.key === 'echomortar'));
+    check('weapon defs include scatter + snare (10 weapons)',
+        WEAPON_DEFS.length === 10
+        && WEAPON_DEFS.some((w) => w.key === 'cinderscatter')
+        && WEAPON_DEFS.some((w) => w.key === 'snarebloom'));
+    check('curated pair synergies cover new weapons (29)',
+        SY.PAIR_SYNERGIES.length === 29
+        && SY.pairSynergyFor('cinderscatter', 'snarebloom').id
+            === 'kindledsnare'
+        && SY.pairSynergyFor('voltaiccoil', 'snarebloom').id
+            === 'wiredgarden'
+        && SY.pairSynergyFor('cinderscatter', 'darkorb').id
+            === 'alternatingrhythm');
     // No synergy/trigger touches movement by construction.
     check('no synergy/trigger carries movement fields',
         [...SY.PAIR_SYNERGIES, ...SY.RELIC_SYNERGIES,
@@ -309,6 +324,127 @@ check('wave perks inert outside wave runs (relic cap intact)',
     && WD.perkDamageMult({ wavePerks: { overdrive: 3 } }) === 1
     && WD.perkDamageMult(
         { bossArena: true, wavePerks: { overdrive: 3 } }) === 1.3);
+
+// Milestone 2 trigger relics in the proc engine.
+{
+    const kill = SY.evaluateHit(SY.createProcEngine(), {
+        now: 0, source: 'cinderscatter', enemy: 'd', killed: true,
+        left: 'cinderscatter', right: 'snarebloom',
+        relicKeys: ['bloodrootcharm'],
+    });
+    check('engine: bloodroot heals on kill (+ bloom synergy)',
+        kill.some((p) => p.id === 'bloodrootcharm'
+            && p.effect === 'heal')
+        && kill.some((p) => p.id === 'bloodrootbloom'));
+    const e = SY.createProcEngine();
+    let procs = [];
+    for (let i = 0; i < 7; i++) {
+        procs = SY.evaluateHit(e, {
+            now: i * 100, source: 'sword', enemy: 'd',
+            left: 'sword', right: 'whip',
+            relicKeys: ['stillpointpendulum'],
+        });
+    }
+    check('engine: stillpoint stuns on 7th direct hit',
+        procs.some((p) => p.id === 'stillpointpendulum'
+            && p.effect === 'stun' && p.damage === 0));
+    const e2 = SY.createProcEngine();
+    for (let i = 0; i < 8; i++) {
+        // Sword source: Forked Barrage (shurikan/scatter)
+        // would spend the shared budget at hit 6 first.
+        procs = SY.evaluateHit(e2, {
+            now: i * 100, source: 'sword', enemy: 'd',
+            left: 'sword', right: 'whip',
+            relicKeys: ['forkedtongue'],
+        });
+    }
+    check('engine: forked tongue arcs on 8th direct hit',
+        procs.some((p) => p.id === 'forkedtongue'
+            && p.effect === 'arc' && p.damage === 3));
+    // Both playerHit triggers: thorn (damage budget) and
+    // riposte (support budget) can fire on the same hit, but
+    // neither re-fires inside its budget.
+    const e3 = SY.createProcEngine();
+    const both = SY.evaluatePlayerHit(e3, {
+        now: 0, relicKeys: ['thornplatesigil', 'ripostespring'] });
+    check('engine: thorn + riposte both fire on player hit',
+        both.length === 2
+        && both.some((p) => p.effect === 'novaSelf')
+        && both.some((p) => p.effect === 'refund'));
+    check('engine: playerHit budgets block immediate re-fire',
+        SY.evaluatePlayerHit(e3, {
+            now: 500, relicKeys: ['thornplatesigil',
+                'ripostespring'] }).length === 0);
+    check('engine: scatter outer pellets never count/proc',
+        SY.evaluateHit(SY.createProcEngine(), {
+            now: 0, source: 'scatterpellet', enemy: 'd',
+            killed: true, left: 'cinderscatter',
+            right: 'snarebloom',
+            relicKeys: ['bloodrootcharm'] }).length === 0);
+}
+
+// Run draft (Milestone 2): offers, exclusions, wave hand,
+// pick application, sanitize.
+{
+    const offer = RD.runRelicOffer({ seedKey: 'seed-a', point: 0 });
+    check('run draft offer is 3 distinct relic cards',
+        offer.length === 3 && new Set(offer).size === 3
+        && offer.every((k) => RD.isRunRelicCard(k)),
+        offer.join(','));
+    check('run draft offer deterministic per seed+point',
+        JSON.stringify(offer) === JSON.stringify(
+            RD.runRelicOffer({ seedKey: 'seed-a', point: 0 })));
+    const excluded = RD.runRelicOffer({
+        equipped: ['galvanicheart', 'echobell'],
+        runRelics: ['overchargecell'],
+        seedKey: 'seed-a', point: 1,
+    });
+    check('run draft never offers equipped/held relics',
+        !excluded.includes('runrelic_galvanicheart')
+        && !excluded.includes('runrelic_echobell')
+        && !excluded.includes('runrelic_overchargecell'));
+    const dry = RD.runRelicOffer({
+        equipped: RD.TRIGGER_RELIC_KEYS.slice(0, 6),
+        runRelics: RD.TRIGGER_RELIC_KEYS.slice(6),
+        seedKey: 'x', point: 0,
+    });
+    check('run draft dry pool fills with modifier cards',
+        dry.length === 3
+        && dry.every((k) => !RD.isRunRelicCard(k))
+        && new Set(dry).size === 3, dry.join(','));
+    const hand = RD.waveDraftHand({}, 2, 'run-a', {});
+    check('wave hand is 2 perks + 1 run-relic card',
+        hand.length === 3
+        && hand.filter((k) => RD.isRunRelicCard(k)).length === 1
+        && hand.filter((k) => WD.WAVE_PERK_KEYS.includes(k))
+            .length === 2, hand.join(','));
+    const handDry = RD.waveDraftHand({}, 2, 'run-a', {
+        runRelics: RD.TRIGGER_RELIC_KEYS });
+    check('wave hand falls back to 3 perks when relics dry',
+        handDry.length === 3
+        && handDry.every((k) => WD.WAVE_PERK_KEYS.includes(k)));
+    const applied = RD.applyRunDraftPick([], 'runrelic_echobell');
+    check('run draft pick adds relic, re-pick refused',
+        JSON.stringify(applied.runRelics) === '["echobell"]'
+        && RD.applyRunDraftPick(applied.runRelics,
+            'runrelic_echobell') === null
+        && RD.applyRunDraftPick([], 'runrelic_banana') === null
+        && RD.applyRunDraftPick([], 'draft_heal').consumable
+            === 'draft_heal');
+    check('sanitizeRunRelics whitelists + dedupes',
+        JSON.stringify(RD.sanitizeRunRelics(
+            ['echobell', 'echobell', 'sniperlens', 42, null]))
+            === '["echobell"]'
+        && JSON.stringify(RD.sanitizeRunRelics('echobell'))
+            === '[]');
+    check('draft pool is trigger-only (no passive stacking)',
+        RD.TRIGGER_RELIC_KEYS.length === 8
+        && RD.TRIGGER_RELIC_KEYS.every((k) => {
+            const def = R.RELICS.find((r) => r.key === k);
+            return def && def.dmg === undefined
+                && def.cd === undefined;
+        }));
+}
 
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nall relic tests passed');
 process.exit(failures ? 1 : 0);

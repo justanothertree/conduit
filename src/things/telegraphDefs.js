@@ -1,0 +1,434 @@
+// Shared telegraph definitions (Milestone 4): the single
+// source of truth for hazard shapes + timing that BOTH the
+// runtime enemies and the level editor's telegraph preview
+// read, so the preview can never drift from the game for the
+// covered types. Pure JS — no Phaser, no DOM — so the editor
+// (which boots without the game) and node tests can import it.
+//
+// Exact coverage: the five Milestone-1 snap enemies
+// (kite/anvil/metronome/prism/urchin, via _snapEnemy.js) and
+// the three Milestone-1 rect bosses (boss31/32/33, via
+// _rectBoss.js). Their classes delegate rectsFor()/timing
+// statics to the tables below — edit a number here and the
+// game and the preview move together.
+//
+// Everything else (classic enemies, boss1-30, miniboss) is an
+// APPROXIMATE preview shape in APPROX_TELEGRAPHS: a readable
+// stand-in for the verb (lane / ring / column / band), clearly
+// flagged exact:false so the editor labels it "approximate —
+// playtest for exact timing". Those numbers are preview-only
+// and deliberately coarse; they do not feed the runtime.
+
+const rect = (x0, x1, y0, y1) => ({ kind: 'rect', x0, x1, y0, y1 });
+
+// ---------- snap enemies (exact) ----------
+// lock = {x, y, dir, code}: the windup lock the runtime builds
+// (kite locks on the player, the rest on themselves + facing).
+// rects(lock) returns the exact live hit rects.
+export const SNAP_TELEGRAPHS = {
+    kite: {
+        label: 'Kite', color: '#38bdf8', colorNum: 0x38bdf8,
+        verb: 'Leave the cross — step diagonally out',
+        windupMs: 850, snapMs: 450, recoilMs: 1400,
+        lockOn: 'player',
+        rects: (h) => [
+            rect(h.x - 28, h.x + 28, h.y - 130, h.y + 130),
+            rect(h.x - 130, h.x + 130, h.y - 28, h.y + 28),
+        ],
+    },
+    anvil: {
+        label: 'Anvil', color: '#94a3b8', colorNum: 0x94a3b8,
+        verb: 'Clear the drop square — step behind it',
+        windupMs: 950, snapMs: 500, recoilMs: 1700,
+        lockOn: 'self',
+        rects: (h) => {
+            const cx = h.x + h.dir * 160;
+            return [rect(cx - 95, cx + 95, h.y - 190, h.y + 48)];
+        },
+    },
+    metronome: {
+        label: 'Metronome', color: '#a78bfa', colorNum: 0xa78bfa,
+        verb: 'Column alternates sides — hold the centre',
+        windupMs: 850, snapMs: 450, recoilMs: 1400,
+        lockOn: 'self', alternates: true,
+        rects: (h) => {
+            const cx = h.x + h.dir * 155;
+            return [rect(cx - 58, cx + 58, h.y - 200, h.y + 48)];
+        },
+    },
+    prism: {
+        label: 'Prism', color: '#f0abfc', colorNum: 0xf0abfc,
+        verb: 'Head-height beam — jump it or stand behind',
+        windupMs: 850, snapMs: 450, recoilMs: 1400,
+        lockOn: 'self',
+        rects: (h) => [rect(
+            h.dir > 0 ? h.x + 36 : h.x - 380,
+            h.dir > 0 ? h.x + 380 : h.x - 36,
+            h.y - 88, h.y - 34)],
+    },
+    urchin: {
+        label: 'Urchin', color: '#2dd4bf', colorNum: 0x2dd4bf,
+        verb: 'Spike beds both sides — hug the centre or leave',
+        windupMs: 850, snapMs: 450, recoilMs: 1400,
+        lockOn: 'self',
+        rects: (h) => [
+            rect(h.x - 235, h.x - 72, h.y - 6, h.y + 48),
+            rect(h.x + 72, h.x + 235, h.y - 6, h.y + 48),
+        ],
+    },
+};
+
+// ---------- rect bosses 31-33 (exact) ----------
+// arena = {left, right, ceilingY, groundTop} in world px (the
+// runtime derives these from the room via _bossKit.computeArena;
+// the editor approximates the room around the spawner and says
+// so — the shape maths itself is exact). code = pattern code
+// (safe column / shelf tier / constellation shift).
+export const ARCHIVIST_TIERS = ['low', 'high', 'mid', 'high', 'low', 'mid'];
+export const PRISMARCH_R = 150;
+
+export function cartographerColumn(arena, i) {
+    const w = (arena.right - arena.left) / 5;
+    return rect(arena.left + i * w + 12, arena.left + (i + 1) * w - 12,
+        arena.ceilingY + 40, arena.groundTop);
+}
+
+export function archivistBand(arena, code) {
+    const tier = ARCHIVIST_TIERS[code % ARCHIVIST_TIERS.length];
+    const gt = arena.groundTop;
+    const band = tier === 'low' ? [gt - 110, gt]
+        : tier === 'high' ? [gt - 310, gt - 200] : [gt - 215, gt - 115];
+    return { tier, shape: rect(arena.left + 16, arena.right - 16,
+        band[0], band[1]) };
+}
+
+export function prismarchDiamonds(arena, code) {
+    const shift = (code % 3 - 1) * 90;
+    const w = arena.right - arena.left;
+    return [0.22, 0.5, 0.78].map((f) => ({
+        kind: 'diamond',
+        cx: arena.left + w * f + shift,
+        cy: arena.groundTop - 115,
+        r: PRISMARCH_R,
+    }));
+}
+
+export const RECT_BOSS_TELEGRAPHS = {
+    boss31: {
+        label: 'Cartographer', color: '#2dd4bf', colorNum: 0x2dd4bf,
+        verb: 'Stand in the safe (green) meridian column',
+        teleMs: [1500, 1350, 1200], liveMs: 650, codes: 5,
+        shapes: (arena, code) => [
+            ...[0, 1, 2, 3, 4].filter((i) => i !== code % 5)
+                .map((i) => cartographerColumn(arena, i)),
+            { ...cartographerColumn(arena, code % 5), kind: 'safeRect' },
+        ],
+    },
+    boss32: {
+        label: 'Archivist', color: '#f59e0b', colorNum: 0xf59e0b,
+        verb: 'Mind the shelf height — jump low, stay under high',
+        teleMs: [1350, 1200, 1100], liveMs: 600,
+        codes: ARCHIVIST_TIERS.length,
+        shapes: (arena, code) => [archivistBand(arena, code).shape],
+    },
+    boss33: {
+        label: 'Prismarch', color: '#e879f9', colorNum: 0xe879f9,
+        verb: 'Stand between the diamond blast zones',
+        teleMs: [1400, 1250, 1150], liveMs: 650, codes: 3,
+        shapes: (arena, code) => prismarchDiamonds(arena, code),
+    },
+};
+
+// ---------- approximate previews (classic + boss1-30) ----------
+// Shape vocabulary, all relative to the spawner (x, y) with the
+// floor assumed ~48px below centre (marker sits a tile-ish
+// above the ground it guards): rect / circle / ring (annulus) /
+// line (lane with width). dir = facing (+1 default; the editor
+// previews facing right and labels it). Timing is a coarse
+// windup/live/punish split for the scrub bar, NOT runtime data.
+const lane = (len, halfH, dy = 0) => (x, y, dir) => [rect(
+    dir > 0 ? x : x - len, dir > 0 ? x + len : x,
+    y + dy - halfH, y + dy + halfH)];
+const column = (halfW, up, down = 48) => (x, y) => [
+    rect(x - halfW, x + halfW, y - up, y + down)];
+const disc = (r, dy = 0) => (x, y) => [
+    { kind: 'circle', cx: x, cy: y + dy, r }];
+const ring = (rIn, rOut, dy = 0) => (x, y) => [
+    { kind: 'ring', cx: x, cy: y + dy, rIn, rOut }];
+const bands = (x, y) => [
+    rect(x - 420, x + 420, y - 110, y + 48),
+    rect(x - 420, x + 420, y - 310, y - 200),
+];
+const columns3 = (x, y) => [-280, 0, 280].map((dx) =>
+    rect(x + dx - 70, x + dx + 70, y - 420, y + 48));
+
+const approx = (label, color, verb, shapes,
+    windupMs = 900, liveMs = 500, recoilMs = 1400) => ({
+    label, color, verb, shapes, windupMs, liveMs, recoilMs,
+    exact: false,
+});
+
+export const APPROX_TELEGRAPHS = {
+    // Classic enemies.
+    duck: approx('Duck', '#fbbf24', 'Walks at you — contact threat',
+        disc(46), 400, 600, 600),
+    bat: approx('Bat', '#a78bfa', 'Flies at you — contact threat',
+        disc(52), 400, 600, 600),
+    charger: approx('Charger', '#f97316', 'Charges the lane it faces',
+        lane(380, 42), 700, 500, 1100),
+    bomber: approx('Bomber', '#e879f9', 'Blast disc around it',
+        disc(120), 800, 400, 1200),
+    turret: approx('Turret', '#94a3b8', 'Aimed shots along its sight line',
+        lane(520, 16, -10), 600, 300, 900),
+    spitter: approx('Spitter', '#84cc16', 'Arced spit toward you',
+        lane(360, 60, -40), 700, 400, 1000),
+    swarmer: approx('Swarmer', '#f472b6', 'Rushes you in a pack',
+        disc(60), 400, 600, 600),
+    splitter: approx('Splitter', '#e879f9', 'Splits when killed',
+        disc(56), 400, 600, 600),
+    harrier: approx('Harrier', '#38bdf8', 'Dives along a diagonal lane',
+        lane(420, 44, 30), 800, 450, 1200),
+    aegis: approx('Aegis', '#f472b6', 'Frontal shield — hit its back',
+        lane(90, 70), 500, 700, 800),
+    wisp: approx('Wisp', '#a78bfa', 'Phases in and out near you',
+        disc(70), 600, 500, 900),
+    needler: approx('Needler', '#fb7185', 'Long-range needle shots',
+        lane(640, 14, -10), 700, 300, 1000),
+    percher: approx('Percher', '#94a3b8', 'Telegraphed dive at your spot',
+        lane(400, 50, 60), 900, 450, 1300),
+    serpent: approx('Serpent', '#a3e635', 'Telegraphed arc lunge',
+        lane(300, 64, 10), 850, 450, 1200),
+    bellcrab: approx('Bellcrab', '#facc15',
+        'Floor shockwaves both ways — jump them',
+        (x, y) => [rect(x - 420, x - 40, y + 8, y + 48),
+            rect(x + 40, x + 420, y + 8, y + 48)], 800, 500, 1300),
+    strider: approx('Strider', '#e2e8f0',
+        'Marks a column, drops a star shard — sidestep',
+        column(56, 380), 900, 400, 1300),
+    spool: approx('Spool', '#f472b6',
+        'Dashed thread line snaps — step off the line',
+        lane(460, 18, 20), 900, 350, 1300),
+    cinder: approx('Cinder', '#fb923c',
+        'Dashed ring ignites — step inside or outside',
+        ring(120, 190), 850, 450, 1300),
+    tick: approx('Tick', '#38bdf8',
+        'Dashed wedge snaps in front — step behind it',
+        lane(240, 80, 0), 850, 420, 1300),
+    gloam: approx('Gloam', '#a5b4fc',
+        'Dashed shadow lane snaps on the floor — jump it',
+        lane(420, 30, 30), 800, 450, 1300),
+    clapper: approx('Clapper', '#f59e0b',
+        'Dashed arc band snaps in front — step behind/inside/outside',
+        ring(150, 240), 850, 450, 1300),
+    mirrorling: approx('Mirrorling', '#e879f9',
+        'Column strikes your spot, then its mirror image',
+        columns3, 800, 400, 1300),
+    latch: approx('Latch', '#fb7185',
+        'Head-height bar snaps — jump it or pass its ends',
+        lane(320, 26, -60), 800, 450, 1300),
+    sunman: approx('Sunman', '#fde047', 'Homing sun sprite',
+        disc(64), 500, 700, 800),
+    // Bosses 1-24 + miniboss: arena-wide verbs, coarse shapes.
+    boss: approx('Boss', '#ef4444', 'Flowline boss — arena fight',
+        columns3, 1200, 600, 2000),
+    miniboss: approx('Bombardier', '#f97316', 'Bombardment discs',
+        (x, y) => [-240, 0, 240].map((dx) => (
+            { kind: 'circle', cx: x + dx, cy: y + 20, r: 90 })),
+        1000, 500, 1600),
+    boss2: approx('Warden', '#ef4444', 'Arena slam zones',
+        columns3, 1200, 600, 2000),
+    boss3: approx('Sentinel', '#ef4444', 'Sweeping arena hazards',
+        bands, 1200, 600, 2000),
+    boss4: approx('Architect', '#2dd4bf', 'Builds climbable pylons',
+        columns3, 1200, 700, 2000),
+    boss5: approx('Choreographer', '#c084fc',
+        'Sliding walls: jump cyan, stay low under pink',
+        bands, 1200, 700, 2000),
+    boss6: approx('Ritualist', '#f59e0b',
+        'Trip 4 nodes in order; jump the shockwaves',
+        ring(200, 300, 20), 1200, 600, 2000),
+    boss7: approx('Duelist', '#ef4444',
+        'Survive the sword string, then punish',
+        lane(420, 70), 1000, 800, 2200),
+    boss8: approx('Rememberer', '#38bdf8',
+        'Echo orbs burst where you stood — keep moving',
+        (x, y) => [-200, 200].map((dx) => (
+            { kind: 'circle', cx: x + dx, cy: y, r: 100 })),
+        1100, 500, 2000),
+    boss9: approx('Sniper', '#f87171',
+        'Laser curtains: cyan gap stay down, orange gap jump',
+        bands, 1400, 700, 2400),
+    boss10: approx('Flip', '#a3e635', 'The room turns over',
+        bands, 1300, 700, 2200),
+    boss11: approx('Conductor', '#818cf8',
+        'Summons mobs; kill them to expose it',
+        ring(160, 260), 1200, 700, 2000),
+    boss12: approx('Decoy', '#e879f9', 'Every figure is real; hit any',
+        columns3, 1100, 600, 2000),
+    boss13: approx('Reshuffler', '#2dd4bf',
+        'Stand on the pad to link; the route rebuilds',
+        columns3, 1200, 700, 2000),
+    boss14: approx('Counterweight', '#a78bfa',
+        'Swing bands by height tier',
+        bands, 1300, 650, 2200),
+    boss15: approx('Floodwarden', '#fb923c',
+        'Tide rises to the line — climb above it',
+        (x, y) => [rect(x - 460, x + 460, y - 60, y + 160)],
+        1400, 900, 2200),
+    boss16: approx('Bellwright', '#facc15',
+        'Resonance columns: stand between them',
+        columns3, 1300, 650, 2200),
+    boss17: approx('Orrery', '#e2e8f0',
+        'Moons sweep a telegraphed orbit',
+        ring(220, 330), 1300, 700, 2200),
+    boss18: approx('Loomweaver', '#f472b6',
+        'Warp threads snap wall to wall',
+        bands, 1250, 500, 2200),
+    boss19: approx('Glasswright', '#34d399',
+        'Ring bands ignite — stand inside or outside',
+        ring(190, 300), 1300, 650, 2200),
+    boss20: approx('Clockwright', '#38bdf8',
+        'One hand sweeps the room — do not be where it points',
+        lane(520, 34, -30), 1300, 650, 2200),
+    boss21: approx('Lamplighter', '#fde68a',
+        'Get in the pool of light before the dark flashes',
+        (x, y) => [{ kind: 'safeCircle', cx: x + 200, cy: y + 20, r: 130 },
+            rect(x - 460, x + 60, y - 420, y + 48)],
+        1400, 600, 2200),
+    boss22: approx('Tollkeeper', '#d97706',
+        'Arc bands toll with a moving gap — stand in the gap',
+        ring(200, 320), 1300, 650, 2200),
+    boss23: approx('Mirrorwright', '#e879f9',
+        'Diagonal slash, then its mirrored echo',
+        lane(520, 60, -20), 1250, 600, 2200),
+    boss24: approx('Gatewright', '#fb7185',
+        'Gate bands with a moving opening — stand in the opening',
+        bands, 1300, 650, 2200),
+    // Bosses 25-30: bespoke engines; shapes are stand-ins for
+    // the verb, labelled approximate in the editor.
+    boss25: approx('Checkerboard King', '#f8fafc',
+        'Checkerboard flips — stand on the safe colour',
+        (x, y) => [-360, -120, 120, 360].map((dx, i) => ({
+            ...rect(x + dx - 110, x + dx + 110, y - 420, y + 48),
+            kind: i % 2 ? 'safeRect' : 'rect',
+        })), 1400, 600, 2200),
+    boss26: approx('Moonkeeper', '#c7d2fe',
+        'Crescent sweeps its lane — dodge the arc',
+        ring(180, 300, -40), 1350, 700, 2200),
+    boss27: approx('Carouselle', '#2dd4bf',
+        'Rotating ring with a gap — ride the gap',
+        ring(230, 340), 1350, 700, 2200),
+    boss28: approx('Furnace Heart', '#f97316',
+        'Vent columns + ember rings — stand clear',
+        columns3, 1350, 600, 2200),
+    boss29: approx('Starweaver', '#fde68a',
+        'Constellation lines ignite — stand off every line',
+        (x, y) => [lane(560, 20, -120)(x - 280, y, 1)[0],
+            lane(560, 20, 10)(x - 280, y, 1)[0]],
+        1350, 650, 2200),
+    boss30: approx('Examiner', '#a78bfa',
+        'Answer the prompt — stand in the matching symbol zone',
+        (x, y) => [-300, 0, 300].map((dx, i) => ({
+            ...rect(x + dx - 120, x + dx + 120, y - 420, y + 48),
+            kind: i === 1 ? 'safeRect' : 'rect',
+        })), 1500, 750, 2200),
+};
+
+// Spawn-name -> short type key ('spawnBoss31' -> 'boss31',
+// 'spawnKite' -> 'kite', 'spawnMiniboss' -> 'miniboss').
+export function telegraphTypeForSpawn(name) {
+    if (typeof name !== 'string' || !name.startsWith('spawn')) return null;
+    const rest = name.slice(5);
+    if (!rest) return null;
+    return rest[0].toLowerCase() + rest.slice(1);
+}
+
+// One preview model for a spawner at world (x, y):
+// {type, label, color, verb, exact, windupMs, liveMs,
+//  recoilMs, totalMs, shapes, note}
+// Shapes are world-px, for pattern `code` (rect bosses) and
+// facing `dir`. Exact types read the shared tables above;
+// approximate types are labelled via exact:false + note.
+// Returns null for non-enemy spawns.
+export function telegraphPreviewFor(name, x, y,
+    { dir = 1, code = 0, arena = null } = {}) {
+    const type = telegraphTypeForSpawn(name);
+    if (!type) return null;
+    const snap = SNAP_TELEGRAPHS[type];
+    if (snap) {
+        // Kite locks on the player: preview the cross centred
+        // on a stand-in player spot in front of the spawner.
+        const lock = snap.lockOn === 'player'
+            ? { x: x + dir * 220, y: y + 40, dir, code: dir > 0 ? 1 : 0 }
+            : { x, y: y + 6, dir, code: dir > 0 ? 1 : 0 };
+        return {
+            type, label: snap.label, color: snap.color,
+            verb: snap.verb, exact: true,
+            windupMs: snap.windupMs, liveMs: snap.snapMs,
+            recoilMs: snap.recoilMs,
+            totalMs: snap.windupMs + snap.snapMs + snap.recoilMs,
+            shapes: snap.rects(lock),
+            note: snap.lockOn === 'player'
+                ? 'exact shapes/timing; cross locks on the player '
+                    + '(shown on a stand-in spot)'
+                : snap.alternates
+                    ? 'exact shapes/timing; column alternates sides '
+                        + 'each volley (one side shown)'
+                    : 'exact shapes/timing from the shared definition',
+        };
+    }
+    const boss = RECT_BOSS_TELEGRAPHS[type];
+    if (boss) {
+        // Editor room estimate: the runtime arena comes from
+        // the actual room walls; preview assumes a room centred
+        // on the spawner with the floor just below it.
+        const room = arena ?? {
+            left: x - 480, right: x + 480,
+            ceilingY: y - 560, groundTop: y + 96,
+        };
+        return {
+            type, label: boss.label, color: boss.color,
+            verb: boss.verb, exact: true,
+            windupMs: boss.teleMs[0], liveMs: boss.liveMs,
+            recoilMs: 2200,
+            totalMs: boss.teleMs[0] + boss.liveMs + 2200,
+            shapes: boss.shapes(room, code),
+            note: 'exact shapes/timing (phase-1 telegraph; later '
+                + 'phases are faster); room bounds estimated '
+                + 'around the spawner',
+            codes: boss.codes,
+        };
+    }
+    const ap = APPROX_TELEGRAPHS[type];
+    if (!ap) return null;
+    return {
+        type, label: ap.label, color: ap.color, verb: ap.verb,
+        exact: false,
+        windupMs: ap.windupMs, liveMs: ap.liveMs,
+        recoilMs: ap.recoilMs,
+        totalMs: ap.windupMs + ap.liveMs + ap.recoilMs,
+        shapes: ap.shapes(x, y, dir),
+        note: 'approximate preview — shape/timing are a '
+            + 'stand-in for the verb; playtest for exact',
+    };
+}
+
+// Phase at time tMs into the preview loop:
+// 'telegraph' (dashed, safe to cross) | 'live' (damaging) |
+// 'punish' (recoil/open window). Loops over totalMs.
+export function telegraphPhaseAt(preview, tMs) {
+    if (!preview) return null;
+    const total = preview.totalMs;
+    const t = ((tMs % total) + total) % total;
+    if (t < preview.windupMs) {
+        return { phase: 'telegraph', t, phaseT: t,
+            phaseMs: preview.windupMs };
+    }
+    if (t < preview.windupMs + preview.liveMs) {
+        return { phase: 'live', t, phaseT: t - preview.windupMs,
+            phaseMs: preview.liveMs };
+    }
+    return { phase: 'punish', t,
+        phaseT: t - preview.windupMs - preview.liveMs,
+        phaseMs: preview.recoilMs };
+}

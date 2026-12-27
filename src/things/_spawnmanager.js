@@ -41,6 +41,14 @@ import Boss28 from "./enemyBoss28.js"
 import Boss29 from "./enemyBoss29.js"
 import Boss30 from "./enemyBoss30.js"
 import Latch from "./enemyLatch.js"
+import Boss31 from "./enemyBoss31.js"
+import Boss32 from "./enemyBoss32.js"
+import Boss33 from "./enemyBoss33.js"
+import Kite from "./enemyKite.js"
+import Anvil from "./enemyAnvil.js"
+import Metronome from "./enemyMetronome.js"
+import Prism from "./enemyPrism.js"
+import Urchin from "./enemyUrchin.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
 import Charger from "./enemyCharger.js"
@@ -160,6 +168,14 @@ const GROUP_DEFS = [
     ['boss30Group', Boss30, { allowGravity: false }, 'enemyHit', true, false],
     // Latch: gravity ground enemy, walls on so it plants on floors.
     ['latchGroup', Latch, {}, 'enemyHit', true, true],
+    ['boss31Group', Boss31, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss32Group', Boss32, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss33Group', Boss33, { allowGravity: false }, 'enemyHit', true, false],
+    ['kiteGroup', Kite, { allowGravity: false }, 'enemyHit', true, true],
+    ['anvilGroup', Anvil, {}, 'enemyHit', true, true],
+    ['metronomeGroup', Metronome, {}, 'enemyHit', true, true],
+    ['prismGroup', Prism, {}, 'enemyHit', true, true],
+    ['urchinGroup', Urchin, {}, 'enemyHit', true, true],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
     ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
@@ -237,6 +253,14 @@ const REMOTE_SPAWNS = [
     ['boss29', 'spawnBoss29', false],
     ['boss30', 'spawnBoss30', false],
     ['latch', 'spawnLatch', true],
+    ['boss31', 'spawnBoss31', false],
+    ['boss32', 'spawnBoss32', false],
+    ['boss33', 'spawnBoss33', false],
+    ['kite', 'spawnKite', true],
+    ['anvil', 'spawnAnvil', true],
+    ['metronome', 'spawnMetronome', true],
+    ['prism', 'spawnPrism', true],
+    ['urchin', 'spawnUrchin', true],
     ['miniboss', 'spawnMiniboss', false],
 ];
 
@@ -701,6 +725,18 @@ export default class SpawnManager {
     spawnBoss30(x, y, obj, isRemote = false, id = null) {
         return this._spawnBoss(this.boss30Group, 'boss30', x, y, obj, Boss30.MAX_HEALTH, 'boss30RewardPaid', isRemote, id);
     }
+    // The Cartographer (Boss Arena/editor: safe meridian column, no relic).
+    spawnBoss31(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss31Group, 'boss31', x, y, obj, Boss31.MAX_HEALTH, 'boss31RewardPaid', isRemote, id);
+    }
+    // The Archivist (Boss Arena/editor: shelf-height bands, no relic).
+    spawnBoss32(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss32Group, 'boss32', x, y, obj, Boss32.MAX_HEALTH, 'boss32RewardPaid', isRemote, id);
+    }
+    // The Prismarch (Boss Arena/editor: diamond blast zones, no relic).
+    spawnBoss33(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss33Group, 'boss33', x, y, obj, Boss33.MAX_HEALTH, 'boss33RewardPaid', isRemote, id);
+    }
 
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —
     // bomb spreads, then aimed fans). A per-run set piece guarding the
@@ -736,14 +772,11 @@ export default class SpawnManager {
         coin.setBounce(COIN_BOUNCE);
         coin.setScale(.2);
         // Spin slow enough to read as rotation, not strobe (was
-        // 400-1000ms/rev on an oval egg). Ref kept so Coin can stop
-        // it when the bounce settles.
-        coin.spinTween = this.scene.tweens.add({
-            targets: coin,
-            angle: 360,
-            duration: Phaser.Math.Between(1400, 2200),
-            repeat: -1
-        });
+        // 400-1000ms/rev on an oval egg). Coin owns the tween so
+        // settle can stop it and a hit can recreate it at the
+        // same speed (restart() on the removed tween is dead —
+        // see coin.js startSpin).
+        coin.startSpin(Phaser.Math.Between(1400, 2200));
         if (props?.float) {
             coin.body.allowGravity = false;
         }
@@ -935,6 +968,21 @@ export default class SpawnManager {
     // recoil punish window (Latch class).
     spawnLatch(x, y, obj, health = 24, isRemote = false, id = null) {
         return this._spawnPooledFromProps(this.latchGroup, Latch, 'latch', x, y, obj, health, isRemote, id);
+    }
+    spawnKite(x, y, obj, health = 20, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.kiteGroup, Kite, 'kite', x, y, obj, health, isRemote, id);
+    }
+    spawnAnvil(x, y, obj, health = 36, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.anvilGroup, Anvil, 'anvil', x, y, obj, health, isRemote, id);
+    }
+    spawnMetronome(x, y, obj, health = 24, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.metronomeGroup, Metronome, 'metronome', x, y, obj, health, isRemote, id);
+    }
+    spawnPrism(x, y, obj, health = 22, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.prismGroup, Prism, 'prism', x, y, obj, health, isRemote, id);
+    }
+    spawnUrchin(x, y, obj, health = 28, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.urchinGroup, Urchin, 'urchin', x, y, obj, health, isRemote, id);
     }
 
     // One swarmer, for the splitter's death split (see Splitter.die):

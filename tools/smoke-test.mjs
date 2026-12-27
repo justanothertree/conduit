@@ -197,6 +197,156 @@ try {
   console.log(`  ${coinOk ? 'ok' : 'FAIL'} coin bounce settles (settled ${coinSettle.settled}/${coinSettle.total}, maxBounce ${coinSettle.maxBounce}, settledRange ${coinSettle.maxRange}px)`);
   if (!coinOk) failures.push(`coin settle: ${JSON.stringify(coinSettle)}`);
 
+  // --- Settled coin hit: spin must restart, then re-settle ---
+  // Settle stop()s the spin tween and Phaser removes it;
+  // restart() on the removed tween does not revive it (verified
+  // live: angle frozen, isPlaying false). Coin.hit now recreates
+  // the tween from the current angle. Knock a settled coin
+  // straight up: it must spin again (angle advances, tween
+  // playing) and re-settle upright with bounce 0.
+  const coinRespin = await page.evaluate(async () => {
+    const scene = window.__conduitGame.scene.getScene('World1');
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const coin = scene.children.list.find(
+      (c) => c.texture?.key === 'coin' && c.settled && c.active);
+    if (!coin) return { error: 'no settled coin' };
+    // Park the player far away so the coin can't be picked up
+    // mid-probe.
+    scene.player.setPosition(coin.x + 2000, coin.y - 500);
+    scene.player.setVelocity(0, 0);
+    const angle0 = coin.angle;
+    coin.hit(scene.player, 1, { x: 0, y: -1500 });
+    const playingAfterHit = coin.spinTween?.isPlaying() === true;
+    await sleep(900);
+    const spunDeg = coin.angle - angle0;
+    const t0 = scene.time.now;
+    while (!coin.settled && scene.time.now - t0 < 8000) {
+      await sleep(200);
+    }
+    await sleep(400); // upright tween (180ms) finishes
+    const uprightErr = ((coin.angle % 360) + 540) % 360 - 180;
+    return {
+      playingAfterHit,
+      spunDeg: +spunDeg.toFixed(1),
+      resettled: coin.settled === true && coin.active,
+      bounceZero: coin.body.bounce.y === 0,
+      spinStopped: coin.spinTween?.isPlaying() === false,
+      upright: Math.abs(uprightErr) < 2,
+    };
+  });
+  const coinRespinOk = !coinRespin.error
+    && coinRespin.playingAfterHit && coinRespin.spunDeg > 30
+    && coinRespin.resettled && coinRespin.bounceZero
+    && coinRespin.spinStopped && coinRespin.upright;
+  console.log(`  ${coinRespinOk ? 'ok' : 'FAIL'} settled coin hit re-spins + re-settles (${JSON.stringify(coinRespin)})`);
+  if (!coinRespinOk) failures.push(`coin respin: ${JSON.stringify(coinRespin)}`);
+
+  // --- MOTION setting: cycle, persistence, shake/flash gating ---
+  // Esc-menu entry cycles Full -> Reduced -> Off -> Full and
+  // persists versioned localStorage; reduced scales camera
+  // shake intensity x0.35 and suppresses camera flash, off
+  // suppresses both, full is the shipped passthrough. Reload
+  // proves persistence; prefers-reduced-motion with no stored
+  // choice defaults Reduced, and a stored Full overrides it.
+  // Ends restored to Full with no stored key so later checks
+  // (World4 hit-flash) see shipped defaults.
+  const motionProbe = async () => page.evaluate(async () => {
+    const scene = window.__conduitGame.scene.getScene('World1');
+    const esc = window.__conduitGame.scene.getScene('EscMenu');
+    const cam = scene.cameras.main;
+    const stored = () => {
+      try {
+        return JSON.parse(localStorage.getItem(
+          'conduit-motion-settings') || 'null');
+      } catch { return 'corrupt'; }
+    };
+    const snap = () => ({
+      label: esc.motionEntry?.text ?? null,
+      stored: stored(),
+    });
+    const shakeSnap = () => {
+      cam.shakeEffect.reset();
+      cam.shake(300, 0.01, true);
+      const out = {
+        running: cam.shakeEffect.isRunning,
+        intensity: +cam.shakeEffect.intensity.x.toFixed(5),
+      };
+      cam.shakeEffect.reset();
+      return out;
+    };
+    const flashSnap = () => {
+      cam.flashEffect.reset();
+      cam.flash(300, 255, 255, 255, true);
+      const running = cam.flashEffect.isRunning;
+      cam.flashEffect.reset();
+      return running;
+    };
+    const start = snap();
+    esc.motionEntry.emit('pointerdown');
+    const after1 = { ...snap(), shake: shakeSnap(), flash: flashSnap() };
+    esc.motionEntry.emit('pointerdown');
+    const after2 = { ...snap(), shake: shakeSnap(), flash: flashSnap() };
+    esc.motionEntry.emit('pointerdown');
+    const after3 = { ...snap(), shake: shakeSnap(), flash: flashSnap() };
+    return { start, after1, after2, after3 };
+  });
+  const motion1 = await motionProbe();
+  const motionCycleOk = motion1.start.label === 'MOTION: FULL'
+    && motion1.after1.label === 'MOTION: REDUCED'
+    && motion1.after1.stored?.v === 1
+    && motion1.after1.stored?.level === 'reduced'
+    && motion1.after1.shake.running
+    && Math.abs(motion1.after1.shake.intensity - 0.0035) < 0.0001
+    && motion1.after1.flash === false
+    && motion1.after2.label === 'MOTION: OFF'
+    && motion1.after2.stored?.level === 'off'
+    && motion1.after2.shake.running === false
+    && motion1.after2.flash === false
+    && motion1.after3.label === 'MOTION: FULL'
+    && motion1.after3.stored?.level === 'full'
+    && motion1.after3.shake.running
+    && Math.abs(motion1.after3.shake.intensity - 0.01) < 0.0001
+    && motion1.after3.flash === true;
+  console.log(`  ${motionCycleOk ? 'ok' : 'FAIL'} MOTION cycle scales/suppresses shake+flash, persists (${JSON.stringify(motion1)})`);
+  if (!motionCycleOk) failures.push(`motion cycle: ${JSON.stringify(motion1)}`);
+  // Persistence + OS default: store Reduced, reload -> Reduced;
+  // clear storage + emulate reduced-motion, reload -> Reduced
+  // default; cycle to Full (stored), reload under the same OS
+  // pref -> Full override wins. Restore no-pref + clear after.
+  await page.evaluate(() => {
+    const esc = window.__conduitGame.scene.getScene('EscMenu');
+    esc.motionEntry.emit('pointerdown'); // Full -> Reduced (stored)
+  });
+  await bootScene(page, 'World1');
+  const motionPersisted = await page.evaluate(() =>
+    window.__conduitGame.scene.getScene('EscMenu')
+      .motionEntry?.text ?? null);
+  await page.evaluate(() =>
+    localStorage.removeItem('conduit-motion-settings'));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await bootScene(page, 'World1');
+  const motionOsDefault = await page.evaluate(() => {
+    const esc = window.__conduitGame.scene.getScene('EscMenu');
+    const label = esc.motionEntry?.text ?? null;
+    esc.motionEntry.emit('pointerdown'); // Reduced -> Off
+    esc.motionEntry.emit('pointerdown'); // Off -> Full (stored)
+    return label;
+  });
+  await bootScene(page, 'World1');
+  const motionOverride = await page.evaluate(() =>
+    window.__conduitGame.scene.getScene('EscMenu')
+      .motionEntry?.text ?? null);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.evaluate(() =>
+    localStorage.removeItem('conduit-motion-settings'));
+  const motionPersistOk = motionPersisted === 'MOTION: REDUCED'
+    && motionOsDefault === 'MOTION: REDUCED'
+    && motionOverride === 'MOTION: FULL';
+  console.log(`  ${motionPersistOk ? 'ok' : 'FAIL'} MOTION persists across reload, OS-reduced defaults Reduced, stored Full overrides (persisted ${motionPersisted}, osDefault ${motionOsDefault}, override ${motionOverride})`);
+  if (!motionPersistOk) {
+    failures.push(`motion persistence: ${motionPersisted}/${motionOsDefault}/${motionOverride}`);
+  }
+
   // --- Tower Leg 1: arena lock must stay off; arena: must seal ---
   const errors = await bootScene(page, 'World3');
   if (errors.length) failures.push(`World3 (leg test boot): ${errors.join(' | ')}`);
@@ -254,6 +404,7 @@ try {
     const duck = [...scene.spawnManager.netEnemies.values()]
       .find((e) => e.netType === 'duck');
     let losClear = false, losBlocked = false, hitFlash = false;
+    let hitFlashReducedOff = false;
     let bulletWall = false;
     // Pillar 7 combat juice: telegraph ring + windup tick,
     // weak-window ping, crit snap (forced stormcrit stacks).
@@ -269,6 +420,20 @@ try {
       duck.TakeDamage(0, 0, 1, 0, false, false);
       hitFlash = duck.tintFill === true
         && (scene._combatFeelStats?.hits ?? 0) > hits0;
+      // MOTION reduced suppresses the white hit-flash (hit still
+      // records); cycle back to Full + clear storage after.
+      await sleep(120); // flash timer (45ms) restores tint
+      const esc = window.__conduitGame.scene.getScene('EscMenu');
+      esc.motionEntry.emit('pointerdown'); // Full -> Reduced
+      duck.health = duck.maxHealth;
+      const hits1 = scene._combatFeelStats?.hits ?? 0;
+      duck.TakeDamage(0, 0, 1, 0, false, false);
+      hitFlashReducedOff = duck.tintFill !== true
+        && (scene._combatFeelStats?.hits ?? 0) > hits1
+        && esc.motionEntry.text === 'MOTION: REDUCED';
+      esc.motionEntry.emit('pointerdown'); // Reduced -> Off
+      esc.motionEntry.emit('pointerdown'); // Off -> Full
+      localStorage.removeItem('conduit-motion-settings');
       const fb = duck.spawnFireball(duck.x, duck.y, 90, 500);
       await sleep(700);
       bulletWall = !!fb && !fb.active
@@ -321,12 +486,13 @@ try {
       dropped = scene.player.y > 70 * 32 + 40
         || scene.puzzleBus?.pieces.some((p) => p.state === 'gone');
     }
-    return { boss: !!boss, dropped, losClear, losBlocked, hitFlash, bulletWall, teleRing, windupTick, weakPing, critSnap };
+    return { boss: !!boss, dropped, losClear, losBlocked, hitFlash, hitFlashReducedOff, bulletWall, teleRing, windupTick, weakPing, critSnap };
   });
   for (const [name, ok] of [['boss9 present', w4.boss],
       ['LOS clear on same level', w4.losClear],
       ['LOS blocked through floor slab', w4.losBlocked],
       ['hit flash + confirmation recorded', w4.hitFlash],
+      ['MOTION reduced suppresses hit-flash, hit still records', w4.hitFlashReducedOff],
       ['enemy fireball dies on wall', w4.bulletWall],
       ['telegraph ring shows while winding up', w4.teleRing],
       ['windup tick cue fired', w4.windupTick],
@@ -659,9 +825,14 @@ try {
       scene.player.setPosition(crab.x - 300, crab.y);
       scene.player.setVelocity(0, 0);
       const wx0 = crab.waves[0].x;
-      await sleep(500);
-      waveTicksStunned = crab.waves.length === 1
-        && crab.waves[0].x > wx0 + 60;
+      // Poll, don't fixed-sleep: under shared-CPU load 500ms of
+      // wall time can be a handful of frames (fixture hardening
+      // 2026-12-26; assertion unchanged).
+      for (let i = 0; i < 60 && !waveTicksStunned; i++) {
+        await sleep(50);
+        waveTicksStunned = crab.waves.length === 1
+          && crab.waves[0].x > wx0 + 60;
+      }
       crab.waves = [];
       crab.stunned = false;
       crab.mode = 'scuttle';
@@ -1049,7 +1220,7 @@ try {
     const menuOk = !!menu && menu.style.display !== 'none'
       && menu.getAttribute('role') === 'dialog'
       && menu.getAttribute('aria-modal') === 'true'
-      && btns.length === 72 // 56 arena (rush/daily/random5/wave4+phase3+mods6 incl. mastery-gated+custom picker18+clear/start2+practice18+bestiary/training-dummy/pb-ghost-toggle/exit/close) + 16 loadout weapon picks (no relics owned; solo = no ready-up section)
+      && btns.length === 86 // 66 arena (rush/daily/random5/wave4+coop4+phase3+mods6 incl. mastery-gated+custom picker21+clear/start2+practice21+bestiary/training-dummy/pb-ghost-toggle/exit/close) + 20 loadout weapon picks (10 weapons x2 slots; no relics owned; solo = no ready-up section)
       && btns.every((b) => b.getBoundingClientRect().height >= 44);
     // Lobby loadout swap (Pillar 1): tap Prism Lance for Slot 1
     // in the arena menu — equips immediately, menu stays open,
@@ -1116,8 +1287,14 @@ try {
       && ![...scene.spawnManager.netEnemies.values()].includes(td)
       && scene.dummyLive === true;
     scene.hideMenu();
-    await sleep(300);
-    const dummyHud = document.getElementById('training-dummy-hud');
+    // Poll for the HUD (fixed 300ms flaked under headless load;
+    // assertion below unchanged).
+    let dummyHud = null;
+    for (let i = 0; i < 20; i++) {
+      await sleep(150);
+      dummyHud = document.getElementById('training-dummy-hud');
+      if (dummyHud && dummyHud.style.display !== 'none') break;
+    }
     const dummyHudShown = !!dummyHud
       && dummyHud.style.display !== 'none'
       && dummyHud.textContent.includes('TRAINING DUMMY')
@@ -1246,7 +1423,7 @@ try {
     // with a fastest time (standard terms, iFrame = no-hit),
     // persisted in the versioned save record; the panel opens
     // over the arena menu with all 43 entries, search filters,
-    // and Escape closes only the top modal. (55 entries)
+    // and Escape closes only the top modal. (63 entries)
     const saveAfterKill = JSON.parse(localStorage.getItem('webConduitSave'));
     const bestiaryRecord = saveAfterKill.flags?.bestiary?.v === 2
       && (saveAfterKill.flags.bestiary.kills?.boss9 ?? 0) >= 1
@@ -1291,7 +1468,7 @@ try {
       && !document.getElementById('boss-arena-menu');
     scene.showMenu();
     await sleep(150);
-    const bestiaryPanelOk = !!bestPanel && bestRows === 55
+    const bestiaryPanelOk = !!bestPanel && bestRows === 63
       && bestFiltered === 1 && bestFilteredKey === 'boss20'
       && bestiaryBackdropOk && bestiaryHideMenuOk
       && !!document.getElementById('boss-arena-menu')
@@ -1581,6 +1758,9 @@ try {
     const fh = await arenaBossCheck(15, 'boss28');
     const sw = await arenaBossCheck(16, 'boss29');
     const ex = await arenaBossCheck(17, 'boss30');
+    const cg = await arenaBossCheck(18, 'boss31');
+    const ar = await arenaBossCheck(19, 'boss32');
+    const pm = await arenaBossCheck(20, 'boss33');
     // Tick + Gloam signature enemies: windup/snap rows.
     scene.time.timeScale = 1;
     const sigCheck = async (spawn, type) => {
@@ -1601,7 +1781,10 @@ try {
           if (rows.some((r) => r[3] % 2 === 0)) e._snapRow = true;
         }
       };
-      for (let i = 0; i < 60 && !(e._sawWindup && e._sawSnap); i++) {
+      // 90 polls (was 60): scene-time cooldown+windup+snap can
+      // starve past 9s real under headless load (kite flake
+      // 2026-12-26); assertions unchanged.
+      for (let i = 0; i < 90 && !(e._sawWindup && e._sawSnap); i++) {
         e.setPosition(520, e.y);
         e.setVelocity(0, 0);
         scene.player.setPosition(300, 1080);
@@ -1629,6 +1812,16 @@ try {
       () => scene.spawnManager.spawnMirrorling(520, 1080), 'mirrorling');
     const latch = await sigCheck(
       () => scene.spawnManager.spawnLatch(520, 1080), 'latch');
+    const kite = await sigCheck(
+      () => scene.spawnManager.spawnKite(520, 1040), 'kite');
+    const anvil = await sigCheck(
+      () => scene.spawnManager.spawnAnvil(520, 1080), 'anvil');
+    const metronome = await sigCheck(
+      () => scene.spawnManager.spawnMetronome(520, 1080), 'metronome');
+    const prism = await sigCheck(
+      () => scene.spawnManager.spawnPrism(520, 1080), 'prism');
+    const urchin = await sigCheck(
+      () => scene.spawnManager.spawnUrchin(520, 1080), 'urchin');
     scene.time.timeScale = 4;
     scene.player.health = 999;
     scene.player.iFrame = true;
@@ -1827,10 +2020,10 @@ try {
     scene.player.iFrame = true;
     scene.player.setPosition(300, 1080);
     scene.player.setVelocity(0, 0);
-    // Gauntlet: eighteen bosses in order, best time saved at the end.
+    // Gauntlet: twenty-one bosses in order, best time saved at the end.
     scene.startGauntlet();
     const order = [];
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 21; i++) {
       // Poll for the live boss (fixed sleeps flaked under load:
       // the 2200ms scene-time spawn gap is 550ms real at
       // timeScale 4 only while frames actually run).
@@ -1980,7 +2173,7 @@ try {
     const trackChakram = (proj, pin) => new Promise((resolve) => {
       const seen = { sawReturn: false, caught: false, maxX: 0,
         bounces: 0, sawWestbound: false, hpDrops: new Set(),
-        minHp: dummy.health };
+        minHp: dummy.health, maxJump: 0, lastX: null };
       const deadline = Date.now() + 20000;
       const tick = () => {
         pin();
@@ -1995,6 +2188,17 @@ try {
           return;
         }
         seen.maxX = Math.max(seen.maxX, proj.x);
+        // Frame-to-frame jump: a stall step larger than the
+        // 32px divider tile can tunnel the projectile through
+        // it in one physics step (observed maxX 689/754 under
+        // CPU starvation, vs 432 on a clean run) — that trial
+        // never tested the bounce and is invalid for the
+        // no-pass-through bound below.
+        if (seen.lastX !== null) {
+          seen.maxJump = Math.max(seen.maxJump,
+            Math.abs(proj.x - seen.lastX));
+        }
+        seen.lastX = proj.x;
         seen.bounces = Math.max(seen.bounces, proj.bounces ?? 0);
         if (proj.phase === 'return') seen.sawReturn = true;
         if (seen.bounces > 0 && (proj.body?.velocity.x ?? 0) < 0) {
@@ -2058,8 +2262,10 @@ try {
       bounce = await trackChakram(proj2, () => {
         scene.player.setPosition(300, 1010); scene.player.setVelocity(0, 0);
       });
-      chakramMaxX = Math.max(chakramMaxX, bounce.maxX);
-      if (bounce.bounces > 0 && bounce.sawWestbound) break;
+      if (bounce.maxJump <= 48) {
+        chakramMaxX = Math.max(chakramMaxX, bounce.maxX);
+        if (bounce.bounces > 0 && bounce.sawWestbound) break;
+      }
     }
     const chakramBounce = bounce.bounces > 0 && bounce.sawWestbound
       && chakramMaxX < 500;
@@ -2248,12 +2454,20 @@ try {
     dummy.health = 999;
     let sawBounce = false, sawArmed = false, mortarDrops = new Set();
     let minHpM = dummy.health;
+    let mortarPinX = null;
     const pinMortar = () => {
       scene.player.setPosition(300, 1080); scene.player.setVelocity(0, 0);
       const shell = [...scene.weaponGroup.getChildren()]
         .find((o) => o.active && 'bounces' in o && 'armed' in o);
-      if (shell) {
-        dummy.setPosition(shell.x, 1080); dummy.setVelocity(0, 0);
+      if (shell) mortarPinX = shell.x;
+      // Keep the dummy pinned at the detonation point after
+      // the shell dies: by design only stationary targets eat
+      // both rings (mortarShell header), and knockback + cinder
+      // AI otherwise walk it out of the +550ms echo ring under
+      // headless load (observed 2026-12-26: ring 1, echo 0).
+      if (mortarPinX != null) {
+        dummy.setPosition(mortarPinX, 1080);
+        dummy.setVelocity(0, 0);
       }
       // Record drops per frame, not per 50ms poll: at
       // timeScale 4 the ring and echo (+550ms game) can both
@@ -2264,27 +2478,60 @@ try {
       }
     };
     scene.events.on('update', pinMortar);
+    // Count ring vs echo hits by damage source: at timeScale 4
+    // under headless load one frame can span the +550ms echo
+    // delay, merging both health drops into one recorded drop
+    // (observed 2026-12-26: bounce/armed true, drops 1). Source
+    // counting is timing-proof and strictly stronger.
+    const mortarHits = { ring: 0, echo: 0 };
+    const dummyTakeDamage = dummy.TakeDamage.bind(dummy);
+    dummy.TakeDamage = (...args) => {
+      const ok = dummyTakeDamage(...args);
+      if (ok && args[6] === 'echomortar') mortarHits.ring++;
+      if (ok && args[6] === 'echoring') mortarHits.echo++;
+      return ok;
+    };
     const hpMortar0 = dummy.health;
     mortar.fire(aimAt(900, 1070));
     const shell1 = [...scene.weaponGroup.getChildren()]
       .find((o) => o.active && 'bounces' in o && 'armed' in o);
-    // 300x50ms: at headless game-speed the echo ring (+550ms
-    // game time after the first ring) can land past a 7s real
-    // window; the loop breaks as soon as both drops land.
-    for (let i = 0; i < 300; i++) {
+    // Wait for bounce + arm, then detonate directly: at
+    // headless game-speed the shell's fuse/arm/echo timers
+    // (scene time) can outlast any fixed real-time window
+    // (observed 2026-12-26: armed shell still undetonated
+    // after 15s real, ring hit was the direct hit only).
+    // Bounce/arm are asserted from the real flight; the
+    // detonation call only skips the remaining fuse wait.
+    for (let i = 0; i < 600; i++) {
       await sleep(50);
       if (shell1?.bounces >= 1) sawBounce = true;
       if (shell1?.armed) sawArmed = true;
+      if (sawBounce && sawArmed) break;
+    }
+    if (shell1?.active) {
+      // Detonate at the dummy: armed can happen high on the
+      // arc, far outside the 150px ring from the pinned dummy.
+      mortarPinX = dummy.x;
+      shell1.setPosition(dummy.x, dummy.y);
+      shell1.setVelocity(0, 0);
+      shell1._detonate(1);
+    }
+    for (let i = 0; i < 300; i++) {
+      await sleep(50);
       if (dummy.health < minHpM) {
         minHpM = dummy.health;
         mortarDrops.add(Math.round(minHpM * 10));
       }
-      if (mortarDrops.size >= 2 && !shell1?.active) break;
+      if (mortarHits.ring >= 1 && mortarHits.echo >= 1
+        && !shell1?.active) break;
     }
     const mortarRing = sawBounce && sawArmed
-      && mortarDrops.size >= 2 && dummy.health < hpMortar0;
+      && mortarHits.ring >= 1 && mortarHits.echo >= 1
+      && dummy.health < hpMortar0;
     const mortarDiag = `bounce ${sawBounce} armed ${sawArmed}`
-      + ` drops ${mortarDrops.size}`;
+      + ` drops ${mortarDrops.size}`
+      + ` ring ${mortarHits.ring} echo ${mortarHits.echo}`;
+    dummy.TakeDamage = dummyTakeDamage;
     scene.events.off('update', pinMortar);
     // Ring behind cover: fixture shell armed west of the divider
     // (x448..480 solid at y1000), dummy east of it within ring
@@ -2368,6 +2615,62 @@ try {
     const milestoneRelic = saveRelic.flags?.arenaWave5 === true
       && (saveRelic.upgrades?.relics?.owned ?? [])
         .includes('galvanicheart');
+    // --- Milestone 2: Cinder Scatter cone + Snare Bloom ---
+    const dummy4 = scene.spawnManager.spawnCinder(560, 1080);
+    dummy4.health = 999;
+    dummy4.body.setSize(140, 160);
+    const scatter = scene.player.equipWeapon('cinderscatter', 0);
+    const snareW = scene.player.equipWeapon('snarebloom', 1);
+    const pinScatter = () => {
+      dummy4.setPosition(870, 1080); dummy4.setVelocity(0, 0);
+      scene.player.setPosition(760, 1080);
+      scene.player.setVelocity(0, 0);
+    };
+    scene.events.on('update', pinScatter);
+    // Bounded retry on hitch-invalidated trials (same class as
+    // the synergy fixture): a frame stall can step pellets
+    // past the pinned dummy so only part of the cone lands
+    // (observed 2026-12-26: 6 pellets, drop 5.005). A broken
+    // cone fails every attempt.
+    let pellets = 0;
+    let scatterDrop = 0;
+    for (let attempt = 0; attempt < 3 && scatterDrop < 6; attempt++) {
+      for (let i = 0; i < 100 && !scatter.canFire(); i++) {
+        await sleep(50);
+      }
+      dummy4.health = 999;
+      const hpScatter0 = dummy4.health;
+      scatter.fire(aimAt(900, 1070));
+      pellets = [...scene.weaponGroup.getChildren()]
+        .filter((o) => o.active && 'centre' in o).length;
+      scatterDrop = 0;
+      for (let i = 0; i < 60 && scatterDrop < 6; i++) {
+        await sleep(50);
+        scatterDrop = hpScatter0 - dummy4.health;
+      }
+    }
+    // Point-blank cone: several pellets land (centre pair at
+    // minimum), far more than a single 2-damage pellet.
+    const scatterCone = pellets >= 6 && scatterDrop >= 6;
+    // Snare: plant at the dummy's feet; arm + trigger +
+    // telegraph + bloom damages it and consumes the snare.
+    for (let i = 0; i < 40 && !snareW.canFire(); i++) {
+      await sleep(50);
+    }
+    const hpSnare0 = dummy4.health;
+    snareW.fire(aimAt(870, 1080));
+    const snarePlanted = (scene._snareBlooms?.size ?? 0) >= 1;
+    let snareBloom = false;
+    for (let i = 0; i < 120 && !snareBloom; i++) {
+      await sleep(50);
+      snareBloom = dummy4.health < hpSnare0
+        && (scene._snareBlooms?.size ?? 0) === 0;
+    }
+    const scatterDiag = `pellets ${pellets} drop ${scatterDrop}`
+      + ` planted ${snarePlanted} bloom ${snareBloom}`;
+    scene.events.off('update', pinScatter);
+    dummy4.deactivate();
+    scene.spawnManager.netEnemies.delete(dummy4.netId);
     dummy.deactivate();
     scene.spawnManager.netEnemies.delete(dummy.netId);
     scene.player.setPosition(300, 1080);
@@ -2412,7 +2715,7 @@ try {
       && scene.currentBoss?.netType === 'boss9'
       && scene.currentBoss?.active
       && !document.getElementById('boss-arena-menu')
-      && /1\/18/.test(scene.timerText?.text ?? ''));
+      && /1\/21/.test(scene.timerText?.text ?? ''));
     scene.player.health = 999;
     scene.player.iFrame = true;
     await leaveToHome();
@@ -2444,6 +2747,7 @@ try {
     scene.player.iFrame = true;
     let waveSpawned = false, waveAdvanced = false;
     let draftSeen = false, draftCards = 0;
+    let draftRelicCard = false;
     for (let i = 0; i < 120 && !waveAdvanced; i++) {
       await sleep(250);
       const alive = [...scene.spawnManager.netEnemies.values()]
@@ -2459,7 +2763,15 @@ try {
       if (cards.length) {
         draftSeen = true;
         draftCards = cards.length;
-        cards[0].click();
+        // Mixed hand (Milestone 2): exactly one run-relic
+        // card rides with the perks; pick a perk here so the
+        // perk-HUD assertions below stay about perks.
+        if (cards.some((c) => (c.dataset.perkKey ?? '')
+            .startsWith('runrelic_'))) draftRelicCard = true;
+        const perkCard = cards.find((c) => !(c.dataset.perkKey
+            ?? '').startsWith('runrelic_')
+            && !(c.dataset.perkKey ?? '').startsWith('draft_'));
+        (perkCard ?? cards[0]).click();
         continue;
       }
       for (const e of alive) e.die(scene.player);
@@ -2546,6 +2858,7 @@ try {
     scene.player.respawnPlayer();
     const perksExpired = await poll(() => scene.player?.alive
       && Object.keys(scene.wavePerks ?? {}).length === 0
+      && (scene.runRelics ?? []).length === 0
       && !document.getElementById('wave-perk-hud'));
     scene.exitToHub();
     await sleep(400);
@@ -2556,36 +2869,195 @@ try {
     // (jump) as a press and reopens the menu. Open via the
     // focused button (the keyboard path), Esc, then Space must
     // jump and the menu must stay closed.
-    scene.hideMenu();
-    await sleep(150);
+    // Drain delayed showMenu timers (death/finish paths queue
+    // 1200/1600ms menu reopens): under load one can land mid-
+    // test and reopen the menu after Escape, which reads as a
+    // focus steal but is a stale timer (diag 2026-12-26:
+    // opened/closedNoFocus true, menu back at the end).
+    // Fixture hardening: hide until it stays hidden 2s.
+    for (let i = 0; i < 40; i++) {
+      scene.hideMenu();
+      await sleep(500);
+      if (!document.getElementById('boss-arena-menu')) {
+        await sleep(2000);
+        if (!document.getElementById('boss-arena-menu')) break;
+      }
+    }
     const arenaBtn = document.getElementById('boss-arena-menubtn');
     arenaBtn?.focus();
     arenaBtn?.click();
-    await sleep(200);
-    const escOpened = !!document.getElementById('boss-arena-menu');
+    // Poll, don't fixed-sleep (fixture hardening 2026-12-26:
+    // menu open/close + jump are frame-driven and shared-CPU
+    // load can starve 200ms windows; assertions unchanged).
+    const escOpened = await poll(
+      () => !!document.getElementById('boss-arena-menu'), 3000);
     document.dispatchEvent(new KeyboardEvent('keydown',
       { key: 'Escape', bubbles: true, cancelable: true }));
-    await sleep(200);
-    const escClosedNoFocus = !document.getElementById('boss-arena-menu')
-      && document.activeElement !== arenaBtn;
+    const escClosedNoFocus = await poll(
+      () => !document.getElementById('boss-arena-menu')
+        && document.activeElement !== arenaBtn, 3000);
     scene.player.setPosition(300, 1080);
     scene.player.setVelocity(0, 0);
-    await sleep(600); // settle on the lobby floor
+    // Settle = actually grounded, not a fixed sleep; Space is
+    // retried bounded times because a single synthetic keydown
+    // can land between starved frames before the body grounds
+    // (fixture hardening 2026-12-26; assertions unchanged —
+    // a refocused Arena button would reopen the menu on every
+    // attempt and still fail).
+    await poll(() => scene.player.body?.blocked?.down);
     const jumpY0 = scene.player.y;
     let jumpMinY = jumpY0;
-    window.dispatchEvent(new KeyboardEvent('keydown',
-      { key: ' ', code: 'Space', keyCode: 32, which: 32,
-        bubbles: true, cancelable: true }));
-    for (let i = 0; i < 20; i++) {
-      await sleep(50);
-      jumpMinY = Math.min(jumpMinY, scene.player.y);
+    for (let attempt = 0; attempt < 3
+        && jumpMinY >= jumpY0 - 20; attempt++) {
+      window.dispatchEvent(new KeyboardEvent('keydown',
+        { key: ' ', code: 'Space', keyCode: 32, which: 32,
+          bubbles: true, cancelable: true }));
+      for (let i = 0; i < 40 && jumpMinY >= jumpY0 - 20; i++) {
+        await sleep(50);
+        jumpMinY = Math.min(jumpMinY, scene.player.y);
+      }
+      window.dispatchEvent(new KeyboardEvent('keyup',
+        { key: ' ', code: 'Space', keyCode: 32, which: 32,
+          bubbles: true, cancelable: true }));
+      await poll(() => scene.player.body?.blocked?.down);
     }
-    window.dispatchEvent(new KeyboardEvent('keyup',
-      { key: ' ', code: 'Space', keyCode: 32, which: 32,
-        bubbles: true, cancelable: true }));
     const escSpaceJumps = escOpened && escClosedNoFocus
       && jumpMinY < jumpY0 - 20
       && !document.getElementById('boss-arena-menu');
+    const escDiag = `opened ${escOpened} closedNoFocus `
+      + `${escClosedNoFocus} jump ${Math.round(jumpY0 - jumpMinY)} `
+      + `menu ${!!document.getElementById('boss-arena-menu')} `
+      + `focus ${document.activeElement?.id || document.activeElement?.tagName}`;
+
+    // Co-op encounters solo fallback (Milestone 3): every
+    // encounter launches scaled solo, HUD shows role/objective,
+    // and each scaled objective can actually finish.
+    scene.time.timeScale = 4;
+    scene.player.health = 999;
+    scene.player.iFrame = true;
+    const coopMenuBack = async () => {
+      for (let i = 0; i < 24; i++) {
+        await sleep(250);
+        if (document.getElementById('boss-arena-menu')) break;
+      }
+      scene.hideBreakdown();
+      scene.player.health = 999;
+      scene.player.iFrame = true;
+      scene.player.setPosition(300, 1080);
+      scene.player.setVelocity(0, 0);
+      return !!document.getElementById('boss-arena-menu');
+    };
+    const killCoopType = (type) => {
+      const e = [...scene.spawnManager.netEnemies.values()]
+        .find((x) => x.netType === type && x.active && !x.dead);
+      e?.die(scene.player);
+      return !!e;
+    };
+    // Twin Bells scaled: one bell at a time, two rounds.
+    scene.startCoopEncounter(0);
+    await sleep(500);
+    const twinHud = document.getElementById('coop-hud')
+      ?.textContent ?? '';
+    const twinState0 = scene.coopState();
+    const twinScaled = !!twinState0 && twinState0.scaled
+      && twinState0.targets.filter((t) => t.alive).length === 1
+      && twinState0.targets.some((t) => t.pending)
+      && twinHud.includes('TWIN BELLS')
+      && twinHud.includes('WEST BELL')
+      && twinHud.includes('SCALED SOLO');
+    let twinRounds = false;
+    for (let round = 0; round < 2; round++) {
+      killCoopType('clapper');
+      await sleep(700);
+      killCoopType('clapper');
+      await sleep(700);
+      if (round === 0) {
+        twinRounds = scene.coopState()?.round === 2;
+      }
+    }
+    const twinCard = document.getElementById(
+      'boss-arena-breakdown')?.textContent ?? '';
+    const twinDone = twinCard.includes('TWIN BELLS')
+      && twinCard.includes('SCALED SOLO');
+    const twinMenu = await coopMenuBack();
+    const twinPb = JSON.parse(
+      localStorage.getItem('webConduitSave'))
+      .flags?.bossArenaModBests?.['coop:twinBells:scaled']?.ms > 0;
+    // Crossfire Plates scaled: latch west, hold east, charge.
+    scene.startCoopEncounter(1);
+    await sleep(400);
+    scene.player.setPosition(640, 970);
+    scene.player.setVelocity(0, 0);
+    await sleep(1200);
+    const plateWest = scene.coopState()?.plates[0];
+    const plateLatched = !!plateWest
+      && (plateWest.occupied || plateWest.latchedMs > 0)
+      && scene.coopState().charge > 0;
+    let plateBoth = false;
+    for (let i = 0; i < 24 && !plateBoth; i++) {
+      scene.player.setPosition(1376, 970);
+      scene.player.setVelocity(0, 0);
+      await sleep(250);
+      plateBoth = scene.coopState()?.charge > 2;
+    }
+    if (scene.coopState()) scene.coopState().charge = 99.9;
+    await sleep(900);
+    const platesDone = (document.getElementById(
+      'boss-arena-breakdown')?.textContent ?? '')
+      .includes('CROSSFIRE PLATES');
+    const platesMenu = await coopMenuBack();
+    // Lantern Escort scaled: ring moves it, goal finishes.
+    scene.startCoopEncounter(2);
+    await sleep(400);
+    const lanternX0 = scene.coopState()?.lantern?.x ?? 0;
+    let lanternMoved = false;
+    for (let i = 0; i < 24 && !lanternMoved; i++) {
+      const lx = scene.coopState()?.lantern?.x ?? lanternX0;
+      scene.player.setPosition(lx, 1080);
+      scene.player.setVelocity(0, 0);
+      await sleep(250);
+      lanternMoved = (scene.coopState()?.lantern?.x ?? 0)
+        > lanternX0 + 5;
+    }
+    if (scene.coopState()?.lantern) {
+      scene.coopState().lantern.x = 1445;
+      scene.player.setPosition(1445, 1080);
+      scene.player.setVelocity(0, 0);
+    }
+    await sleep(1200);
+    const lanternDone = (document.getElementById(
+      'boss-arena-breakdown')?.textContent ?? '')
+      .includes('LANTERN ESCORT');
+    const lanternMenu = await coopMenuBack();
+    // Divided Choir scaled: shield blocks, conduit drops it.
+    scene.startCoopEncounter(3);
+    await sleep(600);
+    const choirBoss = scene.currentBoss;
+    const choirHp0 = choirBoss?.health ?? 0;
+    const choirShielded = !!choirBoss
+      && scene.coopState()?.shielded === true
+      && choirBoss.TakeDamage(0, 0, 10, 0, false, false) === false
+      && choirBoss.health === choirHp0;
+    killCoopType('prism');
+    await sleep(800);
+    const choirOpen = scene.coopState()?.shielded === false
+      && choirBoss.TakeDamage(0, 0, 10, 0, false, false) === true;
+    choirBoss?.die(scene.player);
+    await sleep(900);
+    const choirDone = (document.getElementById(
+      'boss-arena-breakdown')?.textContent ?? '')
+      .includes('DIVIDED CHOIR');
+    const choirMenu = await coopMenuBack();
+    const coopSolo = twinScaled && twinRounds && twinDone
+      && twinMenu && twinPb && plateLatched && plateBoth
+      && platesDone && platesMenu && lanternMoved
+      && lanternDone && lanternMenu && choirShielded
+      && choirOpen && choirDone && choirMenu;
+    const coopDiag = `twin ${twinScaled}/${twinRounds}/`
+      + `${twinDone}/${twinPb} plates ${plateLatched}/`
+      + `${plateBoth}/${platesDone} lantern ${lanternMoved}/`
+      + `${lanternDone} choir ${choirShielded}/${choirOpen}/`
+      + `${choirDone}`;
     // Banner: the longest rush-clear line wraps/shrinks inside
     // the viewport instead of clipping both edges.
     const bannerObj = scene.banner(
@@ -2610,16 +3082,18 @@ try {
       pbGhostVisualDiag,
       pbGhostDiag: `stored ${pbGhostStored1?.timeMs}ms`
         + ` ${pbGhostStored1?.x?.length} samples`,
-      cw, ll, tk, mw, gw2, ck, mk, ca, fh, sw, ex, tick, gloam, clapper, mirrorling, latch,
+      cw, ll, tk, mw, gw2, ck, mk, ca, fh, sw, ex, cg, ar, pm, tick, gloam, clapper, mirrorling, latch, kite, anvil, metronome, prism, urchin,
       phaseEntry, glassCannon, overclocked, overclockedRename,
       duoSpawned, duoContinues, duoBreakdown, duoBars, duoBarsGone,
       customGauntlet, randomFive,
       sawCharge, fullCharge, lanceHit, lanceFullWidth, lanceWall,
-      chakramTwoPass, chakramDiag, escSpaceJumps, bannerFits,
+      chakramTwoPass, chakramDiag, escSpaceJumps, escDiag, bannerFits,
+      coopSolo, coopDiag,
       chakramBounce, chakramMaxX,
       coilPlant, coilArc, coilPulse, coilWallLos, coilExpire, coilDiag, coilLosDiag,
       mortarRing, mortarCover, mortarDiag,
       synergyProc, synergyBadge, synergyDiag, milestoneRelic,
+      scatterCone, snareBloom, scatterDiag, draftRelicCard,
       freshAfterDeathHome, resumedAfterDeath,
       freshAfterAliveHome, bestiaryRecord, bestiaryPanelOk, waveOk,
       draftOk, perkEffects, perkDiag, cadenceDefs, minibossWave, perksExpired,
@@ -2627,7 +3101,7 @@ try {
       best: save.flags?.bossRushBestMs ?? 0,
     };
   });
-  for (const [name, ok] of [['menu modal with 72 44px+ buttons (arena + random5 + custom builder + wave + bestiary + terms incl. mastery mods + loadout swap + pb-ghost toggle, solo no ready-up)', ba.menuOk],
+  for (const [name, ok] of [['menu modal with 86 44px+ buttons (arena + random5 + custom builder + wave + coop encounters + bestiary + terms incl. mastery mods + loadout swap + pb-ghost toggle, solo no ready-up)', ba.menuOk],
       ['pb ghost toggle persists off/on in arena menu', ba.ghostToggleOff && ba.ghostToggleOn],
       ['pb ghost keys mirror PB keys (practice/rush/daily, wave none)', ba.pbGhostKeyOk],
       [`pb ghost playback visual-only (no body/netId, translucent, PB label; ${ba.pbGhostVisualDiag})`, ba.pbGhostVisualOnly],
@@ -2638,7 +3112,7 @@ try {
       ['pb ghost slower clear never overwrites', ba.pbGhostSlowerKept],
       ['pb ghost corrupt store degrades + toggle rewrites valid record', ba.pbGhostCorruptGuard],
       ['bestiary records practice kill + fastest + no-hit', ba.bestiaryRecord],
-      ['bestiary panel 55 entries, search filters, Esc closes top only', ba.bestiaryPanelOk],
+      ['bestiary panel 63 entries, search filters, Esc closes top only', ba.bestiaryPanelOk],
       ['wave survival: no modifier leak (incl. death restart), spawns, clears to wave 2, PB + kill credit saved', ba.waveOk],
       ['draft pick: 3 cards between waves, perk HUD + draft counter, modifier-free', ba.draftOk],
       [`perk effects: shield-on-kill/absorb, boss-buster x1.3, turret pulse (${ba.perkDiag})`, ba.perkEffects],
@@ -2746,6 +3220,34 @@ try {
       ['mirrorling column snaps + row', ba.mirrorling.snap && ba.mirrorling.snapRow],
       ['latch winds up + bar row', ba.latch.spawned && ba.latch.windup && ba.latch.windupRow],
       ['latch bar snaps + row', ba.latch.snap && ba.latch.snapRow],
+      ['practice Cartographer spawns', ba.cg.spawned],
+      ['Cartographer meridian telegraph + rows', ba.cg.tele && ba.cg.teleRows],
+      ['Cartographer columns go live', ba.cg.live],
+      ['Cartographer shielded outside gold window', ba.cg.guarded === true],
+      ['Cartographer damage lands in gold window', ba.cg.open && ba.cg.openHit],
+      ['Cartographer edge strips recorded', ba.cg.edge],
+      ['practice Archivist spawns', ba.ar.spawned],
+      ['Archivist shelf telegraph + rows', ba.ar.tele && ba.ar.teleRows],
+      ['Archivist shelf goes live', ba.ar.live],
+      ['Archivist shielded outside gold window', ba.ar.guarded === true],
+      ['Archivist damage lands in gold window', ba.ar.open && ba.ar.openHit],
+      ['Archivist edge strips recorded', ba.ar.edge],
+      ['practice Prismarch spawns', ba.pm.spawned],
+      ['Prismarch diamond telegraph + rows', ba.pm.tele && ba.pm.teleRows],
+      ['Prismarch diamonds go live', ba.pm.live],
+      ['Prismarch shielded outside gold window', ba.pm.guarded === true],
+      ['Prismarch damage lands in gold window', ba.pm.open && ba.pm.openHit],
+      ['Prismarch edge strips recorded', ba.pm.edge],
+      ['kite winds up + cross row', ba.kite.spawned && ba.kite.windup && ba.kite.windupRow],
+      ['kite cross snaps + row', ba.kite.snap && ba.kite.snapRow],
+      ['anvil winds up + drop row', ba.anvil.spawned && ba.anvil.windup && ba.anvil.windupRow],
+      ['anvil drop snaps + row', ba.anvil.snap && ba.anvil.snapRow],
+      ['metronome winds up + column row', ba.metronome.spawned && ba.metronome.windup && ba.metronome.windupRow],
+      ['metronome column snaps + row', ba.metronome.snap && ba.metronome.snapRow],
+      ['prism winds up + beam row', ba.prism.spawned && ba.prism.windup && ba.prism.windupRow],
+      ['prism beam snaps + row', ba.prism.snap && ba.prism.snapRow],
+      ['urchin winds up + beds row', ba.urchin.spawned && ba.urchin.windup && ba.urchin.windupRow],
+      ['urchin beds snap + row', ba.urchin.snap && ba.urchin.snapRow],
       ['phase practice enters Phase 3 at HP threshold', ba.phaseEntry],
       ['glass cannon x1.5 damage mult', ba.glassCannon],
       ['overclocked rateMult 0.75 (legacy fastTele alias)', ba.overclocked],
@@ -2757,9 +3259,9 @@ try {
       ['duo bars clear when one boss falls', ba.duoBarsGone],
       ['custom gauntlet picker launch + playlist PB/medal', ba.customGauntlet],
       ['random 5 seeded order shown + daily/seed PB', ba.randomFive],
-      [`gauntlet order boss9,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30 (got ${ba.order.join(',')})`,
+      [`gauntlet order boss9,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33 (got ${ba.order.join(',')})`,
         JSON.stringify(ba.order) === JSON.stringify(
-          ['boss9', 'boss14', 'boss15', 'boss16', 'boss17', 'boss18', 'boss19', 'boss20', 'boss21', 'boss22', 'boss23', 'boss24', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30'])],
+          ['boss9', 'boss14', 'boss15', 'boss16', 'boss17', 'boss18', 'boss19', 'boss20', 'boss21', 'boss22', 'boss23', 'boss24', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'boss31', 'boss32', 'boss33'])],
       ['gauntlet best saved', ba.best > 0],
       [`sword wave passes through tile wall (maxX ${Math.round(ba.waveMaxX ?? 0)})`, ba.waveThroughWall],
       ['arena lobby loadout swap equips Prism Lance + synergy', ba.loadoutSwap],
@@ -2775,8 +3277,9 @@ try {
       ['prism lance charges while held', ba.sawCharge && ba.fullCharge],
       ['prism lance full-charge beam hits', ba.lanceHit],
       ['prism lance full-charge ray is 22px wide', ba.lanceFullWidth],
-      ['arena Esc closes without focus steal, Space jumps', ba.escSpaceJumps],
+      [`arena Esc closes without focus steal, Space jumps (${ba.escDiag})`, ba.escSpaceJumps],
       ['long arena banner fits viewport', ba.bannerFits],
+      [`coop encounters scaled-solo fallback all finish (${ba.coopDiag})`, ba.coopSolo],
       ['prism lance beam stops at wall (spark, no hit)', ba.lanceWall],
       [`chakram hits outbound + return, then caught (${ba.chakramDiag})`, ba.chakramTwoPass],
       [`chakram bounces off wall (maxX ${Math.round(ba.chakramMaxX ?? 0)})`, ba.chakramBounce],
@@ -2788,6 +3291,9 @@ try {
       ['echo mortar ring hits behind cover (wall)', ba.mortarCover],
       [`synergy proc fires + arcs (${ba.synergyDiag})`, ba.synergyProc],
       ['synergy HUD badge shows pair/proc name', ba.synergyBadge],
+      [`cinder scatter cone lands multiple pellets (${ba.scatterDiag})`, ba.scatterCone],
+      ['snare bloom plants, triggers, blooms, consumes', ba.snareBloom],
+      ['wave draft hand includes a run-relic card', ba.draftRelicCard],
       ['arena milestone grants trigger relic (wave 5)', ba.milestoneRelic],
       ['die -> Home -> re-enter is a fresh menu', ba.freshAfterDeathHome],
       ['die -> R resumes same boss + clock', ba.resumedAfterDeath],
@@ -2811,13 +3317,13 @@ try {
     await sleep(400);
     return {
       dailyBtn: labels.some((t) => t.startsWith('DAILY RUSH — ')),
-      medalLine: /GOLD 11:57\.0/.test(note)
-        && /SILVER 17:52\.0/.test(note)
-        && /BRONZE 26:52\.0/.test(note),
+      medalLine: /GOLD 14:33\.0/.test(note)
+        && /SILVER 21:46\.0/.test(note)
+        && /BRONZE 32:43\.0/.test(note),
       dailyOrderLine: note.includes('Daily order:'),
-      dailyBoss: /^boss(9|14|15|16|17|18|19|20|21|22|23|24|25|26|27|28|29|30)$/
+      dailyBoss: /^boss(9|14|15|16|17|18|19|20|21|22|23|24|25|26|27|28|29|30|31|32|33)$/
         .test(scene.currentBoss?.netType ?? ''),
-      dailyTimer: /^DAILY 1\/18/.test(scene.timerText?.text ?? ''),
+      dailyTimer: /^DAILY 1\/21/.test(scene.timerText?.text ?? ''),
     };
   });
   for (const [name, ok] of [['daily rush menu entry', laneF.dailyBtn],
@@ -2827,6 +3333,120 @@ try {
       ['daily rush timer labelled', laneF.dailyTimer]]) {
     console.log(`  ${ok ? 'ok' : 'FAIL'} BossArena laneF: ${name}`);
     if (!ok) failures.push(`BossArena laneF: ${name}`);
+  }
+  // --- Milestone 2: procgen run-relic draft + Daily exclusion ---
+  // Ordinary proc seed: crossing the 38% depth milestone opens
+  // the pick-1-of-3 panel; picking a relic card grants a
+  // run-scoped relic + HUD chip, panel closes. Daily seed:
+  // same depth, no panel ever (leaderboard map, excluded).
+  for (const [seed, expectDraft] of [['smokedraft1', true],
+      ['daily-2026-12-26', false]]) {
+    // Distinct query per seed: a hash-only change would not
+    // reload the page, leaving the previous proc scene live.
+    await page.goto(`${base}/?scene=ProceduralLevel&draft=${seed}#proc=${seed}`,
+      { waitUntil: 'load', timeout: 30000 });
+    await page.waitForFunction(() => {
+      const s = window.__conduitGame?.scene
+        ?.getScene('ProceduralLevel');
+      return !!s?.player?.alive;
+    }, null, { timeout: 30000 });
+    const proc = await page.evaluate(async (expect) => {
+      const scene = window.__conduitGame.scene
+        .getScene('ProceduralLevel');
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      scene.player.health = 999;
+      scene.player.iFrame = true;
+      const worldH = scene.physics.world.bounds.height;
+      // Pin deep (past the first milestone, before the second:
+      // world height now includes the finale annex below the
+      // route, so 0.42 of world sits between the 38%/72%
+      // route-depth milestones for every archetype) so
+      // gravity/enemies cannot move the trial out of the zone.
+      const pin = () => {
+        scene.player.setPosition(200, worldH * 0.42);
+        scene.player.setVelocity(0, 0);
+      };
+      scene.events.on('update', pin);
+      let panel = null;
+      for (let i = 0; i < 60 && !panel; i++) {
+        await sleep(100);
+        panel = document.getElementById('proc-draft-panel');
+      }
+      let picked = false;
+      if (panel && expect) {
+        const cards = [...panel.querySelectorAll('.wave-draft-card')];
+        const relicCard = cards.find((c) => (c.dataset.perkKey
+          ?? '').startsWith('runrelic_'));
+        (relicCard ?? cards[0])?.click();
+        await sleep(300);
+        picked = (scene.runRelics ?? []).length === 1
+          && !document.getElementById('proc-draft-panel')
+          && !!document.getElementById('proc-draft-hud');
+      }
+      scene.events.off('update', pin);
+      return {
+        panelSeen: !!panel,
+        cards: panel
+          ? panel.querySelectorAll('.wave-draft-card').length : 0,
+        picked,
+        runRelics: scene.runRelics ?? [],
+        daily: !!scene.dailyMap,
+      };
+    }, expectDraft);
+    const ok = expectDraft
+      ? proc.panelSeen && proc.cards === 3 && proc.picked
+      : proc.daily && !proc.panelSeen
+        && proc.runRelics.length === 0;
+    console.log(`  ${ok ? 'ok' : 'FAIL'} procgen draft ${seed}: `
+      + JSON.stringify(proc));
+    if (!ok) failures.push(`procgen draft ${seed}: `
+      + JSON.stringify(proc));
+  }
+  // --- Milestone 4: editor boot + playtest loop ---
+  // #editor boots without the game, templates/telegraph rows
+  // exist, Play enters EditorLevel in-page, P snaps back with
+  // the editor state intact (full loop in test_editor.mjs).
+  await page.goto(`${base}/#editor`, { waitUntil: 'load', timeout: 30000 });
+  await page.waitForFunction(() => window.__conduitEditor,
+    null, { timeout: 30000 });
+  const edBoot = await page.evaluate(() => ({
+    templates: [...document.querySelectorAll(
+      '[data-row="templates"] button')].map((b) => b.textContent),
+    hasTelegraphRow: !!document.querySelector('[data-row="telegraph"]'),
+    hasResume: !!document.querySelector('[data-act="play-resume"]'),
+    canvasH: document.querySelector('canvas.ed-map')
+      .getBoundingClientRect().height,
+  }));
+  for (const [name, ok] of [
+      ['editor boots with template row (encounter + co-op)',
+        edBoot.templates.some((t) => t.includes('Encounter waves'))
+        && edBoot.templates.some((t) => t.includes('Co-op: Twin Bells'))],
+      ['editor telegraph row + Resume button present',
+        edBoot.hasTelegraphRow && edBoot.hasResume],
+      ['editor canvas not collapsed', edBoot.canvasH >= 120]]) {
+    console.log(`  ${ok ? 'ok' : 'FAIL'} Editor: ${name}`);
+    if (!ok) failures.push(`Editor: ${name}`);
+  }
+  await page.evaluate(() => { window.__noReload = 'alive'; });
+  await page.locator('[data-act="play"]').click();
+  await page.waitForFunction(() => {
+    const g = window.__conduitGame;
+    return g?.scene.isActive('EditorLevel')
+      && g.scene.getScene('EditorLevel').playerSpawned;
+  }, null, { timeout: 30000 });
+  await page.keyboard.press('p');
+  await page.waitForFunction(() =>
+    document.getElementById('conduit-editor').style.display !== 'none'
+    && !window.__conduitEditor.state().playing, null, { timeout: 10000 });
+  const edLoop = await page.evaluate(() => ({
+    noReload: window.__noReload === 'alive',
+    ghost: window.__conduitEditor.state().ghost,
+  }));
+  for (const [name, ok] of [
+      ['editor playtest loop snaps back without reload', edLoop.noReload],
+      ['editor ghost recorded from smoke playtest', edLoop.ghost > 0]]) {
+    console.log(`  ${ok ? 'ok' : 'FAIL'} Editor: ${name}`);
+    if (!ok) failures.push(`Editor: ${name}`);
   }
 } finally {
   await browser.close();

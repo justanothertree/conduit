@@ -387,8 +387,8 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     await page.waitForTimeout(300);
     const bestiaryRows = await page.evaluate(() =>
       document.querySelectorAll('#bestiary-panel [data-bestiary-key]').length);
-    if (bestiaryRows !== 55) {
-      fail(D, 'bestiary', `expected 55 entries, saw ${bestiaryRows}`);
+    if (bestiaryRows !== 63) {
+      fail(D, 'bestiary', `expected 63 entries, saw ${bestiaryRows}`);
     }
     // Search input >=16px or iOS Safari auto-zooms on focus.
     const bestSearchFont = await page.evaluate(() => {
@@ -510,6 +510,47 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     }
     await audit(page, D, 'esc-menu-dom');
     await shot(page, D, '05-esc-menu');
+    // MOTION entry (screenshake/hit-flash level): real tap on
+    // its rendered center must cycle Full -> Reduced and
+    // persist; two more taps restore Full, then clear storage
+    // so later surfaces see shipped defaults. Its hit area is
+    // already size-audited with the other canvas items above.
+    const motionTap = async () => {
+      const pt = await page.evaluate(() => {
+        const em = window.__conduitGame.scene.getScene('EscMenu');
+        const s = em.menuPanel.scaleX;
+        return {
+          x: em.menuPanel.x + em.motionEntry.x * s,
+          y: em.menuPanel.y + em.motionEntry.y * s,
+          label: em.motionEntry.text,
+        };
+      });
+      await page.touchscreen.tap(pt.x, pt.y);
+      await page.waitForTimeout(250);
+      return page.evaluate(() => ({
+        label: window.__conduitGame.scene.getScene('EscMenu')
+          .motionEntry.text,
+        stored: localStorage.getItem('conduit-motion-settings'),
+      }));
+    };
+    const motionStart = await page.evaluate(() =>
+      window.__conduitGame.scene.getScene('EscMenu')
+        .motionEntry.text);
+    const motionAfterTap = await motionTap();
+    if (motionStart !== 'MOTION: FULL'
+      || motionAfterTap.label !== 'MOTION: REDUCED'
+      || !motionAfterTap.stored?.includes('"level":"reduced"')) {
+      fail(D, 'esc-menu-motion',
+        `tap did not cycle+persist: ${motionStart} -> ${JSON.stringify(motionAfterTap)}`);
+    }
+    await motionTap(); // Reduced -> Off
+    const motionRestored = await motionTap(); // Off -> Full
+    if (motionRestored.label !== 'MOTION: FULL') {
+      fail(D, 'esc-menu-motion',
+        `cycle did not restore Full: ${JSON.stringify(motionRestored)}`);
+    }
+    await page.evaluate(() =>
+      localStorage.removeItem('conduit-motion-settings'));
     // Close the way a phone user does: pause slide-out -> Settings.
     await tap(page, '#tc-pause');
     await page.waitForSelector('#tc-menu.open', { timeout: 5000 });
@@ -556,11 +597,12 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     }
     if (!dailyText.play) fail(D, 'daily-map', 'Play button missing');
     // Pillar 4: theme/mutators announced on the Daily card.
-    if (dailyText.themeLines.length !== 5
+    if (dailyText.themeLines.length !== 6
         || !/Archetype:/.test(dailyText.themeLines[0])
         || !/Roster:/.test(dailyText.themeLines[1])
         || !/Mini-encounter:/.test(dailyText.themeLines[3])
-        || !/Featured:/.test(dailyText.themeLines[4])) {
+        || !/Featured:/.test(dailyText.themeLines[4])
+        || !/Optional finale:/.test(dailyText.themeLines[5])) {
       fail(D, 'daily-map',
         `theme lines missing/malformed: ${dailyText.themeLines}`);
     }
@@ -773,7 +815,7 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
           && (menu?.textContent ?? '').includes('Mastery:'),
       };
     });
-    if (customMenu.picks !== 18 || !customMenu.seedShown
+    if (customMenu.picks !== 21 || !customMenu.seedShown
         || !customMenu.start || !customMenu.overclocked
         || !customMenu.masteryMods) {
       fail(D, 'boss-arena-custom',
@@ -814,7 +856,7 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
       scene.wavePerks = { stormcrit: 2, aegiskill: 1 };
       scene.player._waveShield = 8;
       scene.refreshWavePerkHud();
-      scene.showDraft(['stormcrit', 'decoypulse', 'bossbuster'], 3, true);
+      scene.showDraft(['stormcrit', 'runrelic_echobell', 'bossbuster'], 3, true);
     });
     await page.waitForTimeout(300);
     await audit(page, D, 'wave-draft', '#wave-draft-panel');
@@ -828,7 +870,9 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
         cards: cards.length,
         cardH: cards.map((c) => c.getBoundingClientRect().height),
         preview: document.getElementById('wave-draft-panel')
-          ?.textContent.includes('MINI-BOSS WAVE'),
+          ?.textContent.includes('MINI-BOSS WAVE')
+          && document.getElementById('wave-draft-panel')
+            .textContent.includes('run relic'),
         hudInView: !!hr && hr.left >= 0 && hr.top >= 0
           && hr.right <= window.innerWidth + 1
           && hud.textContent.includes('×2'),
@@ -1038,6 +1082,87 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     };
     await duoCheck('boss-arena-duo-bars');
     await shot(page, D, '09d-duo-bars');
+    // Co-op encounter HUD (Milestone 3): role + objective +
+    // timer readable inside the viewport at 360-390px, no
+    // overlap with pause/minimap/Arena button; menu picks
+    // are 44px+ (menu audit above covers tap targets).
+    await page.evaluate(() => {
+      const scene = window.__conduitGame.scene
+        .getScene('BossArena');
+      scene.currentBoss?.die(scene.player);
+      scene.partnerBoss?.die(scene.player);
+    });
+    await page.waitForFunction(
+      () => document.getElementById('boss-arena-menu'),
+      null, { timeout: 15000 }).catch(() => {});
+    const coopPicks = await page.evaluate(() => {
+      const picks = [...document.querySelectorAll(
+        '.arena-coop-pick')];
+      return { count: picks.length,
+        heights: picks.map(
+          (b) => b.getBoundingClientRect().height) };
+    });
+    if (coopPicks.count !== 4
+        || coopPicks.heights.some((h) => h < 43.5)) {
+      fail(D, 'boss-arena-coop-picks',
+        `coop picks wrong: ${JSON.stringify(coopPicks)}`);
+    }
+    await page.evaluate(() => {
+      const scene = window.__conduitGame.scene
+        .getScene('BossArena');
+      scene.hideBreakdown();
+      scene.player.health = 999;
+      scene.player.iFrame = true;
+      scene.startCoopEncounter(1); // Crossfire Plates, scaled
+    });
+    await page.waitForFunction(
+      () => document.getElementById('coop-hud'),
+      null, { timeout: 10000 })
+      .catch(() => fail(D, 'boss-arena-coop-hud',
+        'coop HUD did not appear'));
+    await page.waitForTimeout(500);
+    const coopHud = await page.evaluate(() => {
+      const el = document.getElementById('coop-hud');
+      if (!el) return { missing: true };
+      const r = el.getBoundingClientRect();
+      const rect = (sel) => {
+        const n = document.querySelector(sel);
+        if (!n) return null;
+        const b = n.getBoundingClientRect();
+        if (!b.width || getComputedStyle(n).display === 'none') {
+          return null;
+        }
+        return { left: b.left, right: b.right,
+          top: b.top, bottom: b.bottom };
+      };
+      const boxes = { pause: rect('#tc-pause'),
+        minimap: rect('#minimap'),
+        arenaBtn: rect('#boss-arena-menubtn'),
+        actions: rect('#tc-actions') };
+      const overlaps = Object.entries(boxes)
+        .filter(([, b]) => b && r.left < b.right
+          && r.right > b.left && r.top < b.bottom
+          && r.bottom > b.top)
+        .map(([name]) => name);
+      return { text: el.textContent, left: r.left,
+        right: r.right, top: r.top, bottom: r.bottom,
+        width: r.width, vw: window.innerWidth,
+        vh: window.innerHeight, overlaps,
+        pointerEvents: getComputedStyle(el).pointerEvents };
+    });
+    if (coopHud.missing
+        || !coopHud.text.includes('CROSSFIRE PLATES')
+        || !coopHud.text.includes('WEST PLATE')
+        || !coopHud.text.includes('SCALED SOLO')
+        || coopHud.left < 0 || coopHud.right > coopHud.vw + 1
+        || coopHud.top < 0 || coopHud.bottom > coopHud.vh + 1
+        || coopHud.width < 240 || coopHud.overlaps.length
+        || coopHud.pointerEvents !== 'none') {
+      fail(D, 'boss-arena-coop-hud',
+        `coop HUD wrong/overlapping: ${JSON.stringify(coopHud)}`);
+    }
+    await shot(page, D, '09d2-coop-hud');
+
     // Max scales (touch 1.3, minimap 1.6): the fixed default-
     // scale slot was covered by the 78px pause button / 211px
     // minimap. Seed max settings and reload into the arena so
@@ -1102,13 +1227,14 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     await shot(page, D, '09c-arena-max-scales');
     await duoCheck('boss-arena-duo-bars-max');
     await shot(page, D, '09e-duo-bars-max');
-    // --- Editor Studio (Pillar 5, 360px portrait only) -----------
+    // --- Editor Studio + Milestone 4 (portrait + landscape) -----
     // Wire tool + studio row + flow HUD in the real #editor at
     // 360px: no page overflow, every studio control >=44px tall,
     // flow HUD wraps inside the viewport. (Generic audit() is not
     // used here: the editor's scrollable rows legitimately hold
     // off-screen buttons inside overflow-x:auto containers.)
-    if (device.name === 'pixel-portrait') {
+    if (device.name === 'pixel-portrait'
+        || device.name === 'pixel-landscape') {
       const P = (name, type, value) => ({ name, type, value });
       const studioMap = fakeMap();
       const objs = studioMap.layers.find((l) => l.name === 'objects').objects;
@@ -1122,6 +1248,8 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
           visible: true, width: 32, x: 16 * 32, y: 27 * 32,
           properties: [P('link', 'string', 'a'),
             P('enemy', 'string', 'duck'), P('count', 'int', 2)] },
+        { height: 32, id: 6, name: 'spawnKite', rotation: 0,
+          type: '', visible: true, width: 32, x: 24 * 32, y: 24 * 32 },
         { height: 32, id: 5, name: 'spawnEncounterZone', rotation: 0,
           type: '', visible: true, width: 32, x: 38 * 32, y: 22 * 32,
           properties: [P('link', 'string', 'ez'),
@@ -1136,6 +1264,10 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
       await page.waitForFunction(() => window.__conduitEditor,
         null, { timeout: 15000 });
       await tapText(page, '[data-row="studio"] button', 'Flow');
+      await page.waitForTimeout(400);
+      // Milestone 4: templates row + telegraph preview row.
+      await tapText(page, '[data-row="categories"] button', 'Enemies');
+      await tapText(page, '.ed-obj-btn', 'Kite');
       await page.waitForTimeout(400);
       const studio = await page.evaluate(() => {
         const rects = (sel) => [...document.querySelectorAll(sel)]
@@ -1158,6 +1290,18 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
           flowText: flow.textContent,
           flowLeft: fr.left, flowRight: fr.right,
           state: window.__conduitEditor.state(),
+          templateControls: rects('[data-row="templates"] button'),
+          teleRow: (() => {
+            const el = document.querySelector('[data-row="telegraph"]');
+            const r = el.getBoundingClientRect();
+            return { hidden: el.hidden, left: r.left, right: r.right,
+              text: el.textContent.slice(0, 80) };
+          })(),
+          teleControls: rects(
+            '[data-row="telegraph"] button, .ed-tele-scrub'),
+          canvasH: document.querySelector('canvas.ed-map')
+            .getBoundingClientRect().height,
+          resumeBtn: rects('[data-act="play-resume"]')[0] ?? null,
         };
       });
       if (studio.docScrollW > studio.vw + 1) {
@@ -1185,6 +1329,40 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
         && w.targets.includes('spawnSpawner'))) {
         fail(D, 'editor-studio',
           `seeded wire not in editor state: ${JSON.stringify(studio.state.wires)}`);
+      }
+      for (const c of studio.templateControls) {
+        if (c.h < 43.5 || c.w < 43.5) {
+          fail(D, 'editor-templates',
+            `template control <44px: "${c.text}" ${Math.round(c.w)}x${Math.round(c.h)}`);
+        }
+      }
+      if (!studio.templateControls.some(
+          (c) => c.text.includes('Encounter waves'))
+        || !studio.templateControls.some(
+          (c) => c.text.includes('Co-op: Twin Bells'))) {
+        fail(D, 'editor-templates',
+          'encounter/co-op template buttons missing');
+      }
+      if (studio.teleRow.hidden
+        || studio.teleRow.left < 0
+        || studio.teleRow.right > studio.vw + 1
+        || !studio.teleRow.text.includes('Kite')) {
+        fail(D, 'editor-telegraph',
+          `telegraph row bad: ${JSON.stringify(studio.teleRow)} vs vw ${studio.vw}`);
+      }
+      for (const c of studio.teleControls) {
+        if (c.h < 43.5) {
+          fail(D, 'editor-telegraph',
+            `telegraph control <44px tall: "${c.text}" ${Math.round(c.w)}x${Math.round(c.h)}`);
+        }
+      }
+      if (studio.canvasH < 120) {
+        fail(D, 'editor-canvas',
+          `editor canvas collapsed: ${Math.round(studio.canvasH)}px`);
+      }
+      if (!studio.resumeBtn || studio.resumeBtn.h < 43.5) {
+        fail(D, 'editor-resume',
+          `Resume button missing/<44px: ${JSON.stringify(studio.resumeBtn)}`);
       }
       await shot(page, D, '10-editor-studio');
     }

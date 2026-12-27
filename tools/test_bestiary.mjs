@@ -46,9 +46,9 @@ for (const k of BESTIARY_KEYS) {
         remoteTypes.includes(k) || k === 'swarmer');
 }
 check('no duplicate keys', new Set(BESTIARY_KEYS).size === BESTIARY_KEYS.length);
-check('55 entries (24 enemies + 31 bosses)', BESTIARY.length === 55
-    && BESTIARY.filter((e) => e.kind === 'enemy').length === 24
-    && BESTIARY.filter((e) => e.kind === 'boss').length === 31);
+check('63 entries (29 enemies + 34 bosses)', BESTIARY.length === 63
+    && BESTIARY.filter((e) => e.kind === 'enemy').length === 29
+    && BESTIARY.filter((e) => e.kind === 'boss').length === 34);
 const panelSrc = readFileSync(
     new URL('../src/domStuff/bestiaryPanel.js', import.meta.url), 'utf8');
 for (const e of BESTIARY) {
@@ -60,7 +60,7 @@ for (const e of BESTIARY) {
 }
 // Signature + Arena bosses named in the pillar brief.
 for (const k of ['boss19', 'boss20', 'boss21', 'cinder', 'tick', 'gloam',
-    'boss22', 'boss23', 'boss24', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'clapper', 'mirrorling', 'latch']) {
+    'boss22', 'boss23', 'boss24', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'boss31', 'boss32', 'boss33', 'clapper', 'mirrorling', 'latch', 'kite', 'anvil', 'metronome', 'prism', 'urchin']) {
     check(`signature entry ${k}`, BESTIARY_KEYS.includes(k));
 }
 
@@ -158,7 +158,7 @@ for (let w = 1; w <= 60; w++) {
 }
 check('full enemy roster appears by wave 60',
     WAVE_ROSTER.every(([k]) => seen.has(k)));
-for (const k of ['clapper', 'mirrorling', 'latch']) {
+for (const k of ['clapper', 'mirrorling', 'latch', 'kite', 'anvil', 'metronome', 'prism', 'urchin']) {
     check(`wave roster unlocks ${k}`, WAVE_ROSTER.some(([key]) => key === k));
 }
 

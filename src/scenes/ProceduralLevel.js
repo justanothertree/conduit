@@ -2,7 +2,8 @@ import BaseGame from "./_basegame.js";
 import GameManager from "../things/GameManager.js";
 import {
     generateProcMap, dailyDateFromSeed, dailyThemeForSeed,
-    featuredRecognition,
+    featuredRecognition, PROC_AGGRO_CAP_PX, procLayout,
+    CHUNK_H,
 } from "../things/procgen.js";
 import {
     decideDailyEntry, finishDailyRun, dailyRunElapsed,
@@ -14,6 +15,11 @@ import { PbGhostSession, dailyMapPbGhostKey }
     from "../things/pbGhost.js";
 import { TimeTrialRecorder, TimeTrialGhost }
     from "../things/timeTrialGhost.js";
+import { runRelicOffer, applyRunDraftPick, runDraftCardDef,
+    sanitizeRunRelics } from "../things/runDraft.js";
+import { equippedRelics } from "../things/relics.js";
+import { showDraftPanel, hideDraftPanel }
+    from "../domStuff/draftPanel.js";
 
 // Procedural run scene (#proc=SEED, Part 19 D3 C5). The map is
 // derived from the seed alone, so every client builds the
@@ -48,6 +54,17 @@ let dailyRun = null;
 // ghost store is its own localStorage record — bestRuns/
 // flags are snapshot-restored on shutdown and would wipe it.
 let dailyPbGhost = null;
+
+// Run-relic draft state (Milestone 2, runDraft.js): module-
+// level keyed by seed so a death-restart (scene rebuild)
+// keeps the run's picks and claimed draft points, exactly
+// like dailyRun above. A different seed starts a fresh draft
+// run. Picks are owner-local (each client drafts its own —
+// procs are owner-local in synergyRuntime.js), never saved,
+// and the Daily Map never drafts at all (leaderboard map:
+// excluded, not cosmetic).
+let procDraftRun = null;
+const PROC_DRAFT_DEPTHS = [0.38, 0.72]; // provisional
 
 export function procSeedFromHash(hash = window.location.hash) {
     const match = hash.match(/^#proc=([A-Za-z0-9_-]{1,32})$/);
@@ -95,6 +112,13 @@ export default class ProceduralLevel extends BaseGame {
         }
         this.events.once('shutdown', () => {
             removeDailyThemeHud();
+            // Suppress the Escape auto-pick: leaving the scene
+            // is not a pick (the point stays claimed, the hand
+            // is simply gone with the run view).
+            this._draftOpen = false;
+            this._procDraftOffer = null;
+            hideDraftPanel('proc-draft-panel');
+            removeProcDraftHud();
             for (const f of SNAPSHOT_FIELDS) {
                 GameManager[f] = JSON.parse(JSON.stringify(preRunSnapshot[f]));
             }
@@ -104,6 +128,13 @@ export default class ProceduralLevel extends BaseGame {
             GameManager.saveSuppressed = false;
             GameManager.save();
         });
+        if (!procDraftRun || procDraftRun.seed !== seed
+            || this.dailyMap) {
+            procDraftRun = { seed, runRelics: [], claimed: [] };
+        }
+        this.runRelics = this.dailyMap
+            ? [] : sanitizeRunRelics(procDraftRun.runRelics);
+        this._draftOpen = false;
         const map = generateProcMap(seed);
         if (this.cache.tilemap.exists(TILEMAP_KEY)) {
             this.cache.tilemap.remove(TILEMAP_KEY);
@@ -117,6 +148,24 @@ export default class ProceduralLevel extends BaseGame {
             tilemap: TILEMAP_KEY,
             music: 'music1',
         });
+        // On-screen fights (Milestone 5): cap long-range enemy
+        // initiation at PROC_AGGRO_CAP_PX in procgen only
+        // (needler/turret/harrier/spitter fire/dive ranges in
+        // the wild reach 520-900px, off a phone screen; every
+        // initiation is already LOS-gated, so no through-wall
+        // aggro). Clamping the spawned instances persists
+        // through pooling (ranges are constructor-set) and is
+        // re-applied on every scene rebuild; guests' puppets
+        // never run AI, the host's clamp governs the fight.
+        for (const enemy of
+            this.spawnManager?.netEnemies?.values() ?? []) {
+            if (enemy.fireRange > PROC_AGGRO_CAP_PX) {
+                enemy.fireRange = PROC_AGGRO_CAP_PX;
+            }
+            if (enemy.diveRange > PROC_AGGRO_CAP_PX) {
+                enemy.diveRange = PROC_AGGRO_CAP_PX;
+            }
+        }
         if (!this.playerSpawned) {
             GameManager.useLastLocation = false;
             this.spawnPlayer(96, 96);
@@ -160,6 +209,89 @@ export default class ProceduralLevel extends BaseGame {
     update(time, delta) {
         super.update(time, delta);
         if (this.dailyMap) dailyPbGhost?.tick();
+        else this.tickProcDraft();
+    }
+
+    // Depth-milestone draft points: crossing 38% / 72% of the
+    // map's depth offers a pick-1-of-3 run-relic hand. The
+    // panel is pause-safe via _pickPanelInvuln (World 3 pick
+    // precedent — lingering enemies/projectiles cannot punish
+    // reading the cards); Escape auto-picks the first card so
+    // a draft point can never soft-lock the run.
+    tickProcDraft() {
+        if (this._draftOpen || !this.player?.alive) return;
+        // Draft depth is measured against the ROUTE height,
+        // not the world height: the optional finale annex
+        // below the route (Milestone 5) must not push the
+        // draft points deeper into the run.
+        const worldH = (procLayout(this.procSeed).archetype.rows
+            * CHUNK_H + 2) * 32;
+        if (!procDraftRun) return;
+        const point = PROC_DRAFT_DEPTHS.findIndex(
+            (frac, i) => !procDraftRun.claimed.includes(i)
+                && this.player.y >= frac * worldH);
+        if (point < 0) return;
+        procDraftRun.claimed.push(point);
+        this.openProcDraft(point);
+    }
+
+    openProcDraft(point) {
+        const offer = runRelicOffer({
+            equipped: equippedRelics().map((r) => r.key),
+            runRelics: this.runRelics,
+            seedKey: this.procSeed,
+            point,
+        });
+        this._draftOpen = true;
+        this._procDraftOffer = offer;
+        if (this.player) this.player._pickPanelInvuln = true;
+        showDraftPanel({
+            id: 'proc-draft-panel',
+            ariaLabel: 'Run relic draft pick',
+            title: 'DRAFT PICK \u2014 CHOOSE 1 RELIC',
+            sub: 'A run relic for this procedural run only '
+                + '(never saved, no ownership). Trigger relics '
+                + 'only \u2014 no passive stacking, no movement '
+                + 'effects. Your pick is yours alone in co-op.',
+            cards: offer.map((key) => {
+                const def = runDraftCardDef(key);
+                return { key, icon: def.icon, name: def.name,
+                    desc: def.desc,
+                    foot: def.relic ? 'run relic \u2014 this run only'
+                        : 'one-time' };
+            }),
+            canPick: true,
+            onPick: (key) => this.pickProcDraft(key),
+            onEscape: () => {
+                if (this._draftOpen && this._procDraftOffer) {
+                    this.pickProcDraft(this._procDraftOffer[0]);
+                }
+            },
+            footer: this.runRelics.length
+                ? `Active: ${this.runRelics.join(' \u00b7 ')}`
+                : 'No run relics yet',
+        });
+    }
+
+    pickProcDraft(key) {
+        if (!this._draftOpen) return false;
+        const applied = applyRunDraftPick(this.runRelics, key);
+        if (!applied) return false;
+        this.runRelics = applied.runRelics;
+        if (procDraftRun) procDraftRun.runRelics = applied.runRelics;
+        if (applied.consumable === 'draft_heal') {
+            this.player?.adjustHealth?.(25);
+        } else if (applied.consumable === 'draft_rally') {
+            this.player?.adjustHealth?.(50);
+        } else if (applied.consumable === 'draft_feast') {
+            this.player?.adjustHealth?.(100);
+        }
+        this._draftOpen = false;
+        this._procDraftOffer = null;
+        hideDraftPanel('proc-draft-panel');
+        if (this.player) this.player._pickPanelInvuln = false;
+        installProcDraftHud(this.runRelics);
+        return true;
     }
 
     // Finish line reached on the Daily Map (finishLine.js routes
@@ -340,4 +472,36 @@ export function installDailyMapButtons() {
     cornerButton('daily-restart-btn', 'Restart', 62, () => {
         document.activeGameScene?.restartDailyRun?.();
     });
+}
+
+// Run-relic HUD chip: non-interactive, capped width for a
+// 360px phone, top-left clear of the minimap/pause cluster.
+function installProcDraftHud(runRelics) {
+    removeProcDraftHud();
+    if (!runRelics?.length) return;
+    const chip = document.createElement('div');
+    chip.id = 'proc-draft-hud';
+    chip.textContent = '\u25c6 ' + runRelics
+        .map((k) => runDraftCardDef(`runrelic_${k}`)?.name ?? k)
+        .join(' \u00b7 ');
+    chip.style.cssText = [
+        'position:fixed',
+        'top:calc(env(safe-area-inset-top, 0px) + 10px)',
+        'left:calc(env(safe-area-inset-left, 0px) + 10px)',
+        'z-index:15',
+        'max-width:min(52vw,320px)',
+        'padding:6px 10px',
+        'font:600 12px/1.4 system-ui, sans-serif',
+        'color:#d7e6f5',
+        'background:rgba(20,20,32,.82)',
+        'border:1px solid rgba(132,204,22,.55)',
+        'border-radius:10px',
+        'pointer-events:none',
+        'overflow-wrap:anywhere',
+    ].join(';');
+    document.body.appendChild(chip);
+}
+
+function removeProcDraftHud() {
+    document.getElementById('proc-draft-hud')?.remove();
 }

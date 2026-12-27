@@ -399,7 +399,7 @@ export default class Boss25 extends BaseEnemy {
 
     // ---------- AI ----------
     teleMs() {
-        return Math.max(800,
+        return Math.max(950,
             (this.phase === 3 ? 980 : 1150) * this.rateMult);
     }
 
@@ -488,7 +488,7 @@ export default class Boss25 extends BaseEnemy {
                 this.y - (this.groundTop - 92)) < 26) {
                 this.mode = 'open';
                 const dur = this.phase === 1 ? 2400
-                    : this.phase === 2 ? 2100 : 1800;
+                    : this.phase === 2 ? 2100 : 2000;
                 this.modeUntil = now + dur;
                 this.stats.windows++;
                 this.setTexture('checkerkingOpen');

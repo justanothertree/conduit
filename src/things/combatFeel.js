@@ -27,6 +27,7 @@
 // local. Nothing here touches player movement values.
 import { playSound } from "./soundUtils.js";
 import { playCombatCue } from "./combatAudio.js";
+import { flashAllowed } from "./motionFx.js";
 
 const FLASH_MS = 45;          // provisional
 const HITSTOP_MS = 28;        // provisional shake-pulse length, heavy hit
@@ -158,8 +159,11 @@ export function onEnemyHit(enemy, damage, { killed = false, routed = false } = {
     // (phase colors, persistent tints), then restore. The red
     // stun tint in applyDamage runs underneath: when the flash
     // ends mid-stun the enemy reads red until hitRecover, exactly
-    // as before, just with a white pop first.
-    if (!killed && enemy.active) {
+    // as before, just with a white pop first. MOTION reduced/off
+    // suppresses the white pop (motionFx.flashAllowed); the
+    // spark/damage-number/tick below still confirm the hit, and
+    // the red stun tint (state, not flash) shows through.
+    if (!killed && enemy.active && flashAllowed()) {
         enemy.setTintFill(0xffffff);
         if (enemy._flashTimer) scene.time.removeEvent(enemy._flashTimer);
         enemy._flashTimer = scene.time.delayedCall(FLASH_MS, () => {

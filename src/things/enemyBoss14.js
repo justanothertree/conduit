@@ -191,7 +191,7 @@ export default class Boss14 extends BaseEnemy {
 
     // ---------- AI ----------
     teleMs() {
-        return Math.max(600, (this.phase === 3 ? 750 : 900) * this.rateMult);
+        return Math.max(800, (this.phase === 3 ? 900 : 1000) * this.rateMult);
     }
     swingSpeed() { return (this.phase === 3 ? 620 : 540) / this.rateMult; }
     swingsPerCycle() { return this.phase === 1 ? 2 : this.phase === 2 ? 2 : 3; }
@@ -296,7 +296,7 @@ export default class Boss14 extends BaseEnemy {
                 this.setVelocity(0, 0);
                 this.mode = 'stuck';
                 const dur = this.phase === 1 ? 2200
-                    : this.phase === 2 ? 1900 : 1600;
+                    : this.phase === 2 ? 1900 : 1800;
                 this.modeUntil = now + dur;
                 this.stats.windows++;
                 this.setTexture('counterweightStuck');

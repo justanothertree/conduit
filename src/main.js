@@ -34,6 +34,12 @@ import { dailyDateFromSeed } from './things/procgen.js';
 import { fetchMap, consumeStashFlag, stashFetchedMap } from './domStuff/communityMaps.js';
 import setupChat from './domStuff/Chat.js';
 import { initMinimap } from './domStuff/minimap.js';
+import { installMotionFx } from './things/motionFx.js';
+
+// Screenshake/hit-flash setting (Esc menu MOTION entry): wrap
+// Camera shake/flash once at boot so every call site honors
+// Full/Reduced/Off without per-caller edits. Full = passthrough.
+installMotionFx(Phaser);
 
 // Level editor routing: #editor opens the DOM editor instead of
 // booting the game up front; Play boots Phaser lazily in the same

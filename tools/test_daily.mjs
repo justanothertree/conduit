@@ -82,7 +82,9 @@ assert.deepEqual(clientA, clientB,
 passed++;
 ok(clientA.seed === 'daily-2026-12-15', 'client seed from date alone');
 ok(clientA.theme.hudLine === dailyThemeForDateKey('2026-12-15').hudLine
-  && clientA.theme.lines.length === 5
+  && clientA.theme.lines.length === 6
+  && clientA.theme.finale.spawn
+    === dailyThemeForDateKey('2026-12-15').finale.spawn
   && clientA.theme.archetype.id
     === procArchetypeForDateKey('2026-12-15').id
   && clientA.theme.hudLine.includes(clientA.theme.archetype.name),
@@ -371,7 +373,7 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     'daily rush seed is namespaced per UTC date');
   const orderFor = (dateKey) => {
     const rng = seedRng(`boss-rush-daily-${dateKey}`);
-    const order = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+    const order = Array.from({ length: 21 }, (_, i) => i);
     for (let i = order.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
       [order[i], order[j]] = [order[j], order[i]];
@@ -381,8 +383,8 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
   for (const d of ['2026-12-19', '2026-12-20', '2027-01-01']) {
     const o = orderFor(d);
     ok(JSON.stringify([...o].sort((a, b) => a - b))
-      === '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17]',
-      `daily rush order ${d} is a permutation of the eighteen`);
+      === JSON.stringify(Array.from({ length: 21 }, (_, i) => i)),
+      `daily rush order ${d} is a permutation of the twenty-one`);
     ok(JSON.stringify(o) === JSON.stringify(orderFor(d)),
       `daily rush order ${d} is deterministic`);
   }
@@ -390,8 +392,8 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     !== JSON.stringify(orderFor('2026-12-20')),
     'daily rush order changes with the UTC day');
   // Provisional medal thresholds (Evan may retune/drop).
-  for (const [key, ms] of [['gold', 717000], ['silver', 1072000],
-      ['bronze', 1612000]]) {
+  for (const [key, ms] of [['gold', 873000], ['silver', 1306000],
+      ['bronze', 1963000]]) {
     ok(arenaSrc.includes(`key: '${key}', label: '${key.toUpperCase()}', maxMs: ${ms}`),
       `rush medal ${key} threshold ${ms}ms`);
   }
@@ -424,6 +426,7 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
   // consecutive days usually differ, map carries the mini-boss.
   const rosters = new Set(), surges = new Set(), minis = new Set();
   const weapons = new Set(), archetypes = new Set();
+  const finales = new Set();
   let prevHud = null, sameHud = 0, prevArch = null, sameArch = 0;
   for (let d = 0; d < 365; d++) {
     const key = new Date(Date.UTC(2027, 0, 1 + d))
@@ -434,6 +437,7 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     minis.add(theme.miniBoss.spawn);
     weapons.add(theme.featuredWeapon.key);
     archetypes.add(theme.archetype.id);
+    finales.add(theme.finale.spawn);
     if (theme.archetype.id === prevArch) sameArch++;
     prevArch = theme.archetype.id;
     ok(theme.archetype.id === procArchetypeForDateKey(key).id
@@ -445,8 +449,15 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
       const audit = auditProcMap(generateProcMap(`daily-${key}`),
         `daily-${key}`);
       ok(audit.finishElite >= 1
-        && audit.theme.miniBoss.spawn === theme.miniBoss.spawn,
-      `daily ${key} mini-encounter generated at finish gate`);
+        && audit.theme.miniBoss.spawn === theme.miniBoss.spawn
+        && audit.finale.boss === theme.finale.spawn
+        && audit.finale.optional && audit.finale.reachable
+        && audit.finale.portalPastFinish
+        && audit.restRooms === 3
+        && audit.hazardFairness.gapViolations === 0
+        && audit.enemyPlacement.crossRowAggro === 0,
+      `daily ${key} mini at finish + optional deterministic `
+      + 'finale past finish, rest beats, fair hazards');
     }
   }
   ok(rosters.size === DAILY_ROSTER_THEMES.length
@@ -454,6 +465,8 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     && weapons.size === WEAPON_DEFS.length,
   'year of dailies rotates roster/surge/mini/featured weapon');
   ok(sameHud < 30, `consecutive-day theme repeats rare (${sameHud})`);
+  ok(finales.size >= 18,
+    `year of dailies rotates finale bosses (${finales.size}/21)`);
   ok(archetypes.size === PROC_ARCHETYPES.length && sameArch === 0,
     'archetype rotates daily, all four over a year, never repeats '
     + 'on consecutive days');

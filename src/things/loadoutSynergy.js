@@ -38,6 +38,10 @@ export const SUPPORT_BUDGET_MS = 4000; // provisional, non-damage
 // itself (procs never chain procs).
 export const NON_TRIGGER_SOURCES = new Set([
     'zap', 'chain', 'voltaicarc', 'echoring', 'synergy', 'relic',
+    // Cinder Scatter outer pellets: only the centre pair counts
+    // as a direct hit, so one cone cannot arm count relics
+    // six times (scatterProjectile.js).
+    'scatterpellet',
 ]);
 
 // Pair synergies. trigger 'alternate': hit the same enemy with
@@ -124,6 +128,47 @@ export const PAIR_SYNERGIES = [
       pair: ['prismlance', 'sword'], trigger: 'alternate',
       effect: 'damage', damage: 3,
       desc: 'Alternating lance/sword hits punish for bonus damage.' },
+    // --- Milestone 2 pairs (Cinder Scatter / Snare Bloom) ---
+    { id: 'kindledsnare', name: 'Kindled Snare',
+      pair: ['cinderscatter', 'snarebloom'], trigger: 'alternate',
+      effect: 'nova', damage: 3,
+      desc: 'Alternating scatter/snare hits kindle a nova around the target.' },
+    { id: 'pointblankcross', name: 'Point-Blank Cross',
+      pair: ['cinderscatter', 'sword'], trigger: 'alternate',
+      effect: 'damage', damage: 3,
+      desc: 'Alternating scatter/sword hits cross at point blank for bonus damage.' },
+    { id: 'groundedscatter', name: 'Grounded Scatter',
+      pair: ['voltaiccoil', 'cinderscatter'], trigger: 'anchored',
+      effect: 'stun', damage: 0,
+      desc: 'Scatter hits on an anchored enemy ground the charge: long stun.' },
+    { id: 'shrapnelcone', name: 'Shrapnel Cone',
+      pair: ['echomortar', 'cinderscatter'], trigger: 'alternate',
+      effect: 'arc', damage: 3,
+      desc: 'Alternating mortar/scatter hits fling shrapnel at the nearest other enemy.' },
+    { id: 'emberreturn', name: 'Ember Return',
+      pair: ['chakram', 'cinderscatter'], trigger: 'alternate',
+      effect: 'refund', damage: 0,
+      desc: "Alternating chakram/scatter hits refund the other slot's cooldown." },
+    { id: 'wiredgarden', name: 'Wired Garden',
+      pair: ['voltaiccoil', 'snarebloom'], trigger: 'anchored',
+      effect: 'anchorPulse', damage: 3,
+      desc: 'Snare blooms on an anchored enemy force an immediate coil pulse.' },
+    { id: 'doublebloom', name: 'Double Bloom',
+      pair: ['echomortar', 'snarebloom'], trigger: 'alternate',
+      effect: 'nova', damage: 3,
+      desc: 'Alternating mortar/snare hits burst a second bloom around the target.' },
+    { id: 'gardengrapple', name: 'Garden Grapple',
+      pair: ['snarebloom', 'whip'], trigger: 'alternate',
+      effect: 'heal', damage: 0,
+      desc: 'Alternating snare/whip hits siphon 1 HP.' },
+    { id: 'pinnedlight', name: 'Pinned Light',
+      pair: ['prismlance', 'snarebloom'], trigger: 'alternate',
+      effect: 'damage', damage: 3,
+      desc: 'Alternating lance/snare hits pin the target in light for bonus damage.' },
+    { id: 'seedscatter', name: 'Seed Scatter',
+      pair: ['snarebloom', 'shurikan'], trigger: 'alternate',
+      effect: 'arc', damage: 3,
+      desc: 'Alternating snare/shurikan hits scatter seeds at the nearest other enemy.' },
 ];
 
 // Fallback for any other distinct pair, and for double-slotting
@@ -150,18 +195,19 @@ export const RELIC_SYNERGIES = [
       trigger: 'count', count: 4, effect: 'damage', damage: 3,
       desc: 'Sniper Lens: every 4th Lance/Coil/Mortar hit focuses for bonus damage.' },
     { id: 'gearcycle', name: 'Gear Cycle', relic: 'sentinelgear',
-      weapons: ['chakram', 'voltaiccoil', 'echomortar'],
+      weapons: ['chakram', 'voltaiccoil', 'echomortar',
+        'cinderscatter', 'snarebloom'],
       trigger: 'count', count: 5, effect: 'refund', damage: 0,
-      desc: "Sentinel Gear: every 5th Chakram/Coil/Mortar hit refunds the other slot's cooldown." },
+      desc: "Sentinel Gear: every 5th Chakram/Coil/Mortar/Scatter/Snare hit refunds the other slot's cooldown." },
     { id: 'floodcurrent', name: 'Flood Current',
       relic: 'floodwardenseal',
       weapons: ['voltaiccoil', 'echomortar'],
       trigger: 'alternate', effect: 'nova', damage: 2,
       desc: 'Floodwarden Seal: alternating Coil/Mortar hits surge a nova around the target.' },
     { id: 'wardensstand', name: "Warden's Stand",
-      relic: 'wardenplate', weapons: ['sword'],
+      relic: 'wardenplate', weapons: ['sword', 'cinderscatter'],
       trigger: 'count', count: 4, effect: 'heal', damage: 0,
-      desc: 'Warden Plate: every 4th sword hit restores 1 HP.' },
+      desc: 'Warden Plate: every 4th sword/scatter hit restores 1 HP.' },
     { id: 'loomreturn', name: 'Loom Return', relic: 'loomshuttle',
       weapons: ['chakram'], trigger: 'count', count: 4,
       effect: 'refund', damage: 0,
@@ -174,6 +220,27 @@ export const RELIC_SYNERGIES = [
       relic: 'echobell', weapons: ['echomortar'],
       trigger: 'count', count: 3, effect: 'nova', damage: 2,
       desc: 'Echo Bell: every 3rd mortar hit tolls a nova around the target.' },
+    // --- Milestone 2 weapon+relic synergies ---
+    { id: 'bloodrootbloom', name: 'Bloodroot Bloom',
+      relic: 'bloodrootcharm',
+      weapons: ['cinderscatter', 'snarebloom'],
+      trigger: 'kill', effect: 'nova', damage: 2,
+      desc: 'Bloodroot Charm: scatter/snare kills bloom a nova around the corpse.' },
+    { id: 'heldbreath', name: 'Held Breath',
+      relic: 'stillpointpendulum',
+      weapons: ['prismlance', 'snarebloom'],
+      trigger: 'count', count: 5, effect: 'stun', damage: 0,
+      desc: 'Stillpoint Pendulum: every 5th lance/snare hit stills the target.' },
+    { id: 'riposterhythm', name: 'Riposte Rhythm',
+      relic: 'ripostespring',
+      weapons: ['sword', 'cinderscatter'],
+      trigger: 'alternate', effect: 'refund', damage: 0,
+      desc: "Riposte Spring: alternating sword/scatter hits refund the other slot's cooldown." },
+    { id: 'forkedbarrage', name: 'Forked Barrage',
+      relic: 'forkedtongue',
+      weapons: ['shurikan', 'cinderscatter'],
+      trigger: 'count', count: 6, effect: 'arc', damage: 3,
+      desc: 'Forked Tongue: every 6th shurikan/scatter hit forks to the nearest other enemy.' },
 ];
 
 // Trigger relics (defs in relics.js; proc logic here so the
@@ -195,6 +262,23 @@ export const RELIC_TRIGGERS = [
       relic: 'thornplatesigil', trigger: 'playerHit',
       effect: 'novaSelf', damage: 3,
       desc: 'Taking a hit novas thorns around you and stuns nearby enemies.' },
+    // --- Milestone 2 trigger relics (defs in relics.js) ---
+    { id: 'bloodrootcharm', name: 'Bloodroot Charm',
+      relic: 'bloodrootcharm', trigger: 'kill',
+      effect: 'heal', damage: 0,
+      desc: 'Kills restore 1 HP.' },
+    { id: 'stillpointpendulum', name: 'Stillpoint Pendulum',
+      relic: 'stillpointpendulum', trigger: 'count', count: 7,
+      effect: 'stun', damage: 0,
+      desc: 'Every 7th direct weapon hit stills the target: long stun.' },
+    { id: 'ripostespring', name: 'Riposte Spring',
+      relic: 'ripostespring', trigger: 'playerHit',
+      effect: 'refund', damage: 0,
+      desc: "Taking a hit refunds a weapon slot's cooldown." },
+    { id: 'forkedtongue', name: 'Forked Tongue',
+      relic: 'forkedtongue', trigger: 'count', count: 8,
+      effect: 'arc', damage: 3,
+      desc: 'Every 8th direct weapon hit forks to the nearest other enemy.' },
 ];
 
 const pairKey = (a, b) => [a, b].sort().join('+');
@@ -330,18 +414,24 @@ export function evaluateHit(state, ctx) {
     return procs;
 }
 
-// Thornplate: player took a hit. Shares the damage budget.
+// Player took a hit (Thornplate nova / Riposte refund). Each
+// trigger spends its own budget class — damage procs the
+// shared damage budget, support procs the support budget —
+// so equipping both can fire both, never two damage procs.
 export function evaluatePlayerHit(state, { now, relicKeys = [] }) {
-    const def = RELIC_TRIGGERS.find(
-        (t) => t.trigger === 'playerHit'
-            && relicKeys.includes(t.relic));
-    if (!def) return [];
-    if (now - state.lastDamageProcAt < PROC_BUDGET_MS) return [];
-    state.lastDamageProcAt = now;
-    return [{
-        id: def.id, name: def.name, effect: def.effect,
-        damage: def.damage, sourceWeapon: null,
-    }];
+    const procs = [];
+    for (const def of RELIC_TRIGGERS) {
+        if (def.trigger !== 'playerHit'
+            || !relicKeys.includes(def.relic)) continue;
+        if (!budgetOk(state, def, now)) continue;
+        spendBudget(state, def, now);
+        procs.push({
+            id: def.id, name: def.name, effect: def.effect,
+            damage: Math.min(def.damage, PROC_DAMAGE_CAP),
+            sourceWeapon: null,
+        });
+    }
+    return procs;
 }
 
 // --- Loadout callouts (panel + arena lobby) ---
@@ -360,6 +450,10 @@ const RELIC_GENERIC = {
     galvanicheart: 'Galvanic Heart: kills arc to the nearest enemy.',
     overchargecell: 'Overcharge Cell: every 10th direct hit discharges bonus damage.',
     thornplatesigil: 'Thornplate Sigil: taking a hit novas thorns around you.',
+    bloodrootcharm: 'Bloodroot Charm: kills restore 1 HP.',
+    stillpointpendulum: 'Stillpoint Pendulum: every 7th direct hit stills the target.',
+    ripostespring: "Riposte Spring: taking a hit refunds a weapon slot's cooldown.",
+    forkedtongue: 'Forked Tongue: every 8th direct hit forks to another enemy.',
 };
 
 // synergyCallouts({ left, right, relicKeys }) -> string[]

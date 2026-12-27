@@ -18,8 +18,9 @@
 // enemy-side.
 import {
     createProcEngine, evaluateHit, evaluatePlayerHit,
-    pairSynergyFor, NON_TRIGGER_SOURCES,
+    pairSynergyFor, NON_TRIGGER_SOURCES, RELIC_TRIGGERS,
 } from "./loadoutSynergy.js";
+import { sanitizeRunRelics } from "./runDraft.js";
 import { equippedRelics } from "./relics.js";
 import { hasLineOfSight, spawnHitSpark } from "./combatFeel.js";
 import { playSound } from "./soundUtils.js";
@@ -37,8 +38,17 @@ function loadoutOf(scene) {
     const right = player?.rightWeapon?.name ?? null;
     const noRelics = Array.isArray(scene?.arenaModifiers)
         && scene.arenaModifiers.includes('noRelics');
+    // Run-scoped draft relics (runDraft.js) join the equipped
+    // pair for proc purposes only: they are trigger relics
+    // with no passive multipliers, so the x1.21 pair cap and
+    // the shared proc budget are unchanged, and they expire
+    // with the run (scene.runRelics, never saved). The Arena
+    // No Relics modifier suppresses them too.
     const relicKeys = noRelics ? []
-        : equippedRelics().map((r) => r.key);
+        : [...new Set([
+            ...equippedRelics().map((r) => r.key),
+            ...sanitizeRunRelics(scene?.runRelics),
+        ])] ;
     return { left, right, relicKeys };
 }
 
@@ -78,10 +88,8 @@ function executeProc(scene, proc, enemy) {
     const player = scene.player;
     const scale = player?.leftWeapon?.damageScaling?.() ?? 1;
     const dmg = proc.damage * scale;
-    const src = proc.id === 'echobell'
-        || proc.id === 'galvanicheart'
-        || proc.id === 'overchargecell'
-        || proc.id === 'thornplatesigil' ? 'relic' : 'synergy';
+    const src = RELIC_TRIGGERS.some((t) => t.id === proc.id)
+        ? 'relic' : 'synergy';
     const ex = enemy?.x ?? player?.x ?? 0;
     const ey = enemy?.y ?? player?.y ?? 0;
     switch (proc.effect) {

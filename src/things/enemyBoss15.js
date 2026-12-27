@@ -188,7 +188,7 @@ export default class Boss15 extends BaseEnemy {
 
     // ---------- AI ----------
     teleMs() {
-        return Math.max(800, (this.phase === 3 ? 950 : 1150) * this.rateMult);
+        return Math.max(950, (this.phase === 3 ? 950 : 1150) * this.rateMult);
     }
     riseMs() { return Math.max(600, (this.phase === 3 ? 750 : 950) * this.rateMult); }
     // Tide tier sequence per cycle, by phase. Never the same tier
@@ -276,7 +276,7 @@ export default class Boss15 extends BaseEnemy {
                 this.y - (this.groundTop - 84)) < 26) {
                 this.mode = 'open';
                 const dur = this.phase === 1 ? 2400
-                    : this.phase === 2 ? 2100 : 1800;
+                    : this.phase === 2 ? 2100 : 2000;
                 this.modeUntil = now + dur;
                 this.stats.windows++;
                 this.setTexture('floodwardenOpen');

@@ -567,7 +567,7 @@ export default class Boss30 extends BaseEnemy {
                 this.y - (this.groundTop - 92)) < 26) {
                 this.mode = 'open';
                 const dur = this.phase === 1 ? 2400
-                    : this.phase === 2 ? 2100 : 1800;
+                    : this.phase === 2 ? 2100 : 2000;
                 this.modeUntil = now + dur;
                 this.stats.windows++;
                 this.setTexture('examinerOpen');

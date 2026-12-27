@@ -7,6 +7,9 @@ import GameManager from "../things/GameManager.js";
 import NetworkManager from "../things/NetworkManager.js";
 import SoundUtil from "../things/soundUtils.js";
 import { openLoadout } from "../domStuff/loadoutPanel.js";
+import {
+    getMotionLevel, cycleMotionLevel,
+} from "../things/motionFx.js";
 
 // Yaya's Discord server invite — text link in the menu only, no iframe/widget.
 const DISCORD_INVITE_URL = "https://discord.gg/3bcgswDBfY";
@@ -115,7 +118,7 @@ export default class EscMenu extends Phaser.Scene {
             // neighboring hit areas overlapping (see padHit).
             // Compact rows sit 110px apart, so vertical padding can
             // grow until the hit ellipse is 44px+ at phone scale.
-            if (compact) padHit(handle, 40, 36, 'circle');
+            if (compact) padHit(handle, 40, 34, 'circle');
             else padHit(handle, 24, 6, 'circle');
             this.input.setDraggable(handle);
             handle.name = name;
@@ -127,13 +130,49 @@ export default class EscMenu extends Phaser.Scene {
             return { track, handle };
         };
 
-        const sliderYs = compact ? [350, 460, 570, 680] : [400, 450, 500, 550];
+        // Rows shifted up from [350..680]/[400..550] to free the
+        // bottom of the right column for the MOTION entry below
+        // the mic slider, with no hit-area overlap (compact:
+        // handle ellipse 98 panel px tall at 100px spacing =
+        // 44px at the 0.45 phone scale; mic hit ends 674, MOTION
+        // hit starts 688).
+        const sliderYs = compact ? [325, 425, 525, 625] : [385, 435, 485, 535];
         this.sliders = {
             master: createSlider(sliderYs[0], 'master'),
             music: createSlider(sliderYs[1], 'music'),
             voice: createSlider(sliderYs[2], 'voice'),
             mic: createSlider(sliderYs[3], 'mic'),
         };
+
+        // MOTION: screenshake/hit-flash level (Full/Reduced/Off,
+        // motionFx.js). Tap cycles + persists; default is
+        // Reduced under prefers-reduced-motion, Full otherwise,
+        // and a stored choice always wins over the OS pref.
+        // Centered under the mic slider in the right column.
+        const motionLabel = () =>
+            `MOTION: ${getMotionLevel().toUpperCase()}`;
+        this.motionEntry = this.add.text(600, compact ? 740 : 578,
+            motionLabel(), {
+                fontSize: compact ? '32px' : '20px',
+                color: '#FFFFFF',
+            }).setOrigin(0.5);
+        if (compact) padHit(this.motionEntry, 28, 36);
+        else padHit(this.motionEntry, 28, 10);
+        this.refreshMotionLabel = () => {
+            this.motionEntry.setText(motionLabel());
+            // Label width changes per level; re-pad so the whole
+            // visible label stays tappable.
+            if (compact) padHit(this.motionEntry, 28, 36);
+            else padHit(this.motionEntry, 28, 10);
+        };
+        this.motionEntry
+            .on('pointerdown', () => {
+                cycleMotionLevel();
+                this.refreshMotionLabel();
+            })
+            .on('pointerover', () => this.motionEntry.setColor('#00FF00'))
+            .on('pointerout', () => this.motionEntry.setColor('#FFFFFF'));
+        this.menuPanel.add(this.motionEntry);
 
         const donate = this.add.text(compact ? 16 : 300, compact ? 12 : 25,
             compact
@@ -219,6 +258,9 @@ export default class EscMenu extends Phaser.Scene {
                 this.scene.pause(this.gameScene);
                 this.input.enabled = true;
                 this.scene.setVisible(true);
+                // Level may have changed since create (or the
+                // stored default resolved after); show current.
+                this.refreshMotionLabel?.();
                 this.openNameInput();
                 this.openColorInput();
             } else {

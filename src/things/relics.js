@@ -2,9 +2,10 @@
 //
 // DESIGN CALLS (provisional balance, Yaya/Evan to tune):
 // * One relic per WORLD boss, guaranteed on first kill — no rematch
-//   (Pillar 2 adds four TRIGGER relics with no world boss: they
-//   are Boss Arena / Wave Survival milestone grants, provisional
-//   sourcing flagged for Evan — see the arena entries below.
+//   (Pillar 2 + Milestone 2 add eight TRIGGER relics with no
+//   world boss: they are Boss Arena / Wave Survival milestone
+//   grants, provisional sourcing flagged for Evan — see the
+//   arena entries below.
 //   Their proc logic lives in loadoutSynergy.js under the shared
 //   proc budget; they carry no passive multipliers, so the
 //   worst-pair damage cap is unchanged.)
@@ -14,7 +15,7 @@
 //   Flowline, Worlds 1, 3, 4, 5, 6, 7, 8, 9, 10, plus the 4
 //   Pillar 2 trigger relics). Portal/tower bosses (boss4-8,
 //   10-12, miniboss) drop no relic — relics mark completion.
-// * Own all 14, EQUIP at most 2 (loadout screen in the pause menu).
+// * Own all 18, EQUIP at most 2 (loadout screen in the pause menu).
 //   The cap is the build choice and keeps stacking bounded: worst
 //   case pair is Sniper Lens + Floodwarden Seal = x1.21 damage.
 // * World-relic effects are passive multipliers on EXISTING hooks
@@ -125,6 +126,37 @@ export const RELICS = [
       claim: 'Earn a Silver medal (or better) in Boss Rush to claim it',
       desc: 'Taking a hit novas thorns around you and stuns nearby enemies',
       trigger: 'playerHit' },
+    // --- Milestone 2 trigger relics (provisional sourcing) ---
+    // Same shape as the Pillar 2 four: milestone grants, no
+    // passive multipliers (worst pair stays x1.2096), proc
+    // logic in loadoutSynergy.js under the shared budget, no
+    // movement effects. They are also draftable as run-scoped
+    // picks (runDraft.js) before they are owned — the draft
+    // loan expires with the run and never writes ownership.
+    { key: 'bloodrootcharm', name: 'Bloodroot Charm',
+      world: 'Boss Arena', boss: 'Wave Survival',
+      flag: 'arenaWave15',
+      claim: 'Clear Wave Survival wave 15 to claim it',
+      desc: 'Kills restore 1 HP (shared support-proc budget)',
+      trigger: 'kill' },
+    { key: 'stillpointpendulum', name: 'Stillpoint Pendulum',
+      world: 'Boss Arena', boss: 'Boss Rush',
+      flag: 'arenaRushGold',
+      claim: 'Earn a Gold medal in Boss Rush to claim it',
+      desc: 'Every 7th direct weapon hit stills the target: long stun',
+      trigger: 'count' },
+    { key: 'ripostespring', name: 'Riposte Spring',
+      world: 'Boss Arena', boss: 'Wave Survival',
+      flag: 'arenaWave20',
+      claim: 'Clear Wave Survival wave 20 to claim it',
+      desc: "Taking a hit refunds a weapon slot's cooldown",
+      trigger: 'playerHit' },
+    { key: 'forkedtongue', name: 'Forked Tongue',
+      world: 'Boss Arena', boss: 'Custom Gauntlet',
+      flag: 'arenaCustom5',
+      claim: 'Clear a Custom Gauntlet of 5+ bosses to claim it',
+      desc: 'Every 8th direct weapon hit forks to the nearest other enemy',
+      trigger: 'count' },
 ];
 
 export { RELIC_KEYS };

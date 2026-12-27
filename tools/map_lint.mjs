@@ -11,7 +11,11 @@
 //    bosses, lasers, spikes, lava) the walking path passes.
 //    Portals that are the only way through (required) pass.
 // 3. Boss arenas on every path: blocking the standable cells
-//    around each boss must make the finish unreachable.
+//    around each boss must make the finish unreachable. A boss
+//    far from the walking spawn->finish path is an OPTIONAL
+//    finale (procgen Milestone 5 annex, portal past the
+//    finish): bypassing it is the design, so it is exempt and
+//    counted in stats.optionalBosses instead.
 //
 // Tile-graph approximation (walk / fall / jump rise<=2), same
 // movement model as the validator BFS. Not a physics sim.
@@ -326,9 +330,17 @@ export function lintMap(map, label = 'map') {
   } else {
     stats.portalRequired = true;
   }
+  stats.optionalBosses = 0;
   for (const o of objects) {
     if (!/^spawn(Boss|Miniboss)/.test(o.name)) continue;
     const [bx, by] = objTile(o);
+    const onWalkPath = walkPath?.some((i) =>
+      Math.abs((i % W) - bx) <= 8
+      && Math.abs(((i / W) | 0) - by) <= 8);
+    if (walkPath && !onWalkPath) {
+      stats.optionalBosses++;
+      continue;
+    }
     const blocked = new Set();
     for (let y = by - 8; y <= by + 8; y++) {
       for (let x = bx - 8; x <= bx + 8; x++) {

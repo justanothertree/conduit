@@ -28,6 +28,10 @@ export const PLAYMAP_KEY = 'conduit-editor-playmap';
 // before a death restart, capped.
 export const PLAYSTART_KEY = 'conduit-editor-playstart';
 export const GHOST_KEY = 'conduit-editor-ghost';
+// Last editor play-test death spot, for the editor's
+// "resume where died" start (Milestone 4). Written on death
+// in editor mode only; community runs never touch it.
+export const RESUME_KEY = 'conduit-editor-resume';
 const GHOST_CAP = 6000; // 10 minutes at 10Hz
 const TILEMAP_KEY = 'editorLevelMap';
 
@@ -369,6 +373,12 @@ export default class EditorLevel extends BaseGame {
         // the moment it reappears.
         if (!this.communityMap) {
             this.events.once('shutdown', persistGhost);
+            this.events.once('shutdown', removeDeathOverlay);
+            // Death offers retry / resume-here / return without
+            // losing edits (the editor closure never left memory;
+            // the map stash is untouched by dying). Player is
+            // rebuilt per create(), so hook this instance.
+            this.player?.once?.('playerdied', () => this._onEditorDeath());
         }
         // Death/respawn restarts the scene and setupRaceTimer zeroed
         // the clock; put back the elapsed run time so dying costs
@@ -444,6 +454,51 @@ export default class EditorLevel extends BaseGame {
                     && banner.textContent === message) banner.remove();
             }, timeoutMs);
         }
+    }
+
+    // Editor play-test death: record the resume spot and offer
+    // touch-first choices. Retry = the R respawn (checkpoint /
+    // spawn, clean-attempt rules unchanged). Resume here =
+    // restart at the death spot (cursor-start rules: never a
+    // clean publish attempt). Return = snap back to the exact
+    // edit state (selection/camera/undo intact in the editor).
+    _onEditorDeath() {
+        if (this.communityMap || !this.player) return;
+        const spot = {
+            x: Math.round(this.player.x),
+            y: Math.round(this.player.y),
+            at: Date.now(),
+        };
+        try {
+            localStorage.setItem(RESUME_KEY, JSON.stringify(spot));
+        } catch { /* resume is a nicety */ }
+        showDeathOverlay({
+            onRetry: () => {
+                removeDeathOverlay();
+                this.player?.respawnPlayer?.();
+            },
+            onResume: () => {
+                removeDeathOverlay();
+                try {
+                    localStorage.setItem(PLAYSTART_KEY, JSON.stringify({
+                        x: spot.x, y: spot.y,
+                        fromCursor: true, fresh: false, resume: true,
+                        at: Date.now(),
+                    }));
+                } catch { /* fall through to plain respawn */ }
+                // respawnPlayer resets health + restarts the
+                // scene; create() consumes the play-start above
+                // and drops the player back at the death spot
+                // (clearance-nudged, never embedded).
+                this.player?.respawnPlayer?.();
+            },
+            onReturn: () => {
+                removeDeathOverlay();
+                if (backToEditor) backToEditor();
+                else window.location.href =
+                    window.location.pathname + '#editor';
+            },
+        });
     }
 
     // Finish line reached in community mode (finishLine.js routes
@@ -549,6 +604,61 @@ export default class EditorLevel extends BaseGame {
     }
 }
 
+// Death overlay (editor play-test only): bottom-centre DOM
+// card, 44px+ touch buttons, safe-area aware. Text is fixed
+// strings via textContent — no user text enters it.
+function removeDeathOverlay() {
+    document.getElementById('editor-death-overlay')?.remove();
+}
+function showDeathOverlay({ onRetry, onResume, onReturn }) {
+    removeDeathOverlay();
+    const card = document.createElement('div');
+    card.id = 'editor-death-overlay';
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', 'You died in play-test');
+    card.style.cssText = [
+        'position:fixed',
+        'left:50%', 'transform:translateX(-50%)',
+        'bottom:calc(env(safe-area-inset-bottom, 0px) + 14px)',
+        'z-index:100003',
+        'width:min(430px, 94vw)', 'box-sizing:border-box',
+        'padding:12px',
+        'background:rgba(20,20,32,.94)',
+        'border:2px solid #f87171', 'border-radius:12px',
+        'color:#fff', 'font:600 15px system-ui, sans-serif',
+        'text-align:center',
+    ].join(';');
+    const title = document.createElement('div');
+    title.textContent = 'You died — your edits are safe in the editor.';
+    title.style.cssText = 'margin-bottom:10px';
+    card.appendChild(title);
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
+    const mk = (label, fn, primary = false) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = label;
+        btn.style.cssText = [
+            'flex:1 1 110px', 'min-height:48px',
+            'padding:10px 12px',
+            'font:700 15px system-ui, sans-serif',
+            'color:#fff',
+            `background:${primary ? '#166534' : '#2a2a3d'}`,
+            `border:2px solid ${primary ? '#4ade80' : '#66ffee'}`,
+            'border-radius:10px', 'cursor:pointer',
+            'touch-action:manipulation',
+        ].join(';');
+        btn.addEventListener('click', fn);
+        row.appendChild(btn);
+        return btn;
+    };
+    mk('↻ Retry (R)', onRetry, true);
+    mk('▶ Resume here', onResume);
+    mk('← Editor (P)', onReturn);
+    card.appendChild(row);
+    document.body.appendChild(card);
+}
+
 // DOM corner buttons over the play-test / community run. Plain DOM
 // (not Phaser) so they stay tappable above the canvas and touch
 // controls; 44px+ targets, safe-area aware.
@@ -600,6 +710,7 @@ export function installBackToEditorButton(onBack = null) {
     }
 }
 export function removeBackToEditorButton() {
+    removeDeathOverlay();
     document.getElementById('editor-back-btn')?.remove();
     document.getElementById('editor-clear-banner')?.remove();
     backToEditor = null;
