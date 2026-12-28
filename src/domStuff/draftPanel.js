@@ -7,7 +7,10 @@
 // 360-390px portrait or short landscape viewport. Escape
 // semantics belong to the caller (wave host auto-picks the
 // first card so the run never strands; procgen auto-picks
-// too — a draft point must never soft-lock a run).
+// too — a draft point must never soft-lock a run). Number
+// keys pick too (1 = first card, …): Tab+Enter already works
+// via the modal trap, but a draft is a three-way choice and
+// one keypress is the keyboard path players expect.
 import { activateModal, closeModalById } from "./domPanels.js";
 
 // showDraftPanel({ id, ariaLabel, title, sub, cards, canPick,
@@ -57,13 +60,17 @@ export function showDraftPanel({ id, ariaLabel, title, sub,
     const grid = document.createElement('div');
     grid.style.cssText = 'display:grid;gap:8px;'
         + 'grid-template-columns:repeat(auto-fit,minmax(150px,1fr))';
-    for (const card of cards) {
+    cards.forEach((card, i) => {
         const el = document.createElement('button');
         el.type = 'button';
         el.className = 'wave-draft-card';
         el.dataset.perkKey = card.key;
         el.disabled = !canPick;
-        el.textContent = `${card.icon} ${card.name}\n${card.desc}`
+        if (canPick && i < 9) {
+            el.setAttribute('aria-keyshortcuts', String(i + 1));
+        }
+        el.textContent = `${canPick && i < 9 ? `[${i + 1}] ` : ''}`
+            + `${card.icon} ${card.name}\n${card.desc}`
             + (card.foot ? `\n(${card.foot})` : '');
         el.style.cssText = [
             'min-height:110px', 'padding:12px',
@@ -79,6 +86,23 @@ export function showDraftPanel({ id, ariaLabel, title, sub,
             el.addEventListener('click', () => onPick?.(card.key));
         }
         grid.appendChild(el);
+    });
+    if (canPick) {
+        // Listener lives on the panel element, so it dies with
+        // the panel on every close path — no document-level
+        // handler to leak or to fire behind another modal.
+        // Focus stays inside via the modal Tab trap, so
+        // keydowns bubble here from the panel or a card.
+        panel.addEventListener('keydown', (e) => {
+            if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+            if (e.target.matches?.(
+                'input, select, textarea, [contenteditable]')) return;
+            const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+            const card = m && cards[Number(m[1]) - 1];
+            if (!card) return;
+            e.preventDefault();
+            onPick?.(card.key);
+        });
     }
     panel.appendChild(grid);
     if (footer) {

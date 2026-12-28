@@ -3445,6 +3445,12 @@ export function initEditor() {
             return;
         }
         if (e.target.matches?.('input, select, textarea')) return;
+        // Ctrl/Cmd combos belong to the browser except the four
+        // handled below (C/V/Z/Y): without this, Ctrl+F flipped
+        // the selection while opening Find and Ctrl+P started a
+        // playtest while opening Print.
+        if ((e.ctrlKey || e.metaKey)
+            && !['KeyC', 'KeyV', 'KeyZ', 'KeyY'].includes(e.code)) return;
         if (e.code === 'Escape' && wirePending) {
             wirePending = null;
             refreshButtons();

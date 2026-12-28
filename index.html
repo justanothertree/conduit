@@ -179,14 +179,22 @@
     /* Arena DOM (menu / draft / breakdown / dummy HUD / Arena
        button) is inline-styled with no stylesheet of its own, so
        it missed the gold keyboard-focus ring every panel CSS file
-       gives its controls. Same treatment here. */
+       gives its controls. Same treatment here. The procgen draft
+       panel (same shared card UI, different id) and every other
+       inline-styled button — corner Home/Restart/Editor buttons,
+       the editor death overlay, the map-load error's Go Home —
+       ride the same rule via .conduit-inline-btn so a new inline
+       button only needs the class, not a new selector here. */
     #boss-arena-menu button:focus-visible,
     #boss-arena-menu:focus-visible,
     #wave-draft-panel button:focus-visible,
     #wave-draft-panel:focus-visible,
+    #proc-draft-panel button:focus-visible,
+    #proc-draft-panel:focus-visible,
     #boss-arena-breakdown button:focus-visible,
     #training-dummy-reset:focus-visible,
-    #boss-arena-menubtn:focus-visible {
+    #boss-arena-menubtn:focus-visible,
+    .conduit-inline-btn:focus-visible {
       outline: 3px solid #ffd76a;
       outline-offset: 2px;
     }

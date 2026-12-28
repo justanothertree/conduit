@@ -590,6 +590,7 @@ function cornerButton(id, label, top, onClick) {
     const btn = document.createElement('button');
     btn.id = id;
     btn.type = 'button';
+    btn.className = 'conduit-inline-btn';
     btn.textContent = label;
     btn.style.cssText = [
         'position:fixed',

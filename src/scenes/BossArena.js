@@ -326,8 +326,11 @@ function clearReadyState() {
 
 function fmtMs(ms) {
     if (!Number.isFinite(ms) || ms <= 0) return '--:--';
-    const s = ms / 1000;
-    return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+    // Round to tenths once, then split: splitting first let
+    // 59,960ms render as 0:60.0.
+    const tenths = Math.round(ms / 100);
+    return `${Math.floor(tenths / 600)}:`
+        + `${((tenths % 600) / 10).toFixed(1).padStart(4, '0')}`;
 }
 
 // Generic arena geometry, generated like ProceduralLevel's map so
@@ -1903,6 +1906,13 @@ export default class BossArena extends BaseGame {
                     && run?.mode === 'wave' && run.draftOffer) {
                     this.pickDraft(run.draftOffer[0]);
                 }
+                // Guest Escape (or a failed auto-pick) closes
+                // the panel without hideDraft running, so the
+                // reading-the-cards invulnerability would stay
+                // on while the guest is back in control waiting
+                // for the host. A landed pick already cleared
+                // it via hideDraft; clearing again is harmless.
+                if (this.player) this.player._pickPanelInvuln = false;
             },
             footer: `Active: ${this.perkSummaryText()}`,
         });
@@ -4069,7 +4079,6 @@ export default class BossArena extends BaseGame {
             // precedent below: aria-disabled, stays focusable).
             if (pos < 0 && selectedPlaylist.length >= 5) {
                 b.setAttribute('aria-disabled', 'true');
-                b.style.opacity = '0.55';
             }
             b.style.cssText = [
                 'min-height:48px', 'padding:8px 6px',
@@ -4080,6 +4089,12 @@ export default class BossArena extends BaseGame {
                 'border-radius:10px', 'cursor:pointer',
                 'touch-action:manipulation', 'overflow-wrap:anywhere',
             ].join(';');
+            // After cssText, which replaces the whole inline
+            // style — setting opacity before it was wiped, so
+            // full-playlist bosses never actually dimmed.
+            if (pos < 0 && selectedPlaylist.length >= 5) {
+                b.style.opacity = '0.55';
+            }
             b.addEventListener('click', () => {
                 const at = selectedPlaylist.indexOf(i);
                 if (at >= 0) selectedPlaylist.splice(at, 1);

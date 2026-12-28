@@ -280,11 +280,14 @@ export class PbGhostSession {
                 y: this.stored.y,
                 f: this.stored.f,
             };
-            const secs = this.stored.timeMs / 1000;
+            // Tenths-first split, same as fmtMs: 59,960ms is
+            // PB 1:00.0, never PB 0:60.0.
+            const tenths = Math.round(this.stored.timeMs / 100);
             this.ghost = new this.Ghost(this.scene, run, {
                 clock: this.clock,
-                label: `PB ${Math.floor(secs / 60)}:`
-                    + `${(secs % 60).toFixed(1).padStart(4, '0')}`,
+                label: `PB ${Math.floor(tenths / 600)}:`
+                    + `${((tenths % 600) / 10).toFixed(1)
+                        .padStart(4, '0')}`,
             });
             // Visual-only marker for tests/audits: a plain
             // container, no physics body, no netId, never in

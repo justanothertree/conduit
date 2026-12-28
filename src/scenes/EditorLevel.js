@@ -654,6 +654,7 @@ function showDeathOverlay({ onRetry, onResume, onReturn }) {
     const mk = (label, fn, primary = false) => {
         const btn = document.createElement('button');
         btn.type = 'button';
+        btn.className = 'conduit-inline-btn';
         btn.textContent = label;
         btn.style.cssText = [
             'flex:1 1 110px', 'min-height:48px',
@@ -684,6 +685,7 @@ function cornerButton(id, label, top, onClick) {
     const btn = document.createElement('button');
     btn.id = id;
     btn.type = 'button';
+    btn.className = 'conduit-inline-btn';
     btn.textContent = label;
     btn.style.cssText = [
         'position:fixed',
@@ -720,6 +722,7 @@ export function installBackToEditorButton(onBack = null) {
         installBackToEditorButton._keyWired = true;
         window.addEventListener('keydown', (e) => {
             if (e.code !== 'KeyP' || e.repeat) return;
+            if (e.ctrlKey || e.metaKey) return; // Ctrl+P = Print
             if (e.target.matches?.('input, select, textarea')) return;
             if (!document.getElementById('editor-back-btn')) return;
             if (backToEditor) backToEditor();

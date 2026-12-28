@@ -187,6 +187,7 @@ if (!isEditor && !communityCode) {
         msg.textContent = err.message;
         const home = document.createElement('button');
         home.type = 'button';
+        home.className = 'conduit-inline-btn';
         home.textContent = 'Go Home';
         home.style.cssText = 'min-height:48px;padding:10px 20px;'
           + 'font:700 15px system-ui,sans-serif;color:#fff;'

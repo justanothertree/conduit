@@ -217,12 +217,30 @@ try {
     const angle0 = coin.angle;
     coin.hit(scene.player, 1, { x: 0, y: -1500 });
     const playingAfterHit = coin.spinTween?.isPlaying() === true;
-    await sleep(900);
-    const spunDeg = coin.angle - angle0;
+    // Poll the spin instead of one fixed 900ms wall sample:
+    // under headless load scene time lags wall time (same
+    // effect the upright poll below already handles), so a
+    // single sample can read angle unchanged (spunDeg 0 with
+    // playingAfterHit/resettled/upright all green) even
+    // though the coin spins and re-settles. Track the largest
+    // excursion from the rest angle until it re-settles; the
+    // upright rest angle is a multiple of 360, so the final
+    // angle alone can't prove the spin happened.
+    let maxSpunDeg = 0;
+    const sampleSpin = () => {
+      maxSpunDeg = Math.max(maxSpunDeg,
+        Math.abs(coin.angle - angle0));
+    };
+    for (let i = 0; i < 30 && maxSpunDeg <= 30; i++) {
+      await sleep(200);
+      sampleSpin();
+    }
     const t0 = scene.time.now;
     while (!coin.settled && scene.time.now - t0 < 8000) {
       await sleep(200);
+      sampleSpin();
     }
+    const spunDeg = maxSpunDeg;
     // Upright tween is 180ms of scene time; under headless
     // load scene time lags wall time, so poll for upright
     // (observed upright=false at a fixed 400ms wall sample
@@ -1468,8 +1486,20 @@ try {
       && saveAfterKill.flags.bestiary.noHit?.boss9 === true;
     const bestiaryBtn = [...document.querySelectorAll('#boss-arena-menu button')]
       .find((b) => b.textContent === 'BESTIARY');
+    // Poll, don't fixed-sleep: under headless load a 100-200ms
+    // wall sleep can sample before the panel/search/close
+    // lands (observed FAIL with no sub-condition named). The
+    // assertions below are unchanged; only the waiting and
+    // the failure diag are new.
+    const waitFor = async (fn) => {
+      for (let i = 0; i < 50; i++) {
+        if (fn()) return true;
+        await sleep(100);
+      }
+      return fn();
+    };
     bestiaryBtn?.click();
-    await sleep(200);
+    await waitFor(() => document.getElementById('bestiary-panel'));
     const bestPanel = document.getElementById('bestiary-panel');
     const bestRows = bestPanel?.querySelectorAll('[data-bestiary-key]').length ?? 0;
     const bestSearch = bestPanel?.querySelector('input[type="search"]');
@@ -1477,7 +1507,8 @@ try {
       bestSearch.value = 'clockwright';
       bestSearch.dispatchEvent(new Event('input', { bubbles: true }));
     }
-    await sleep(100);
+    await waitFor(() => (bestPanel
+      ?.querySelectorAll('[data-bestiary-key]').length ?? 0) === 1);
     const bestFiltered = bestPanel
       ?.querySelectorAll('[data-bestiary-key]').length ?? 0;
     const bestFilteredKey = bestPanel
@@ -1489,22 +1520,24 @@ try {
     // (and only it), like every other DOM panel — outside
     // clicks must not reach the menu / Hub row beside it.
     bestiaryBtn?.click();
-    await sleep(150);
+    await waitFor(() => document
+      .querySelector('#bestiary-panel .be-backdrop'));
     document.querySelector('#bestiary-panel .be-backdrop')?.click();
-    await sleep(100);
+    await waitFor(() => !document.getElementById('bestiary-panel'));
     const bestiaryBackdropOk = !document.getElementById('bestiary-panel')
       && !!document.getElementById('boss-arena-menu');
     // A fight starting under an open Bestiary (host pick, guest
     // sync) takes it down with the menu — left up, its
     // DOM_PANEL_IDS membership would gate input mid-fight.
     bestiaryBtn?.click();
-    await sleep(150);
+    await waitFor(() => document.getElementById('bestiary-panel'));
     scene.hideMenu();
-    await sleep(100);
+    await waitFor(() => !document.getElementById('bestiary-panel')
+      && !document.getElementById('boss-arena-menu'));
     const bestiaryHideMenuOk = !document.getElementById('bestiary-panel')
       && !document.getElementById('boss-arena-menu');
     scene.showMenu();
-    await sleep(150);
+    await waitFor(() => document.getElementById('boss-arena-menu'));
     const bestiaryPanelOk = !!bestPanel && bestRows === 70
       && bestFiltered === 1 && bestFilteredKey === 'boss20'
       && bestiaryBackdropOk && bestiaryHideMenuOk
@@ -1513,6 +1546,14 @@ try {
       // its weakness callout; header shows mastery counts.
       && bestPanel.textContent.includes('Mastery')
       && bestPanel.textContent.includes('Weakness:');
+    const bestiaryDiag = JSON.stringify({
+      panel: !!bestPanel, rows: bestRows,
+      filtered: bestFiltered, filteredKey: bestFilteredKey,
+      backdropOk: bestiaryBackdropOk, hideMenuOk: bestiaryHideMenuOk,
+      menuBack: !!document.getElementById('boss-arena-menu'),
+      mastery: !!bestPanel?.textContent.includes('Mastery'),
+      weakness: !!bestPanel?.textContent.includes('Weakness:'),
+    });
     // PB ghost PB-only replace: a slower Sniper clear races
     // the stored shadow but must not overwrite it; mid-run
     // (partial) the store is untouched too.
@@ -3342,7 +3383,7 @@ try {
       galeChannel, galeReleased, haloOrbit, haloToggle,
       galeHaloDiag,
       freshAfterDeathHome, resumedAfterDeath,
-      freshAfterAliveHome, bestiaryRecord, bestiaryPanelOk, waveOk,
+      freshAfterAliveHome, bestiaryRecord, bestiaryPanelOk, bestiaryDiag, waveOk,
       draftOk, perkEffects, perkDiag, cadenceDefs, minibossWave, perksExpired,
       masteryModsLocked,
       best: save.flags?.bossRushBestMs ?? 0,
@@ -3359,7 +3400,7 @@ try {
       ['pb ghost slower clear never overwrites', ba.pbGhostSlowerKept],
       ['pb ghost corrupt store degrades + toggle rewrites valid record', ba.pbGhostCorruptGuard],
       ['bestiary records practice kill + fastest + no-hit', ba.bestiaryRecord],
-      ['bestiary panel 70 entries, search filters, Esc closes top only', ba.bestiaryPanelOk],
+      [`bestiary panel 70 entries, search filters, Esc closes top only (${ba.bestiaryDiag})`, ba.bestiaryPanelOk],
       ['wave survival: no modifier leak (incl. death restart), spawns, clears to wave 2, PB + kill credit saved', ba.waveOk],
       ['draft pick: 3 cards between waves, perk HUD + draft counter, modifier-free', ba.draftOk],
       [`perk effects: shield-on-kill/absorb, boss-buster x1.3, turret pulse (${ba.perkDiag})`, ba.perkEffects],
