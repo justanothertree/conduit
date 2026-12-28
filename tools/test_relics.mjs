@@ -121,10 +121,10 @@ check('no scene: active (boss-card roll path)', R.relicCardLuck() === 0
 // --- every relic def is movement-free by construction ---
 check('no relic carries movement fields', R.RELICS.every((r) =>
     !('speed' in r) && !('jump' in r) && !('dash' in r) && !('gravity' in r)));
-check('18 relics, unique keys/flags',
-    R.RELICS.length === 18
-    && new Set(R.RELICS.map((r) => r.key)).size === 18
-    && new Set(R.RELICS.map((r) => r.flag)).size === 18);
+check('22 relics, unique keys/flags',
+    R.RELICS.length === 22
+    && new Set(R.RELICS.map((r) => r.key)).size === 22
+    && new Set(R.RELICS.map((r) => r.flag)).size === 22);
 // Pillar 2 trigger relics: Arena/Wave milestone grants, no
 // passive multipliers (cap untouched), claim text for the panel.
 loadSave(base());
@@ -134,7 +134,11 @@ for (const [flag, key] of [['arenaWave5', 'galvanicheart'],
     ['arenaWave15', 'bloodrootcharm'],
     ['arenaRushGold', 'stillpointpendulum'],
     ['arenaWave20', 'ripostespring'],
-    ['arenaCustom5', 'forkedtongue']]) {
+    ['arenaCustom5', 'forkedtongue'],
+    ['arenaWave25', 'crosswindvane'],
+    ['arenaCoopClear', 'haloreliquary'],
+    ['arenaRandom5', 'counterbell'],
+    ['arenaCustom8', 'groundingknot']]) {
     const def = R.grantRelicForFlag(flag);
     check(`milestone ${flag} grants ${key}`,
         def?.key === key && R.ownsRelic(key)
@@ -145,10 +149,14 @@ for (const [flag, key] of [['arenaWave5', 'galvanicheart'],
 }
 // Milestone flags survive save -> load (both GameManager lists).
 loadSave({ ...base(), flags: { arenaWave5: true, arenaRushSilver: true,
-    arenaWave15: true, arenaCustom5: true } });
+    arenaWave15: true, arenaCustom5: true,
+    arenaWave25: true, arenaCoopClear: true,
+    arenaRandom5: true, arenaCustom8: true } });
 check('milestone flags derive ownership after reload',
     R.ownsRelic('galvanicheart') && R.ownsRelic('thornplatesigil')
     && R.ownsRelic('bloodrootcharm') && R.ownsRelic('forkedtongue')
+    && R.ownsRelic('crosswindvane') && R.ownsRelic('haloreliquary')
+    && R.ownsRelic('counterbell') && R.ownsRelic('groundingknot')
     && !R.ownsRelic('echobell'));
 check('World 8 relic grants on boss16 first kill',
     R.grantRelicForFlag('boss16RewardPaid')?.key === 'bellwrightchime'
@@ -226,17 +234,28 @@ check('campaign scene still active after daily check',
     check('synergy: no relics, no cap claim',
         !synergyCallouts({ left: 'sword', right: 'whip' })
             .some((l) => l.includes('x1.21')));
-    check('weapon defs include scatter + snare (10 weapons)',
-        WEAPON_DEFS.length === 10
-        && WEAPON_DEFS.some((w) => w.key === 'cinderscatter')
-        && WEAPON_DEFS.some((w) => w.key === 'snarebloom'));
-    check('curated pair synergies cover new weapons (29)',
-        SY.PAIR_SYNERGIES.length === 29
+    // Weapon count verdict (Milestone D): 12 equippable
+    // left/right weapons; the Aura Zap is a separate aura
+    // slot, never in WEAPON_DEFS — 13 weapon systems total.
+    // The old 10-vs-11 ambiguity was 10 equippable + zap.
+    check('weapon defs include gale + halo (12 weapons)',
+        WEAPON_DEFS.length === 12
+        && WEAPON_DEFS.some((w) => w.key === 'galefan')
+        && WEAPON_DEFS.some((w) => w.key === 'moonhalo')
+        && !WEAPON_DEFS.some((w) => w.key === 'zap'));
+    check('curated pair synergies cover new weapons (41)',
+        SY.PAIR_SYNERGIES.length === 41
         && SY.pairSynergyFor('cinderscatter', 'snarebloom').id
             === 'kindledsnare'
         && SY.pairSynergyFor('voltaiccoil', 'snarebloom').id
             === 'wiredgarden'
         && SY.pairSynergyFor('cinderscatter', 'darkorb').id
+            === 'alternatingrhythm'
+        && SY.pairSynergyFor('galefan', 'moonhalo').id
+            === 'crosswindhalo'
+        && SY.pairSynergyFor('voltaiccoil', 'moonhalo').id
+            === 'lunarconduit'
+        && SY.pairSynergyFor('galefan', 'darkorb').id
             === 'alternatingrhythm');
     // No synergy/trigger touches movement by construction.
     check('no synergy/trigger carries movement fields',
@@ -383,6 +402,66 @@ check('wave perks inert outside wave runs (relic cap intact)',
             relicKeys: ['bloodrootcharm'] }).length === 0);
 }
 
+// Milestone D trigger relics in the proc engine.
+{
+    // Crosswind Vane: alternate-slot arc (pair synergy is
+    // the fallback here; the vane spends the shared budget
+    // first or the fallback does — exactly one damage proc).
+    const e = SY.createProcEngine();
+    SY.evaluateHit(e, { now: 0, source: 'galefan', enemy: 'd',
+        left: 'galefan', right: 'darkorb',
+        relicKeys: ['crosswindvane'] });
+    const alt = SY.evaluateHit(e, { now: 500,
+        source: 'darkorb', enemy: 'd', left: 'galefan',
+        right: 'darkorb', relicKeys: ['crosswindvane'] });
+    check('engine: crosswind vane arcs on alternating slots',
+        alt.length === 1
+        && alt.some((p) => p.effect === 'arc'
+            || p.id === 'alternatingrhythm'));
+    const kill = SY.evaluateHit(SY.createProcEngine(), {
+        now: 0, source: 'moonhalo', enemy: 'd', killed: true,
+        left: 'moonhalo', right: 'sword',
+        relicKeys: ['haloreliquary'] });
+    check('engine: halo reliquary novas on kill (+ tithe heal)',
+        kill.some((p) => p.id === 'haloreliquary'
+            && p.effect === 'nova' && p.damage === 2)
+        && kill.some((p) => p.id === 'moonlittithe'
+            && p.effect === 'heal'));
+    const bell = SY.evaluatePlayerHit(SY.createProcEngine(),
+        { now: 0, relicKeys: ['counterbell'] });
+    check('engine: counterbell stun-novas on player hit, 0 dmg',
+        bell.length === 1 && bell[0].effect === 'novaSelf'
+        && bell[0].damage === 0);
+    const anchored = SY.evaluateHit(SY.createProcEngine(), {
+        now: 0, source: 'sword', enemy: 'd', anchored: true,
+        left: 'voltaiccoil', right: 'sword',
+        relicKeys: ['groundingknot'] });
+    check('engine: grounding knot forces pulse on anchored hit',
+        anchored.some((p) => p.id === 'groundingknot'
+            && p.effect === 'anchorPulse'));
+    check('engine: gale/halo secondary ticks never count/proc',
+        SY.evaluateHit(SY.createProcEngine(), {
+            now: 0, source: 'galefantick', enemy: 'd',
+            killed: true, left: 'galefan', right: 'moonhalo',
+            relicKeys: ['haloreliquary'] }).length === 0
+        && SY.evaluateHit(SY.createProcEngine(), {
+            now: 0, source: 'moonhalotick', enemy: 'd',
+            killed: true, left: 'galefan', right: 'moonhalo',
+            relicKeys: ['haloreliquary'] }).length === 0);
+    // New relics carry no flat stats / movement fields.
+    check('milestone D relics are trigger-only, no flat stats',
+        ['crosswindvane', 'haloreliquary', 'counterbell',
+            'groundingknot'].every((k) => {
+            const def = R.RELICS.find((r) => r.key === k);
+            return def && def.dmg === undefined
+                && def.cd === undefined
+                && def.taken === undefined
+                && def.maxHp === undefined
+                && def.money === undefined
+                && typeof def.claim === 'string';
+        }));
+}
+
 // Run draft (Milestone 2): offers, exclusions, wave hand,
 // pick application, sanitize.
 {
@@ -438,7 +517,7 @@ check('wave perks inert outside wave runs (relic cap intact)',
         && JSON.stringify(RD.sanitizeRunRelics('echobell'))
             === '[]');
     check('draft pool is trigger-only (no passive stacking)',
-        RD.TRIGGER_RELIC_KEYS.length === 8
+        RD.TRIGGER_RELIC_KEYS.length === 12
         && RD.TRIGGER_RELIC_KEYS.every((k) => {
             const def = R.RELICS.find((r) => r.key === k);
             return def && def.dmg === undefined

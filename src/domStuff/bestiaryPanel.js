@@ -85,6 +85,13 @@ const ICON_PATHS = {
     cartographer: 'M6 16c8-6 28-6 36 0l-4 6H10z M16 10h16v8H16z M12 28h24v14H12z M24 30v10M18 35h12',
     archivist: 'M12 8h24v8H12z M10 18h28v8H10z M12 28h24v8H12z M14 38h20v6H14z',
     prismarch: 'M24 2l18 26-18 18L6 28z M24 2v44M6 28h36',
+    gimbal: 'M24 4a20 20 0 1 0 0 40 20 20 0 0 0 0-40z M24 12a12 12 0 1 0 0 24 12 12 0 0 0 0-24z M21 21h6v6h-6z',
+    plumb: 'M22 2h4v14h-4z M12 16h24l-12 30z',
+    trestle: 'M24 4l18 40h-8L24 24 14 44H6z M12 30h24v5H12z',
+    abacus: 'M8 4h6v40H8z M34 4h6v40h-6z M8 4h32v6H8z M8 38h32v6H8z M16 16a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M26 16a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M21 26a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
+    harrow: 'M6 8l22 18-4 6L8 16z M4 34h40v6H4z M8 40l4 6 4-6M20 40l4 6 4-6M32 40l4 6 4-6',
+    sievewright: 'M24 3a21 21 0 1 0 0 42 21 21 0 0 0 0-42z M14 10h4v28h-4z M30 10h4v28h-4z M10 18h28v4H10z M10 28h28v4H10z',
+    anchorwright: 'M21 2h6v8h-6z M8 12h32v6H8z M21 12h6v22h-6z M6 24l8 4-4 10c6 6 22 6 28 0l-4-10 8-4-2 14c-8 10-24 10-32 0z',
 };
 
 function silhouette(entry, felled) {

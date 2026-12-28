@@ -5,10 +5,11 @@
 // covered types. Pure JS — no Phaser, no DOM — so the editor
 // (which boots without the game) and node tests can import it.
 //
-// Exact coverage: the five Milestone-1 snap enemies
-// (kite/anvil/metronome/prism/urchin, via _snapEnemy.js) and
-// the three Milestone-1 rect bosses (boss31/32/33, via
-// _rectBoss.js). Their classes delegate rectsFor()/timing
+// Exact coverage: the snap enemies (kite/anvil/metronome/
+// prism/urchin + Milestone-C gimbal/plumb/trestle/abacus, via
+// _snapEnemy.js) and the rect bosses (boss31/32/33 +
+// Milestone-C boss34/35/36, via _rectBoss.js). Their classes
+// delegate rectsFor()/timing
 // statics to the tables below — edit a number here and the
 // game and the preview move together.
 //
@@ -76,9 +77,49 @@ export const SNAP_TELEGRAPHS = {
             rect(h.x + 72, h.x + 235, h.y - 6, h.y + 48),
         ],
     },
+    // Milestone C snap enemies. Gimbal/plumb lock on the
+    // player (inverse verbs: hold the centre / stay grounded);
+    // trestle/abacus lock on themselves + facing.
+    gimbal: {
+        label: 'Gimbal', color: '#facc15', colorNum: 0xfacc15,
+        verb: 'Corner brackets snap around you — hold the centre',
+        windupMs: 900, snapMs: 450, recoilMs: 1500,
+        lockOn: 'player',
+        rects: (h) => [-1, 1].flatMap((sx) => [-1, 1].map((sy) =>
+            rect(h.x + sx * 118 - 46, h.x + sx * 118 + 46,
+                h.y + sy * 118 - 46, h.y + sy * 118 + 46))),
+    },
+    plumb: {
+        label: 'Plumb', color: '#e2e8f0', colorNum: 0xe2e8f0,
+        verb: 'Plumb column hangs over you — stay grounded',
+        windupMs: 850, snapMs: 500, recoilMs: 1400,
+        lockOn: 'player',
+        rects: (h) => [rect(h.x - 46, h.x + 46, h.y - 350, h.y - 132)],
+    },
+    trestle: {
+        label: 'Trestle', color: '#fb923c', colorNum: 0xfb923c,
+        verb: 'A-frame legs + top bar — hug the centre, do not jump',
+        windupMs: 950, snapMs: 500, recoilMs: 1700,
+        lockOn: 'self',
+        rects: (h) => [
+            rect(h.x - 196, h.x - 112, h.y - 6, h.y + 48),
+            rect(h.x + 112, h.x + 196, h.y - 6, h.y + 48),
+            rect(h.x - 196, h.x + 196, h.y - 218, h.y - 156),
+        ],
+    },
+    abacus: {
+        label: 'Abacus', color: '#4ade80', colorNum: 0x4ade80,
+        verb: 'Three bead columns ahead — stay behind or thread gaps',
+        windupMs: 900, snapMs: 450, recoilMs: 1500,
+        lockOn: 'self',
+        rects: (h) => [112, 238, 364].map((d) => {
+            const cx = h.x + h.dir * d;
+            return rect(cx - 32, cx + 32, h.y - 202, h.y + 48);
+        }),
+    },
 };
 
-// ---------- rect bosses 31-33 (exact) ----------
+// ---------- rect bosses 31-36 (exact) ----------
 // arena = {left, right, ceilingY, groundTop} in world px (the
 // runtime derives these from the room via _bossKit.computeArena;
 // the editor approximates the room around the spawner and says
@@ -113,6 +154,63 @@ export function prismarchDiamonds(arena, code) {
     }));
 }
 
+// Milestone C rect bosses. Harrow furrows are parallelograms
+// (kind 'polygon', pts exact; cx/shift/top/ground carry the
+// judge maths), Sievewright is a rect lattice, Anchorwright
+// discs are circles. Phase 3 adds a second pattern code at
+// runtime (crossed furrows / extra lattice uprights / centre
+// disc) — codes 3+ below encode those phase-3 variants so the
+// preview can cycle them too.
+export function harrowFurrows(arena, code) {
+    const dir = code % 2 === 0 ? 1 : -1;
+    const offset = (Math.floor(code / 2) % 2 === 0 ? -35 : 35);
+    const w = arena.right - arena.left;
+    const top = arena.ceilingY + 40, ground = arena.groundTop;
+    const shift = dir * 220;
+    return [0.25, 0.5, 0.75].map((f) => {
+        const cx = arena.left + w * f + offset;
+        return {
+            kind: 'polygon', cx, shift, top, ground, halfW: 55,
+            x0: Math.min(cx, cx + shift) - 55,
+            x1: Math.max(cx, cx + shift) + 55, y0: top, y1: ground,
+            pts: [
+                { x: cx - 55, y: ground }, { x: cx + 55, y: ground },
+                { x: cx + 55 + shift, y: top },
+                { x: cx - 55 + shift, y: top },
+            ],
+        };
+    });
+}
+export function sieveLattice(arena, code) {
+    const w = arena.right - arena.left;
+    const gt = arena.groundTop;
+    const shift = ((code % 3) - 1) * 60;
+    const uprights = code >= 3
+        ? [0.125, 0.25, 0.5, 0.75, 0.875] : [0.25, 0.5, 0.75];
+    return [
+        ...uprights.map((f) => {
+            const cx = arena.left + w * f + shift;
+            return rect(cx - 45, cx + 45, arena.ceilingY + 40, gt);
+        }),
+        rect(arena.left + 16, arena.right - 16, gt - 212, gt - 132),
+        rect(arena.left + 16, arena.right - 16, gt - 382, gt - 302),
+    ];
+}
+export function anchorDiscs(arena, code) {
+    const w = arena.right - arena.left;
+    const gt = arena.groundTop;
+    const low = code % 2 === 0;
+    const sideY = low ? gt - 150 : gt - 330;
+    const discs = [0.22, 0.78].map((f) => ({
+        kind: 'circle', cx: arena.left + w * f, cy: sideY, r: 170,
+    }));
+    if (code >= 2) {
+        discs.push({ kind: 'circle', cx: arena.left + w * 0.5,
+            cy: low ? gt - 330 : gt - 150, r: 170 });
+    }
+    return discs;
+}
+
 export const RECT_BOSS_TELEGRAPHS = {
     boss31: {
         label: 'Cartographer', color: '#2dd4bf', colorNum: 0x2dd4bf,
@@ -136,6 +234,24 @@ export const RECT_BOSS_TELEGRAPHS = {
         verb: 'Stand between the diamond blast zones',
         teleMs: [1400, 1250, 1150], liveMs: 650, codes: 3,
         shapes: (arena, code) => prismarchDiamonds(arena, code),
+    },
+    boss34: {
+        label: 'Harrow', color: '#a3e635', colorNum: 0xa3e635,
+        verb: 'Diagonal furrows plough the field — stand between them',
+        teleMs: [1450, 1300, 1150], liveMs: 650, codes: 4,
+        shapes: (arena, code) => harrowFurrows(arena, code),
+    },
+    boss35: {
+        label: 'Sievewright', color: '#818cf8', colorNum: 0x818cf8,
+        verb: 'Lattice mesh ignites — stay in a cell, stay grounded',
+        teleMs: [1400, 1250, 1150], liveMs: 650, codes: 6,
+        shapes: (arena, code) => sieveLattice(arena, code),
+    },
+    boss36: {
+        label: 'Anchorwright', color: '#38bdf8', colorNum: 0x38bdf8,
+        verb: 'Anchor discs bloom low/high — centre when low, grounded when high',
+        teleMs: [1450, 1300, 1150], liveMs: 700, codes: 4,
+        shapes: (arena, code) => anchorDiscs(arena, code),
     },
 };
 
@@ -369,7 +485,7 @@ export function telegraphPreviewFor(name, x, y,
             totalMs: snap.windupMs + snap.snapMs + snap.recoilMs,
             shapes: snap.rects(lock),
             note: snap.lockOn === 'player'
-                ? 'exact shapes/timing; cross locks on the player '
+                ? 'exact shapes/timing; locks on the player '
                     + '(shown on a stand-in spot)'
                 : snap.alternates
                     ? 'exact shapes/timing; column alternates sides '

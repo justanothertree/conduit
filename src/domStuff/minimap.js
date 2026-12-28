@@ -112,10 +112,12 @@ const ICON_KINDS = new Map([
     ['spawnBoss20', 'boss'], ['spawnBoss21', 'boss'],
     ['spawnBoss22', 'boss'], ['spawnBoss23', 'boss'], ['spawnBoss24', 'boss'], ['spawnBoss25', 'boss'], ['spawnBoss26', 'boss'], ['spawnBoss27', 'boss'], ['spawnBoss28', 'boss'], ['spawnBoss29', 'boss'], ['spawnBoss30', 'boss'],
     ['spawnBoss31', 'boss'], ['spawnBoss32', 'boss'], ['spawnBoss33', 'boss'],
+    ['spawnBoss34', 'boss'], ['spawnBoss35', 'boss'], ['spawnBoss36', 'boss'],
     ['spawnPercher', 'enemy'], ['spawnSerpent', 'enemy'], ['spawnBellcrab', 'enemy'], ['spawnStrider', 'enemy'], ['spawnSpool', 'enemy'], ['spawnCinder', 'enemy'],
     ['spawnTick', 'enemy'], ['spawnGloam', 'enemy'],
     ['spawnClapper', 'enemy'], ['spawnMirrorling', 'enemy'], ['spawnLatch', 'enemy'],
     ['spawnKite', 'enemy'], ['spawnAnvil', 'enemy'], ['spawnMetronome', 'enemy'], ['spawnPrism', 'enemy'], ['spawnUrchin', 'enemy'],
+    ['spawnGimbal', 'enemy'], ['spawnPlumb', 'enemy'], ['spawnTrestle', 'enemy'], ['spawnAbacus', 'enemy'],
 ]);
 
 const ICON_STYLE = {

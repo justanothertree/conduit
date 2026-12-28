@@ -46,6 +46,14 @@ export const COIL = {
 
 let nextAnchorId = 1;
 
+// Training dummy is local-only (Milestone A fix 7): anchors
+// on it still plant/arc/pulse locally for DPS testing, but
+// nothing about it goes on the wire — guests have their own
+// dummy and must not see anchor/arc/pulse/expire packets
+// for a target that does not exist in their scene sync.
+export const isDummyTarget = (scene, e) => !!e
+    && (e.name === 'trainingDummy' || e === scene?.trainingDummy);
+
 function registry(scene) {
     if (!scene._voltaicAnchors) {
         scene._voltaicAnchors = new Map();
@@ -129,11 +137,14 @@ function fireArcs(scene, anchor, baseDamage, kind) {
     if (targets.length) {
         playSound(scene, 'energysound', { volume: 0.22, detune: 900 });
     }
-    anchor.weapon?.emitAttack(kind, {
-        anchorId: anchor.id,
-        from: { x: Math.round(host.x), y: Math.round(host.y) },
-        to: points,
-    }, true);
+    if (!isDummyTarget(scene, host)
+        && !targets.some((t) => isDummyTarget(scene, t))) {
+        anchor.weapon?.emitAttack(kind, {
+            anchorId: anchor.id,
+            from: { x: Math.round(host.x), y: Math.round(host.y) },
+            to: points,
+        }, true);
+    }
     return targets.length;
 }
 
@@ -145,8 +156,10 @@ function expireAnchor(scene, anchor, reason) {
     anchor.gfx = null;
     spawnHitSpark(scene, anchor.enemy?.x ?? anchor.x,
         anchor.enemy?.y ?? anchor.y, 0x67e8f9);
-    anchor.weapon?.emitAttack('voltaicExpire',
-        { anchorId: anchor.id, reason }, true);
+    if (!isDummyTarget(scene, anchor.enemy)) {
+        anchor.weapon?.emitAttack('voltaicExpire',
+            { anchorId: anchor.id, reason }, true);
+    }
 }
 
 // Plant (or refresh/move) an anchor for `weapon` on `enemy`.
@@ -160,11 +173,13 @@ export function plantAnchor(scene, weapon, enemy, opts = {}) {
     for (const a of reg.values()) {
         if (a.weapon === weapon && a.enemy === enemy) {
             a.expiresAt = now + a.anchorMs;
-            weapon.emitAttack('voltaicAnchor', {
-                anchorId: a.id, x: Math.round(enemy.x),
-                y: Math.round(enemy.y),
-                netId: enemy.netId ?? null, durMs: a.anchorMs,
-            }, true);
+            if (!isDummyTarget(scene, enemy)) {
+                weapon.emitAttack('voltaicAnchor', {
+                    anchorId: a.id, x: Math.round(enemy.x),
+                    y: Math.round(enemy.y),
+                    netId: enemy.netId ?? null, durMs: a.anchorMs,
+                }, true);
+            }
             return a;
         }
     }
@@ -188,11 +203,13 @@ export function plantAnchor(scene, weapon, enemy, opts = {}) {
     reg.set(anchor.id, anchor);
     playSound(scene, 'energysound', { volume: 0.3, detune: 500 });
     spawnHitSpark(scene, enemy.x, enemy.y, 0x67e8f9, true);
-    weapon.emitAttack('voltaicAnchor', {
-        anchorId: anchor.id, x: Math.round(enemy.x),
-        y: Math.round(enemy.y),
-        netId: enemy.netId ?? null, durMs: anchor.anchorMs,
-    }, true);
+    if (!isDummyTarget(scene, enemy)) {
+        weapon.emitAttack('voltaicAnchor', {
+            anchorId: anchor.id, x: Math.round(enemy.x),
+            y: Math.round(enemy.y),
+            netId: enemy.netId ?? null, durMs: anchor.anchorMs,
+        }, true);
+    }
     return anchor;
 }
 
@@ -233,11 +250,14 @@ export function pulseAnchorsOnHit(scene, enemy, source, opts = {}) {
         pulses++;
         spawnHitSpark(scene, enemy.x, enemy.y, 0xa5f3fc, true);
         playSound(scene, 'energysound', { volume: 0.35, detune: 1200 });
-        anchor.weapon?.emitAttack('voltaicPulse', {
-            anchorId: anchor.id,
-            from: { x: Math.round(enemy.x), y: Math.round(enemy.y) },
-            to: [],
-        }, true);
+        if (!isDummyTarget(scene, enemy)) {
+            anchor.weapon?.emitAttack('voltaicPulse', {
+                anchorId: anchor.id,
+                from: { x: Math.round(enemy.x),
+                    y: Math.round(enemy.y) },
+                to: [],
+            }, true);
+        }
         // Side arcs first (they read the pre-pulse pack), then the
         // pulse damage to the anchored enemy itself.
         fireArcs(scene, anchor, COIL.pulseArcDamage, 'voltaicArc');

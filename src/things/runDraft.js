@@ -29,6 +29,7 @@
 // server allowlist mirror can share the card keys.
 import { RELIC_TRIGGERS } from './loadoutSynergy.js';
 import { draftOffer } from './waveDraft.js';
+import { WEAPON_DEFS } from '../weapons/weaponDefs.js';
 
 export const TRIGGER_RELIC_KEYS = RELIC_TRIGGERS.map((t) => t.relic);
 
@@ -159,4 +160,87 @@ export function runDraftCardDef(cardKey) {
     }
     const m = DRAFT_MODIFIERS.find((d) => d.key === cardKey);
     return m ? { ...m, relic: null } : null;
+}
+
+// --- Finale draft (Milestone B) ----------------------------------
+// Clearing the optional procgen boss finale (a boss module in
+// the annex) grants one more pick-1-of-3 hand for the REST of
+// that run: a run weapon (replaces Slot 2 until the run ends,
+// never saved — ProceduralLevel snapshots/restores the real
+// loadout), a run relic, and a heal filler, in seeded order.
+// Daily excluded by the caller (no finale draft at all, relics
+// inert); each client drafts its own, like the depth drafts.
+export const RUN_WEAPON_CARD_PREFIX = 'runweapon_';
+export const RUN_WEAPON_KEYS = WEAPON_DEFS.map((w) => w.key);
+
+export function isRunWeaponCard(key) {
+    return typeof key === 'string'
+        && key.startsWith(RUN_WEAPON_CARD_PREFIX)
+        && RUN_WEAPON_KEYS.includes(
+            key.slice(RUN_WEAPON_CARD_PREFIX.length));
+}
+export function weaponKeyForCard(key) {
+    return isRunWeaponCard(key)
+        ? key.slice(RUN_WEAPON_CARD_PREFIX.length) : null;
+}
+export function sanitizeRunWeapon(v) {
+    return RUN_WEAPON_KEYS.includes(v) ? v : null;
+}
+
+// Finale hand: 1 weapon card (a weapon in neither slot), 1
+// run-relic card while any remain draftable, heal fillers to
+// 3. Deterministic per seed+run state, slot order seeded.
+export function finaleDraftOffer({ equipped = [], runRelics = [],
+    weapons = [], seedKey = '' } = {}) {
+    const rng = draftRng(`finale-draft:${seedKey}:`
+        + sanitizeRunRelics(runRelics).join(',')
+        + `:${weapons.join(',')}`);
+    const weaponPool = RUN_WEAPON_KEYS.filter(
+        (k) => !weapons.includes(k));
+    const offer = [];
+    if (weaponPool.length) {
+        offer.push(RUN_WEAPON_CARD_PREFIX
+            + weaponPool[Math.floor(rng() * weaponPool.length)]);
+    }
+    const relicPool = draftableRelics({ equipped, runRelics });
+    if (relicPool.length) {
+        offer.push(RUN_RELIC_CARD_PREFIX
+            + relicPool[Math.floor(rng() * relicPool.length)]);
+    }
+    for (const m of DRAFT_MODIFIERS) {
+        if (offer.length >= 3) break;
+        if (!offer.includes(m.key)) offer.push(m.key);
+    }
+    // Seeded shuffle so the weapon is not always first.
+    for (let i = offer.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [offer[i], offer[j]] = [offer[j], offer[i]];
+    }
+    return offer.slice(0, 3);
+}
+
+// Finale pick: weapon cards return { weapon } for the caller
+// to equip run-scoped; relic/heal picks reuse the run-draft
+// application. Unknown/forged cards return null.
+export function applyFinaleDraftPick(runRelics, cardKey) {
+    const weapon = weaponKeyForCard(cardKey);
+    if (weapon) {
+        return { runRelics: sanitizeRunRelics(runRelics),
+            consumable: null, weapon };
+    }
+    const applied = applyRunDraftPick(runRelics, cardKey);
+    return applied ? { ...applied, weapon: null } : null;
+}
+
+export function finaleDraftCardDef(cardKey) {
+    const weapon = weaponKeyForCard(cardKey);
+    if (weapon) {
+        const def = WEAPON_DEFS.find((w) => w.key === weapon);
+        return { key: cardKey, icon: '⚔',
+            name: def.label.toUpperCase(),
+            desc: `${def.desc} Replaces Slot 2 for this run only.`,
+            relic: null, weapon };
+    }
+    const def = runDraftCardDef(cardKey);
+    return def ? { ...def, weapon: null } : null;
 }

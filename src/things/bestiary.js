@@ -110,6 +110,14 @@ export const BESTIARY = [
         tip: 'A dashed head-height beam fires the way it faces. Jump over it or stand behind it; walls cover.' },
     { key: 'urchin', name: 'URCHIN', kind: 'enemy', role: 'Spike beds', color: '#2dd4bf', icon: 'urchin', where: 'Arena / editor / procgen',
         tip: 'Dashed spike beds bloom on both sides. Hug the centre, jump a bed, or stay beyond them.' },
+    { key: 'gimbal', name: 'GIMBAL', kind: 'enemy', role: 'Corner brackets', color: '#facc15', icon: 'gimbal', where: 'Arena / editor / procgen',
+        tip: 'Four dashed corner brackets lock around where you stood. Hold the centre cross — fleeing diagonally is the mistake; walls cover.' },
+    { key: 'plumb', name: 'PLUMB', kind: 'enemy', role: 'Hanging column', color: '#e2e8f0', icon: 'plumb', where: 'Arena / editor / procgen',
+        tip: 'A dashed column hangs in the air over your spot. Stay grounded under it — jumping up into it is the mistake; walls cover.' },
+    { key: 'trestle', name: 'TRESTLE', kind: 'enemy', role: 'Elite A-frame', color: '#fb923c', icon: 'trestle', where: 'Arena / editor / procgen',
+        tip: 'Dashed legs bloom both sides with a top bar overhead. Hug the centre without jumping, or stay beyond the legs; long recoil.' },
+    { key: 'abacus', name: 'ABACUS', kind: 'enemy', role: 'Bead columns', color: '#4ade80', icon: 'abacus', where: 'Arena / editor / procgen',
+        tip: 'Three dashed bead columns snap in a row in front of it. Stay behind it, beyond the last bead, or thread the gaps; walls cover.' },
     // ---- Bosses --------------------------------------------------
     { key: 'miniboss', name: 'THE BOMBARDIER', kind: 'boss', role: 'Mini-boss', color: '#f87171', icon: 'bombardier', where: 'World 1 antechamber',
         tip: 'Telegraphed bomb spreads, then aimed fans. Keep moving between volleys; the flash is your cue to change lane.' },
@@ -179,6 +187,12 @@ export const BESTIARY = [
         tip: 'Shelf bands slam at a height tier: low jump, high stay low, middle stay grounded. Hit the stack core when it sinks.' },
     { key: 'boss33', name: 'THE PRISMARCH', kind: 'boss', role: 'Boss', color: '#e879f9', icon: 'prismarch', where: 'Boss Arena / editor / procgen finale',
         tip: 'Three diamond blast zones bloom across the floor — stand in the gaps. Hit the prism core when it sinks.' },
+    { key: 'boss34', name: 'THE HARROW', kind: 'boss', role: 'Boss', color: '#a3e635', icon: 'harrow', where: 'Boss Arena / editor / procgen finale',
+        tip: 'Three diagonal furrows plough the field, slope alternating — stand between them. Hit the ploughshare core when it sinks.' },
+    { key: 'boss35', name: 'THE SIEVEWRIGHT', kind: 'boss', role: 'Boss', color: '#818cf8', icon: 'sievewright', where: 'Boss Arena / editor / procgen finale',
+        tip: 'A lattice mesh ignites — stay in a cell between uprights and grounded under the low crossbar. Hit the sieve core when it sinks.' },
+    { key: 'boss36', name: 'THE ANCHORWRIGHT', kind: 'boss', role: 'Boss', color: '#38bdf8', icon: 'anchorwright', where: 'Boss Arena / editor / procgen finale',
+        tip: 'Anchor discs bloom low then high at the flanks: centre when low, grounded when high. Hit the anchor core when it sinks.' },
 ];
 
 export const BESTIARY_KEYS = BESTIARY.map((e) => e.key);
@@ -342,6 +356,10 @@ export const BESTIARY_WEAKNESS = {
     metronome: 'Sides strictly alternate — the quiet side is next volley\'s danger.',
     prism: 'Beam is facing-only — behind it never gets hit.',
     urchin: 'Centre is safe and it has no contact damage — hug it.',
+    gimbal: 'Brackets lock on your spot — holding still in the centre is the dodge.',
+    plumb: 'Column hangs overhead only — the floor under it never gets hit.',
+    trestle: 'Centre is safe but the top bar punishes jumps — hug it grounded.',
+    abacus: 'Columns are front-only — behind it is always safe.',
     miniboss: 'Volleys flash first — change lane on the flash, hit between spreads.',
     boss: 'Spiral has a missing arm — stand in the gap and hit between volleys.',
     boss2: 'Sweep gap shifts predictably — track the safe slot, jump the slam waves.',
@@ -376,6 +394,9 @@ export const BESTIARY_WEAKNESS = {
     boss31: 'Safe column steps two over each volley — pre-move toward it.',
     boss32: 'Tier callout names the answer — low jump, high stay low, middle grounded.',
     boss33: 'Gaps between diamonds are always safe — edges too.',
+    boss34: 'Slope alternates each volley — floor gaps stay put in phase 3.',
+    boss35: 'Low crossbar passes overhead — grounded in a cell is always safe.',
+    boss36: 'Low discs leave the centre, high discs leave the floor.',
 };
 export function weaknessFor(key) {
     return BESTIARY_WEAKNESS[key] ?? null;
@@ -510,6 +531,8 @@ export const WAVE_ROSTER = [
     ['clapper', 20, 1], ['mirrorling', 22, 1], ['latch', 24, 1],
     ['kite', 26, 1], ['prism', 28, 1], ['metronome', 30, 1],
     ['urchin', 32, 1], ['anvil', 34, 1],
+    ['gimbal', 36, 1], ['plumb', 38, 1], ['abacus', 40, 1],
+    ['trestle', 42, 1],
 ];
 export const WAVE_BOSS_EVERY = 5;
 export const WAVE_MINIBOSS_EVERY = 3;

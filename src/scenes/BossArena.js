@@ -39,8 +39,8 @@ import { COOP_ENCOUNTERS, COOP_BY_KEY, createCoopState,
 // BOSS ARENA / BOSS RUSH (Part 2; Arena 2.0). One generic arena
 // reusing the existing boss classes through SpawnManager, entered
 // from the hub's BOSS ARENA portal (west hall). Practice: pick any
-// of the twenty-one, fight it alone (or tag-team duo), menu returns
-// on the kill. Gauntlet: the same twenty-one in order against a
+// of the twenty-four, fight it alone (or tag-team duo), menu returns
+// on the kill. Gauntlet: the same twenty-four in order against a
 // running timer, local best saved. The Clockwright + Lamplighter
 // joined as bosses eight and nine (old seven-boss best archived
 // as bossRushBest7Ms/bossRushMedal7); the Tollkeeper +
@@ -51,7 +51,9 @@ import { COOP_ENCOUNTERS, COOP_BY_KEY, createCoopState,
 // (bossRushBest12Ms/Medal12), never silently compared.
 // Cartographer/Archivist/Prismarch joined as nineteen..
 // twenty-one, eighteen-boss best archived likewise
-// (bossRushBest18Ms/Medal18).
+// (bossRushBest18Ms/Medal18); Harrow/Sievewright/Anchorwright
+// joined as twenty-two..twenty-four, twenty-one-boss best
+// archived likewise (bossRushBest21Ms/Medal21).
 // Arena 2.0 additions: Phase Practice (jump straight into Phase
 // 2/3), opt-in challenge modifiers with separate PBs/medals, and
 // a post-fight breakdown card. See arenaMods.js for modifier
@@ -158,7 +160,7 @@ import { COOP_ENCOUNTERS, COOP_BY_KEY, createCoopState,
 //     deliberately untouched.
 //   * Medals + Daily Rush (provisional, Evan may drop): medal
 //     thresholds on any gauntlet clear, best medal persisted;
-//     Daily Rush is the same twenty-one in a seeded per-UTC-day order
+//     Daily Rush is the same twenty-four in a seeded per-UTC-day order
 //     (deterministic like the Daily Map, no server), local best
 //     for today only. Same arena policy (relics on, mods inert,
 //     no loot) for both variants.
@@ -191,26 +193,29 @@ export const ARENA_BOSSES = [
     { key: 'boss31', method: 'spawnBoss31', label: 'THE CARTOGRAPHER', hp: 680 },
     { key: 'boss32', method: 'spawnBoss32', label: 'THE ARCHIVIST', hp: 700 },
     { key: 'boss33', method: 'spawnBoss33', label: 'THE PRISMARCH', hp: 720 },
+    { key: 'boss34', method: 'spawnBoss34', label: 'THE HARROW', hp: 740 },
+    { key: 'boss35', method: 'spawnBoss35', label: 'THE SIEVEWRIGHT', hp: 760 },
+    { key: 'boss36', method: 'spawnBoss36', label: 'THE ANCHORWRIGHT', hp: 780 },
 ];
 
 // Medal thresholds (PROVISIONAL — flagged for Evan). Twenty-
-// one-boss roster HP sums to 11740 (eighteen-boss 9640 +
-// 680+700+720); thresholds scale the eighteen-boss
-// 11:57/17:52/26:52 by that HP ratio and round: gold 14:33,
-// silver 21:46, bronze 32:43. Retune from real clear times.
+// four-boss roster HP sums to 14020 (twenty-one-boss 11740 +
+// 740+760+780); thresholds scale the twenty-one-boss
+// 14:33/21:46/32:43 by that HP ratio and round: gold 17:23,
+// silver 26:00, bronze 39:04. Retune from real clear times.
 export const RUSH_MEDALS = [
-    { key: 'gold', label: 'GOLD', maxMs: 873000 },
-    { key: 'silver', label: 'SILVER', maxMs: 1306000 },
-    { key: 'bronze', label: 'BRONZE', maxMs: 1963000 },
+    { key: 'gold', label: 'GOLD', maxMs: 1043000 },
+    { key: 'silver', label: 'SILVER', maxMs: 1560000 },
+    { key: 'bronze', label: 'BRONZE', maxMs: 2344000 },
 ];
 export function medalForMs(ms) {
     if (!Number.isFinite(ms) || ms <= 0) return null;
     return RUSH_MEDALS.find((m) => ms <= m.maxMs) ?? null;
 }
 
-// Custom/Random gauntlet medals (PROVISIONAL): the twenty-one-boss
+// Custom/Random gauntlet medals (PROVISIONAL): the twenty-four-boss
 // thresholds scaled by the playlist's share of the full roster
-// HP (11740). A 3-boss playlist of light bosses gets a tight
+// HP (14020). A 3-boss playlist of light bosses gets a tight
 // clock; five heavies get a loose one. Retune from real clears.
 export const ROSTER_HP = ARENA_BOSSES.reduce((a, b) => a + b.hp, 0);
 export function playlistHp(order) {
@@ -411,6 +416,7 @@ export default class BossArena extends BaseGame {
         this.migrateRoster12();
         this.migrateRoster18();
         this.migrateRoster21();
+        this.migrateRoster24();
         this.migrateOverclockedBests();
         this.readyTimeoutMs = READY_TIMEOUT_MS;
         // Challenge-modifier terms mirror onto the scene for the
@@ -755,6 +761,33 @@ export default class BossArena extends BaseGame {
         GameManager.save();
     }
 
+    // Roster grew 21 -> 24 (Harrow/Sievewright/Anchorwright):
+    // archive the twenty-one-boss rush best/medal + modifier
+    // rush PBs under a 21 suffix, exactly once. Practice PBs
+    // carry over.
+    migrateRoster24() {
+        const flags = GameManager.flags;
+        if (flags.bossRushRoster24) return;
+        if (flags.bossRushBestMs > 0) {
+            flags.bossRushBest21Ms = flags.bossRushBestMs;
+            flags.bossRushBestMs = 0;
+        }
+        if (flags.bossRushMedal) {
+            flags.bossRushMedal21 = flags.bossRushMedal;
+            flags.bossRushMedal = '';
+        }
+        flags.bossRushDailyBest = null;
+        const bests = flags.bossArenaModBests ?? {};
+        for (const key of Object.keys(bests)) {
+            if (key.startsWith('rush:') || key.startsWith('daily:')) {
+                bests[`${key}:roster21`] = bests[key];
+                delete bests[key];
+            }
+        }
+        flags.bossRushRoster24 = true;
+        GameManager.save();
+    }
+
     // Apply lobby modifier terms: mirror to the scene hooks and
     // re-derive max HP (No Relics can drop a relic max-HP bonus)
     // with a lobby heal, so the fight starts on its stated terms.
@@ -1091,6 +1124,21 @@ export default class BossArena extends BaseGame {
                         data.totalMs)
                     : this.recordGauntletResult(
                         data.launch, data.totalMs, medal);
+            // Milestone D relic credit for guests too (the
+            // host grants its own in finishCoop / the gauntlet
+            // finish): a co-op clear, Random 5 or deep Custom
+            // clear earns the guest the same provisional
+            // milestone, from the host's authoritative spec.
+            if (data.launch.mode === 'coop') {
+                this.grantMilestoneRelic('arenaCoopClear');
+            } else if (data.launch.mode === 'gauntlet'
+                && data.launch.variant === 'random5') {
+                this.grantMilestoneRelic('arenaRandom5');
+            } else if (data.launch.mode === 'gauntlet'
+                && data.launch.variant === 'custom'
+                && (data.launch.order?.length ?? 0) >= 8) {
+                this.grantMilestoneRelic('arenaCustom8');
+            }
             // PB ghost replaces only on a PB-beating clear.
             guestPbGhost?.finish(data.totalMs, isBest);
             GameManager.save();
@@ -1120,6 +1168,9 @@ export default class BossArena extends BaseGame {
             if (guestRun) guestRun.wave = data.wave + 1;
             const isBest = recordWaveBest(
                 GameManager.flags, data.wave);
+            if (data.wave >= 25) {
+                this.grantMilestoneRelic('arenaWave25');
+            }
             GameManager.save();
             const myBest = GameManager.flags.bestiary?.waveBest ?? 0;
             this.showBreakdown({
@@ -1327,7 +1378,7 @@ export default class BossArena extends BaseGame {
         return true;
     }
 
-    // Gauntlet variants: standard (all twenty-one), daily (seeded
+    // Gauntlet variants: standard (all twenty-four), daily (seeded
     // order), custom (host-picked 3-5 playlist), random5 (seeded
     // daily five). All Ready-Up gated in co-op.
     startGauntlet(variant = 'standard', opts = {}) {
@@ -1577,10 +1628,12 @@ export default class BossArena extends BaseGame {
             mirrorling: 'spawnMirrorling', latch: 'spawnLatch',
             kite: 'spawnKite', anvil: 'spawnAnvil',
             metronome: 'spawnMetronome', prism: 'spawnPrism',
-            urchin: 'spawnUrchin',
+            urchin: 'spawnUrchin', gimbal: 'spawnGimbal',
+            plumb: 'spawnPlumb', trestle: 'spawnTrestle',
+            abacus: 'spawnAbacus',
         };
         const FLIERS = new Set(['bat', 'sunman', 'bomber', 'harrier',
-            'aegis', 'wisp', 'needler', 'percher', 'kite']);
+            'aegis', 'wisp', 'needler', 'percher', 'kite', 'gimbal']);
         const xs = [640, 1120, 1360, 880, 760, 1240, 1000, 1480];
         const x = xs[run.spawnCursor++ % xs.length];
         const y = FLIERS.has(type) ? 740 : 1080;
@@ -1634,6 +1687,7 @@ export default class BossArena extends BaseGame {
         if (cleared >= 10) this.grantMilestoneRelic('arenaWave10');
         if (cleared >= 15) this.grantMilestoneRelic('arenaWave15');
         if (cleared >= 20) this.grantMilestoneRelic('arenaWave20');
+        if (cleared >= 25) this.grantMilestoneRelic('arenaWave25');
         this.banner(`WAVE ${cleared} CLEAR${isBest ? ' — NEW BEST' : ''}`, 24);
         // Breakdown + wave best sync (Arena 3.0): host and guest
         // both see the card; guests record their own best. The
@@ -2182,6 +2236,16 @@ export default class BossArena extends BaseGame {
                 && run.order.length >= 5) {
                 this.grantMilestoneRelic('arenaCustom5');
             }
+            // Milestone D (provisional): Counterbell from a
+            // Random 5 clear, Grounding Knot from a deep
+            // Custom Gauntlet (8+).
+            if (run.variant === 'random5') {
+                this.grantMilestoneRelic('arenaRandom5');
+            }
+            if (run.variant === 'custom'
+                && run.order.length >= 8) {
+                this.grantMilestoneRelic('arenaCustom8');
+            }
             const title = run.variant === 'daily' ? 'DAILY BOSS RUSH'
                 : run.variant === 'custom'
                     ? `CUSTOM GAUNTLET (${run.order.length})`
@@ -2461,7 +2525,15 @@ export default class BossArena extends BaseGame {
         state.timerMs = snap.timerMs;
         state.windowMs = snap.windowMs;
         state.shielded = snap.shielded;
+        // Divided Choir adoption (Milestone A fix 3): without
+        // these the fresh state respawned a full-HP boss even
+        // if the host had nearly killed it — or killed it.
+        state.bossAlive = snap.bossAlive;
+        state.bossHpFrac = snap.bossHpFrac;
         state.charge = snap.charge;
+        if (state.relay && snap.relay) {
+            state.relay = { ...snap.relay };
+        }
         state.roles = { ...snap.roles };
         if (state.lantern && snap.lantern) {
             state.lantern.x = snap.lantern.x;
@@ -2535,6 +2607,14 @@ export default class BossArena extends BaseGame {
                     run.coopEnemies[ev.slot] = enemy;
                     target.netId = enemy.netId ?? null;
                 }
+            } else if (ev.type === 'removeTarget') {
+                // Mirror Hunt swap: despawn the lit mirror
+                // without a kill (no bounty/death broadcast
+                // as a kill — deactivate is the pooled
+                // removal path guests already mirror).
+                const e = run.coopEnemies[ev.slot];
+                if (e?.active && !e.dead) e.deactivate?.();
+                delete run.coopEnemies[ev.slot];
             } else if (ev.type === 'spawnBoss') {
                 const bossDef = { key: 'miniboss',
                     method: 'spawnMiniboss',
@@ -2548,10 +2628,16 @@ export default class BossArena extends BaseGame {
                             * ev.hpFrac));
                     this.currentBoss.updateHealthBar?.();
                 }
-                // Shield gate: wrapped once per spawn (pooled
-                // boss keeps its original, arena precedent).
+                // Shield gate: re-wrapped on EVERY spawn
+                // (Milestone A fix 2). spawnArenaBoss resets
+                // TakeDamage to orig+hits-observer per spawn,
+                // which silently stripped the shield wrapper
+                // while the old _coopShieldWrapped flag stayed
+                // set, so a respawned Choir boss was hittable
+                // through its shield. Wrapping the just-reset
+                // function once here cannot stack wrappers.
                 const boss = this.currentBoss;
-                if (boss && !boss._coopShieldWrapped) {
+                if (boss) {
                     boss._coopShieldWrapped = true;
                     const orig = boss.TakeDamage;
                     boss.TakeDamage = (...args) => {
@@ -2611,6 +2697,9 @@ export default class BossArena extends BaseGame {
         }
         this.sendCoopSnapshot(true);
         if (success) {
+            // Halo Reliquary milestone (provisional sourcing;
+            // scaled solo counts, flagged for Evan).
+            this.grantMilestoneRelic('arenaCoopClear');
             const isBest = this.recordCoopResult(run.spec, ms);
             GameManager.save();
             const card = {
@@ -2633,7 +2722,9 @@ export default class BossArena extends BaseGame {
         } else {
             this.banner(reason === 'lantern'
                 ? 'LANTERN SHATTERED — RETRY FROM MENU'
-                : 'TIME UP — RETRY FROM MENU', 24);
+                : reason === 'ward'
+                    ? 'WARD SHATTERED — RETRY FROM MENU'
+                    : 'TIME UP — RETRY FROM MENU', 24);
         }
         run = null;
         this.hideCoopHud();
@@ -2731,6 +2822,22 @@ export default class BossArena extends BaseGame {
         this.sendCoopSnapshot();
     }
 
+    // Identity of the live Arena encounter (run + segment),
+    // for delayed weapon effects (mortar echo rings) that must
+    // not land in the NEXT fight if this one ends first.
+    // Null in the lobby / between runs.
+    arenaEncounterId() {
+        if (run) {
+            return `${run.runId}:${run.mode}:`
+                + `${run.index ?? ''}:${run.wave ?? ''}`;
+        }
+        if (guestRun) {
+            return `${guestRun.runId}:${guestRun.mode}:`
+                + `:${guestRun.wave ?? ''}`;
+        }
+        return null;
+    }
+
     // Test/debug accessor: live encounter state (host) or
     // guest snapshot, else null.
     coopState() {
@@ -2769,7 +2876,8 @@ export default class BossArena extends BaseGame {
             el.style.cssText = [
                 'position:fixed', 'z-index:17',
                 'pointer-events:none', 'box-sizing:border-box',
-                'left:8px', 'top:46px',
+                'left:calc(env(safe-area-inset-left, 0px) + 8px)',
+                'top:calc(env(safe-area-inset-top, 0px) + 46px)',
                 'width:min(92vw,420px)', 'padding:6px 10px 8px',
                 'background:rgba(16,16,28,.88)',
                 'border:2px solid #67e8f9', 'border-radius:12px',
@@ -2810,12 +2918,21 @@ export default class BossArena extends BaseGame {
             ? ` · ⏱ ${(snap.windowMs / 1000).toFixed(1)}s` : '';
         const extra = snap.key === 'crossfirePlates'
             ? ` · charge ${Math.floor(snap.charge)}%`
-            : snap.key === 'lanternEscort' && snap.lantern
-                ? ` · lantern HP ${Math.ceil(snap.lantern.hp)}`
-                : snap.key === 'dividedChoir'
-                    ? (snap.shielded ? ' · SHIELDED'
-                        : ' · SHIELD DOWN')
-                    : ` · round ${snap.round}/${snap.rounds}`;
+            : snap.key === 'torchRelay' && snap.relay
+                ? ` · deliveries ${snap.relay.deliveries}`
+                    + `/${snap.relay.needed}`
+                    + (snap.relay.carrying
+                        ? ` · torch → ${snap.relay.to.toUpperCase()}`
+                        : '')
+                : snap.key === 'wardSiege' && snap.lantern
+                    ? ` · ward ${Math.floor(snap.charge)}%`
+                        + ` · HP ${Math.ceil(snap.lantern.hp)}`
+                    : snap.key === 'lanternEscort' && snap.lantern
+                        ? ` · lantern HP ${Math.ceil(snap.lantern.hp)}`
+                        : snap.key === 'dividedChoir'
+                            ? (snap.shielded ? ' · SHIELDED'
+                                : ' · SHIELD DOWN')
+                            : ` · round ${snap.round}/${snap.rounds}`;
         const head = `${def.name} · YOU: ${myRole?.label ?? mine}`
             + (snap.scaled ? ' (SCALED SOLO)'
                 : ` · PARTNER: ${partnerRole?.label ?? ''}`)
@@ -2874,23 +2991,60 @@ export default class BossArena extends BaseGame {
             }
         }
         boxes.push({ left: 0, right: 300, top: 150, bottom: 175 });
+        // Safe-area insets (Milestone A fix 11): candidate
+        // spots are viewport coordinates, so insets must be
+        // folded into the spots/bounds themselves — adding
+        // the top inset after scoring (the old code) pushed
+        // bottom spots off-screen and scored collisions
+        // against the wrong rect. env() is not readable
+        // directly; measure it off a probe element.
+        // Cached per viewport size (rotation changes size):
+        // probing forces a reflow and this runs every 250ms.
+        const insetKey = `${vw}x${vh}`;
+        if (this._coopInsetKey !== insetKey) {
+            this._coopInsetKey = insetKey;
+            const probe = document.createElement('div');
+            probe.style.cssText = 'position:fixed;'
+                + 'visibility:hidden;'
+                + 'padding:env(safe-area-inset-top, 0px) '
+                + 'env(safe-area-inset-right, 0px) '
+                + 'env(safe-area-inset-bottom, 0px) '
+                + 'env(safe-area-inset-left, 0px)';
+            document.body.appendChild(probe);
+            const pcs = getComputedStyle(probe);
+            this._coopInset = {
+                t: parseFloat(pcs.paddingTop) || 0,
+                r: parseFloat(pcs.paddingRight) || 0,
+                b: parseFloat(pcs.paddingBottom) || 0,
+                l: parseFloat(pcs.paddingLeft) || 0,
+            };
+            probe.remove();
+        }
+        const inset = this._coopInset;
+        const safeW = vw - inset.l - inset.r;
         const widths = [...new Set([
-            Math.min(420, vw - 24), 320, 280, 240,
-        ].filter((w) => w >= 240 && w <= vw - 16))];
+            Math.min(420, safeW - 24), 320, 280, 240,
+        ].filter((w) => w >= 240 && w <= safeW - 16))];
         let best = null;
         for (const w of widths) {
             el.style.width = `${w}px`;
             const h = el.offsetHeight;
+            const leftX = inset.l + 8;
+            const centreX = inset.l + (safeW - w) / 2;
             const spots = [
-                [(vw - w) / 2, 46],
-                [8, 184], [(vw - w) / 2, 184],
-                [8, 260], [(vw - w) / 2, 260],
-                [8, 340], [(vw - w) / 2, 340],
-                [8, 430], [(vw - w) / 2, 430],
-                [8, vh - h - 150], [(vw - w) / 2, vh - h - 150],
+                [centreX, inset.t + 46],
+                [leftX, inset.t + 184], [centreX, inset.t + 184],
+                [leftX, inset.t + 260], [centreX, inset.t + 260],
+                [leftX, inset.t + 340], [centreX, inset.t + 340],
+                [leftX, inset.t + 430], [centreX, inset.t + 430],
+                [leftX, vh - inset.b - h - 150],
+                [centreX, vh - inset.b - h - 150],
             ];
             for (const [x, y] of spots) {
-                if (y < 40 || y + h > vh - 8) continue;
+                if (y < inset.t + 40
+                    || y + h > vh - inset.b - 8
+                    || x < inset.l + 4
+                    || x + w > vw - inset.r - 4) continue;
                 const hits = boxes.filter((b) =>
                     x < b.right + 4 && x + w > b.left - 4
                     && y < b.bottom + 4 && y + h > b.top - 4)
@@ -2905,8 +3059,7 @@ export default class BossArena extends BaseGame {
         if (!best) return;
         el.style.width = `${best.w}px`;
         el.style.left = `${Math.round(best.x)}px`;
-        el.style.top = `calc(env(safe-area-inset-top, 0px)`
-            + ` + ${Math.round(best.y)}px)`;
+        el.style.top = `${Math.round(best.y)}px`;
     }
 
     hideCoopHud() {
@@ -2979,7 +3132,16 @@ export default class BossArena extends BaseGame {
                     : ''),
                 held ? 1 : 0.65);
         }
-        if (snap.lantern) {
+        if (snap.lantern && snap.key === 'wardSiege') {
+            const ringR = snap.scaled ? 220 : 170;
+            g.lineStyle(3, 0xfde68a,
+                snap.lantern.moving ? 0.9 : 0.45);
+            g.strokeCircle(snap.lantern.x, snap.lantern.y, ringR);
+            ring(snap.lantern.x, snap.lantern.y - 30, 30,
+                'warden',
+                `WARD ${Math.floor(snap.charge)}%`
+                + ` · HP ${Math.ceil(snap.lantern.hp)}`);
+        } else if (snap.lantern) {
             const ringR = snap.scaled ? 220 : 170;
             g.lineStyle(3, 0xfde68a,
                 snap.lantern.moving ? 0.9 : 0.45);
@@ -2992,6 +3154,24 @@ export default class BossArena extends BaseGame {
                 1450, snap.lantern.y - 60);
             labels.push({ x: 1450, y: snap.lantern.y - 92,
                 label: 'GOAL ▶', color: '#fde68a' });
+        }
+        if (snap.key === 'torchRelay' && snap.relay?.carrying) {
+            // Torch marker rides the carrier (host or guest
+            // ghost, by role) so both screens agree who runs.
+            const carrierIsMe = snap.relay.carrier === mine;
+            let cx = null, cy = null;
+            if (carrierIsMe && this.player?.alive) {
+                cx = this.player.x; cy = this.player.y;
+            } else {
+                for (const id of this.coopOthers()) {
+                    const ghost = this.network.otherPlayers[id];
+                    cx = ghost.x; cy = ghost.y;
+                }
+            }
+            if (cx != null) {
+                ring(cx, cy - 96, 18, snap.relay.carrier,
+                    `🔥 TORCH → ${snap.relay.to.toUpperCase()}`);
+            }
         }
         if (snap.key === 'dividedChoir' && snap.bossAlive) {
             const boss = snap.bossNetId
@@ -3605,7 +3785,7 @@ export default class BossArena extends BaseGame {
             .map((m) => `${m.label} ${fmtMs(m.maxMs)}`).join(' · ');
         const randomOrder = randomFiveOrder(todayKey);
         note.textContent = this.canPick()
-            ? `Practice one boss, rush all twenty-one, build a custom gauntlet, survive endless waves, or run a split-role co-op encounter (scaled solo works too). No rewards, no death penalty. Phase + modifiers below set the next fight's terms.${best ? ` Rush best ${fmtMs(best)}${bestMedal ? ` (${bestMedal.label})` : ''}.` : ''} Medals: ${medalLine}. Daily order: ${dailyRushOrder(todayKey).map((i) => ARENA_BOSSES[i].label.replace('THE ', '')).join(' → ')}. Random 5 seed R5-${todayKey}: ${randomOrder.map((i) => ARENA_BOSSES[i].label.replace('THE ', '')).join(' → ')}.`
+            ? `Practice one boss, rush all twenty-four, build a custom gauntlet, survive endless waves, or run a split-role co-op encounter (scaled solo works too). No rewards, no death penalty. Phase + modifiers below set the next fight's terms.${best ? ` Rush best ${fmtMs(best)}${bestMedal ? ` (${bestMedal.label})` : ''}.` : ''} Medals: ${medalLine}. Daily order: ${dailyRushOrder(todayKey).map((i) => ARENA_BOSSES[i].label.replace('THE ', '')).join(' → ')}. Random 5 seed R5-${todayKey}: ${randomOrder.map((i) => ARENA_BOSSES[i].label.replace('THE ', '')).join(' → ')}.`
             : 'The host picks the boss — yours arrives synced. '
                 + 'Rush, gauntlet, Duo and co-op encounter launches wait for your '
                 + 'ready-up below.';

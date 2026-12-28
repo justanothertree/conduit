@@ -529,6 +529,159 @@ io.on('connection', (socket) => {
     snarebloom: ['snareId', 'x', 'y', 'radius', 'triggerRadius'],
     snarebloomBloom: ['snareId', 'x', 'y', 'radius'],
     snarebloomExpire: ['snareId', 'reason'],
+    galefan: ['start', 'direction', 'heat', 'range',
+      'halfAngle'],
+    galefanEnd: ['overheated'],
+    moonhalo: ['haloId', 'angle', 'radius', 'moons',
+      'durMs'],
+    moonhaloExpire: ['haloId', 'reason'],
+  };
+
+  // Milestone A fix 10: the newer weapon payloads (Voltaic
+  // Coil, Echo Mortar, Cinder Scatter, Snare Bloom, Gale
+  // Fan, Moon Halo) are
+  // validated + clamped server-side, mirroring the receiving
+  // client's caps in NetworkManager.js, instead of relaying
+  // unbounded arrays/strings/numbers to every guest. Returns
+  // a sanitized payload, or null to drop. Older kinds keep
+  // the field-pick path below.
+  const clampNum = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const atkPoint = (p, bound = 20000) => (p
+    && typeof p === 'object'
+    && Number.isFinite(p.x) && Number.isFinite(p.y)
+    ? { x: clampNum(p.x, -bound, bound),
+        y: clampNum(p.y, -bound, bound) } : null);
+  const atkId = (v) => Number.isInteger(v) && v >= 0
+    && v <= 0x7fffffff;
+  const validateNewAttack = (payload) => {
+    const p = payload;
+    switch (p.kind) {
+      case 'voltaiccoil': {
+        const start = atkPoint(p.start);
+        const direction = atkPoint(p.direction, 3000);
+        return start && direction
+          ? { kind: p.kind, start, direction } : null;
+      }
+      case 'voltaicAnchor': {
+        if (!atkId(p.anchorId) || !Number.isFinite(p.x)
+          || !Number.isFinite(p.y) || !Number.isFinite(p.durMs)
+          || !(p.netId === null
+            || (typeof p.netId === 'string'
+              && p.netId.length <= 64))) return null;
+        return { kind: p.kind, anchorId: p.anchorId,
+          x: clampNum(p.x, -20000, 20000),
+          y: clampNum(p.y, -20000, 20000),
+          netId: p.netId,
+          durMs: clampNum(p.durMs, 100, 10000) };
+      }
+      case 'voltaicArc':
+      case 'voltaicPulse': {
+        const from = atkPoint(p.from);
+        if (!atkId(p.anchorId) || !from
+          || !Array.isArray(p.to)) return null;
+        const to = p.to.slice(0, 4).map((pt) => atkPoint(pt));
+        if (to.some((pt) => !pt)) return null;
+        return { kind: p.kind, anchorId: p.anchorId, from, to };
+      }
+      case 'voltaicExpire': {
+        const reasons = ['moved', 'unequip', 'died', 'expired'];
+        return atkId(p.anchorId) && reasons.includes(p.reason)
+          ? { kind: p.kind, anchorId: p.anchorId,
+              reason: p.reason } : null;
+      }
+      case 'echomortar': {
+        const start = atkPoint(p.start);
+        const velocity = atkPoint(p.velocity, 3000);
+        if (!start || !velocity
+          || !Number.isInteger(p.maxBounces)
+          || !Number.isFinite(p.radius)) return null;
+        return { kind: p.kind, start, velocity,
+          maxBounces: clampNum(p.maxBounces, 0, 5),
+          radius: clampNum(p.radius, 40, 320) };
+      }
+      case 'echomortarBoom': {
+        if (!Number.isFinite(p.x) || !Number.isFinite(p.y)
+          || !Number.isFinite(p.radius)
+          || !Number.isInteger(p.rings)) return null;
+        return { kind: p.kind,
+          x: clampNum(p.x, -20000, 20000),
+          y: clampNum(p.y, -20000, 20000),
+          radius: clampNum(p.radius, 40, 320),
+          rings: clampNum(p.rings, 1, 3) };
+      }
+      case 'cinderscatter': {
+        const start = atkPoint(p.start);
+        if (!start || !Array.isArray(p.dirs)
+          || p.dirs.length < 1) return null;
+        const dirs = p.dirs.slice(0, 10)
+          .map((d) => atkPoint(d, 3000));
+        if (dirs.some((d) => !d)) return null;
+        return { kind: p.kind, start, dirs };
+      }
+      case 'snarebloom': {
+        if (!atkId(p.snareId) || !Number.isFinite(p.x)
+          || !Number.isFinite(p.y) || !Number.isFinite(p.radius)
+          || !Number.isFinite(p.triggerRadius)) return null;
+        return { kind: p.kind, snareId: p.snareId,
+          x: clampNum(p.x, -20000, 20000),
+          y: clampNum(p.y, -20000, 20000),
+          radius: clampNum(p.radius, 40, 260),
+          triggerRadius: clampNum(p.triggerRadius, 20, 220) };
+      }
+      case 'snarebloomBloom': {
+        if (!atkId(p.snareId) || !Number.isFinite(p.x)
+          || !Number.isFinite(p.y)
+          || !Number.isFinite(p.radius)) return null;
+        return { kind: p.kind, snareId: p.snareId,
+          x: clampNum(p.x, -20000, 20000),
+          y: clampNum(p.y, -20000, 20000),
+          radius: clampNum(p.radius, 40, 260) };
+      }
+      case 'snarebloomExpire': {
+        const reasons = ['bloom', 'expired', 'replaced',
+          'unequip'];
+        return atkId(p.snareId) && reasons.includes(p.reason)
+          ? { kind: p.kind, snareId: p.snareId,
+              reason: p.reason } : null;
+      }
+      case 'galefan': {
+        const start = atkPoint(p.start);
+        const direction = atkPoint(p.direction, 3000);
+        if (!start || !direction
+          || !Number.isFinite(p.heat)
+          || !Number.isFinite(p.range)
+          || !Number.isFinite(p.halfAngle)) return null;
+        return { kind: p.kind, start, direction,
+          heat: clampNum(p.heat, 0, 100),
+          range: clampNum(p.range, 80, 420),
+          halfAngle: clampNum(p.halfAngle, 0.1, 0.9) };
+      }
+      case 'galefanEnd': {
+        return typeof p.overheated === 'boolean'
+          ? { kind: p.kind, overheated: p.overheated }
+          : null;
+      }
+      case 'moonhalo': {
+        if (!atkId(p.haloId) || !Number.isFinite(p.angle)
+          || !Number.isFinite(p.radius)
+          || !Number.isInteger(p.moons)
+          || !Number.isFinite(p.durMs)) return null;
+        return { kind: p.kind, haloId: p.haloId,
+          angle: clampNum(p.angle, -100, 100),
+          radius: clampNum(p.radius, 40, 260),
+          moons: clampNum(p.moons, 1, 4),
+          durMs: clampNum(p.durMs, 100, 15000) };
+      }
+      case 'moonhaloExpire': {
+        const reasons = ['expired', 'unequip'];
+        return atkId(p.haloId) && reasons.includes(p.reason)
+          ? { kind: p.kind, haloId: p.haloId,
+              reason: p.reason }
+          : null;
+      }
+      default:
+        return undefined; // not a new kind: field-pick path
+    }
   };
 
   socket.on('attackRequest', (payload) => {
@@ -540,6 +693,13 @@ io.on('connection', (socket) => {
     // Object.prototype (truthy) and `for...of` over it would throw.
     if (typeof payload.kind !== 'string'
       || !Object.hasOwn(ATTACK_FIELDS, payload.kind)) return;
+    const sanitized = validateNewAttack(payload);
+    if (sanitized === null) return;
+    if (sanitized) {
+      socket.broadcast.emit('attackUpdate',
+        { id: socket.id, ...sanitized });
+      return;
+    }
     const fields = ATTACK_FIELDS[payload.kind];
     const validated = { kind: payload.kind };
     for (const field of fields) {
@@ -570,11 +730,105 @@ io.on('connection', (socket) => {
   // Enemy types allowed to carry constructs rows (see below).
   const CONSTRUCT_TYPES = new Set(['boss4', 'boss5', 'boss6', 'boss7', 'boss8',
     'boss9', 'boss10', 'boss11', 'boss12', 'boss13', 'boss14', 'percher',
-    'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam', 'boss22', 'clapper', 'boss23', 'mirrorling', 'boss24', 'latch', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'boss31', 'boss32', 'boss33', 'kite', 'anvil', 'metronome', 'prism', 'urchin']);
+    'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam', 'boss22', 'clapper', 'boss23', 'mirrorling', 'boss24', 'latch', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'boss31', 'boss32', 'boss33', 'boss34', 'boss35', 'boss36', 'kite', 'anvil', 'metronome', 'prism', 'urchin', 'gimbal', 'plumb', 'trestle', 'abacus']);
   // Highest row state per type (default 0-2); mirrors NetworkManager.
-  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2, boss22: 1, clapper: 4, boss23: 1, mirrorling: 2, boss24: 1, latch: 2, boss25: 1, boss26: 1, boss27: 1, boss28: 1, boss29: 1, boss30: 1, boss31: 1, boss32: 1, boss33: 1, kite: 2, anvil: 2, metronome: 2, prism: 2, urchin: 2 };
+  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2, boss22: 1, clapper: 4, boss23: 1, mirrorling: 2, boss24: 1, latch: 2, boss25: 1, boss26: 1, boss27: 1, boss28: 1, boss29: 1, boss30: 1, boss31: 1, boss32: 1, boss33: 1, boss34: 1, boss35: 1, boss36: 1, kite: 2, anvil: 2, metronome: 2, prism: 2, urchin: 2, gimbal: 2, plumb: 2, trestle: 2, abacus: 2 };
   const ENEMY_STATE_FIELDS = ['netId', 'type', 'x', 'y', 'vx', 'vy', 'hp', 'alive',
     'dir', 'flip', 'solid', 'shieldDown', 'tele', 'constructs', 'surge'];
+  // Encounter-module snapshot (puzzle row field m, Milestone B):
+  // host-authoritative co-op/boss module view for guests. Deep
+  // allowlist + clamps here; the receiving client sanitizes
+  // again (sanitizeCoopSnapshot / sanitizeBossModuleSnapshot)
+  // and renders strings as text only. Unknown keys/fields are
+  // stripped, malformed snapshots dropped (the row still flows).
+  const MODULE_KEYS = new Set(['twinBells', 'crossfirePlates',
+    'lanternEscort', 'dividedChoir', 'torchRelay',
+    'wardSiege', 'mirrorHunt', 'boss']);
+  const MODULE_ROLE_KEYS = new Set(['west', 'east', 'escort',
+    'guard', 'warden', 'hunter']);
+  const clampModuleNum = (v, max) => (Number.isFinite(v)
+    ? Math.max(0, Math.min(max, v)) : 0);
+  const cleanText = (v, max) => (typeof v === 'string'
+    ? v.replace(/[<>]/g, '').slice(0, max) : '');
+  const cleanId = (v) => (typeof v === 'string'
+    ? v.replace(/[^A-Za-z0-9:_-]/g, '').slice(0, 64) : null);
+  function validateModuleSnapshot(m) {
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+    if (!MODULE_KEYS.has(m.key)) return null;
+    const out = {
+      key: m.key,
+      phase: ['active', 'success', 'failed'].includes(m.phase)
+        ? m.phase : 'active',
+      objective: cleanText(m.objective, 120),
+      message: cleanText(m.message, 80),
+      messageSeq: Math.floor(clampModuleNum(m.messageSeq, 1e9)),
+    };
+    if (m.key === 'boss') {
+      out.boss = typeof m.boss === 'string'
+        && /^[a-z][a-z0-9]{0,15}$/.test(m.boss) ? m.boss : 'miniboss';
+      out.bossHpFrac = clampModuleNum(m.bossHpFrac, 1);
+      return out;
+    }
+    out.coop = m.coop === true;
+    out.scaled = m.scaled === true;
+    out.round = Math.max(1, Math.floor(clampModuleNum(m.round, 99)));
+    out.rounds = Math.max(1, Math.floor(clampModuleNum(m.rounds, 99)));
+    out.timerMs = clampModuleNum(m.timerMs, 3600000);
+    out.windowMs = m.windowMs == null
+      ? null : clampModuleNum(m.windowMs, 3600000);
+    out.shielded = m.shielded === true;
+    out.charge = clampModuleNum(m.charge, 100);
+    out.progress = clampModuleNum(m.progress, 1);
+    out.seq = Math.floor(clampModuleNum(m.seq, 1e9));
+    const role = (r, fallback) => (MODULE_ROLE_KEYS.has(r)
+      ? r : fallback);
+    out.roles = {
+      host: role(m.roles?.host, 'west'),
+      guest: role(m.roles?.guest, 'east'),
+    };
+    out.targets = (Array.isArray(m.targets) ? m.targets : [])
+      .slice(0, 4).map((t) => ({
+        slot: t?.slot === 'east' ? 'east' : 'west',
+        role: role(t?.role, 'west'),
+        label: cleanText(t?.label, 32),
+        x: clampModuleNum(t?.x, 20000), y: clampModuleNum(t?.y, 20000),
+        alive: t?.alive === true, pending: t?.pending === true,
+        hpFrac: clampModuleNum(t?.hpFrac, 1),
+        netId: cleanId(t?.netId),
+      }));
+    out.plates = (Array.isArray(m.plates) ? m.plates : [])
+      .slice(0, 4).map((pl) => ({
+        role: role(pl?.role, 'west'),
+        label: cleanText(pl?.label, 32),
+        x: clampModuleNum(pl?.x, 20000), y: clampModuleNum(pl?.y, 20000),
+        occupied: pl?.occupied === true,
+        latchedMs: clampModuleNum(pl?.latchedMs, 60000),
+      }));
+    out.lantern = m.lantern && typeof m.lantern === 'object' ? {
+      x: clampModuleNum(m.lantern.x, 20000),
+      y: clampModuleNum(m.lantern.y, 20000),
+      hp: clampModuleNum(m.lantern.hp, 100),
+      moving: m.lantern.moving === true,
+    } : null;
+    out.bossAlive = m.bossAlive === true;
+    out.bossHpFrac = clampModuleNum(m.bossHpFrac, 1);
+    out.bossNetId = cleanId(m.bossNetId);
+    out.relay = m.relay && typeof m.relay === 'object'
+      && !Array.isArray(m.relay) ? {
+        carrying: m.relay.carrying === true,
+        carrier: MODULE_ROLE_KEYS.has(m.relay.carrier)
+          ? m.relay.carrier : null,
+        nextCarrier: MODULE_ROLE_KEYS.has(m.relay.nextCarrier)
+          ? m.relay.nextCarrier : null,
+        from: m.relay.from === 'east' ? 'east' : 'west',
+        to: m.relay.to === 'west' ? 'west' : 'east',
+        deliveries: Math.floor(
+          clampModuleNum(m.relay.deliveries, 99)),
+        needed: Math.max(1, Math.floor(
+          clampModuleNum(m.relay.needed, 99))),
+      } : null;
+    return out;
+  }
   socket.on('enemyStateRequest', (payload) => {
     if (!players[socket.id]) return;
     if (!checkRate(socket, 'enemyStateRequest')) return;
@@ -692,7 +946,7 @@ io.on('connection', (socket) => {
       for (const row of payload.puzzle.slice(0, 128)) {
         if (!row || typeof row !== 'object') continue;
         if (typeof row.id !== 'string' || row.id.length > 48
-          || !/^(switch|plate|door|key|crumble|spawner|ambush|encounter):-?\d+:-?\d+$/.test(row.id)) continue;
+          || !/^(switch|plate|door|key|crumble|spawner|ambush|encounter|module):-?\d+:-?\d+$/.test(row.id)) continue;
         if (!row.id.startsWith(row.kind + ':')) continue;
         if (!Number.isInteger(row.state) || row.state < 0 || row.state > 2) continue;
         const out = { id: row.id, kind: row.kind, state: row.state };
@@ -701,6 +955,10 @@ io.on('connection', (socket) => {
         if ((row.kind === 'switch' || row.kind === 'encounter')
           && Number.isFinite(row.t)) {
           out.t = Math.max(0, Math.min(120000, Math.round(row.t)));
+        }
+        if (row.kind === 'module' && row.m !== undefined) {
+          const m = validateModuleSnapshot(row.m);
+          if (m) out.m = m;
         }
         puzzle.push(out);
       }
@@ -759,14 +1017,14 @@ io.on('connection', (socket) => {
   const PUZZLE_ACTIONS = {
     switch: ['touch'], plate: ['press', 'release'],
     key: ['collect'], door: ['unlock'], crumble: ['stand'],
-    encounter: ['enter'],
+    encounter: ['enter'], module: ['enter'],
   };
   socket.on('puzzleInteractRequest', (payload) => {
     if (!players[socket.id]) return;
     if (!checkRate(socket, 'puzzleInteractRequest')) return;
     if (!payload || typeof payload !== 'object') return;
     if (typeof payload.id !== 'string' || payload.id.length > 48
-      || !/^(switch|plate|door|key|crumble|encounter):-?\d+:-?\d+$/.test(payload.id)) return;
+      || !/^(switch|plate|door|key|crumble|encounter|module):-?\d+:-?\d+$/.test(payload.id)) return;
     if (!Object.hasOwn(PUZZLE_ACTIONS, payload.kind)
       || !PUZZLE_ACTIONS[payload.kind].includes(payload.action)
       || !payload.id.startsWith(payload.kind + ':')) return;
@@ -984,7 +1242,8 @@ io.on('connection', (socket) => {
   const ARENA_TRIGGER_RELICS = new Set(['galvanicheart',
     'echobell', 'overchargecell', 'thornplatesigil',
     'bloodrootcharm', 'stillpointpendulum', 'ripostespring',
-    'forkedtongue']);
+    'forkedtongue', 'crosswindvane', 'haloreliquary',
+    'counterbell', 'groundingknot']);
   const ARENA_DRAFT_KEYS = new Set([...ARENA_PERK_KEYS,
     ...[...ARENA_TRIGGER_RELICS].map((k) => `runrelic_${k}`),
     'draft_heal', 'draft_rally', 'draft_feast']);
@@ -1014,10 +1273,10 @@ io.on('connection', (socket) => {
   const arenaNum = (v, max) => (Number.isFinite(v)
     ? Math.max(0, Math.min(Math.round(v), max)) : null);
   const arenaOrder = (v) => {
-    if (!Array.isArray(v) || v.length < 1 || v.length > 21) return null;
+    if (!Array.isArray(v) || v.length < 1 || v.length > 24) return null;
     const out = [];
     for (const n of v) {
-      if (!Number.isInteger(n) || n < 0 || n > 20) return null;
+      if (!Number.isInteger(n) || n < 0 || n > 23) return null;
       if (out.includes(n)) return null;
       out.push(n);
     }
@@ -1059,7 +1318,7 @@ io.on('connection', (socket) => {
       coopScaled: v.coopScaled === true };
   };
   const arenaSplits = (v) => {
-    if (!Array.isArray(v) || v.length > 21) return null;
+    if (!Array.isArray(v) || v.length > 24) return null;
     const out = [];
     for (const sp of v) {
       const label = arenaStr(sp?.label ?? '', 48);
@@ -1070,9 +1329,10 @@ io.on('connection', (socket) => {
     return out;
   };
   const ARENA_COOP_KEYS = new Set(['twinBells',
-    'crossfirePlates', 'lanternEscort', 'dividedChoir']);
+    'crossfirePlates', 'lanternEscort', 'dividedChoir',
+    'torchRelay', 'wardSiege', 'mirrorHunt']);
   const ARENA_COOP_ROLES = new Set(['west', 'east',
-    'escort', 'guard']);
+    'escort', 'guard', 'warden', 'hunter']);
   const arenaCoopSnapshot = (v) => {
     if (!v || typeof v !== 'object') return null;
     if (!ARENA_COOP_KEYS.has(v.key)) return null;
@@ -1141,6 +1401,25 @@ io.on('connection', (socket) => {
     const bossNetId = v.bossNetId === null ? null
       : arenaStr(v.bossNetId ?? '', 64);
     if (bossHpFrac === null) return null;
+    let relay = null;
+    if (v.relay !== null && v.relay !== undefined) {
+      if (!v.relay || typeof v.relay !== 'object'
+        || Array.isArray(v.relay)) return null;
+      const deliveries = num(v.relay.deliveries, 99);
+      const needed = num(v.relay.needed, 99);
+      if (deliveries === null || needed === null) return null;
+      relay = {
+        carrying: v.relay.carrying === true,
+        carrier: ARENA_COOP_ROLES.has(v.relay.carrier)
+          ? v.relay.carrier : null,
+        nextCarrier: ARENA_COOP_ROLES.has(v.relay.nextCarrier)
+          ? v.relay.nextCarrier : null,
+        from: v.relay.from === 'east' ? 'east' : 'west',
+        to: v.relay.to === 'west' ? 'west' : 'east',
+        deliveries: Math.floor(deliveries),
+        needed: Math.max(1, Math.floor(needed)),
+      };
+    }
     return {
       key: v.key, coop: v.coop === true,
       scaled: v.scaled === true, phase: v.phase,
@@ -1159,7 +1438,7 @@ io.on('connection', (socket) => {
       messageSeq: Math.floor(num(v.messageSeq, 1e9) ?? 0),
       targets, plates, lantern,
       bossAlive: v.bossAlive === true, bossHpFrac,
-      bossNetId: bossNetId || null,
+      bossNetId: bossNetId || null, relay,
     };
   };
   socket.on('arenaRequest', (payload) => {

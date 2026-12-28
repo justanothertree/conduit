@@ -30,6 +30,10 @@ export const WEAPON_DEFS = [
       desc: 'Point-blank ember cone; positioning is the damage' },
     { key: 'snarebloom', label: 'Snare Bloom',
       desc: 'Plant seeds that bloom when enemies cross them' },
+    { key: 'galefan', label: 'Gale Fan',
+      desc: 'Hold to channel a wind cone; feather the heat' },
+    { key: 'moonhalo', label: 'Moon Halo',
+      desc: 'Orbiting moons — walk the ring onto the pack, tap to resize it' },
 ];
 export const weaponLabel = (key) =>
     WEAPON_DEFS.find((w) => w.key === key)?.label

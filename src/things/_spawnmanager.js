@@ -49,6 +49,13 @@ import Anvil from "./enemyAnvil.js"
 import Metronome from "./enemyMetronome.js"
 import Prism from "./enemyPrism.js"
 import Urchin from "./enemyUrchin.js"
+import Boss34 from "./enemyBoss34.js"
+import Boss35 from "./enemyBoss35.js"
+import Boss36 from "./enemyBoss36.js"
+import Gimbal from "./enemyGimbal.js"
+import Plumb from "./enemyPlumb.js"
+import Trestle from "./enemyTrestle.js"
+import Abacus from "./enemyAbacus.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
 import Charger from "./enemyCharger.js"
@@ -79,7 +86,7 @@ import { playCombatCue } from "./combatAudio.js";
 import {
     PuzzleSwitch, PressurePlate, PuzzleDoor, MovingPlatform,
     PuzzleKey, SpikeTrap, CrumbleFloor,
-    EnemySpawner, AmbushTrigger, EncounterZone,
+    EnemySpawner, AmbushTrigger, EncounterZone, CoopModule,
 } from "./puzzlePieces.js";
 
 // The 23 physics groups, one table row each: [property, classType,
@@ -176,6 +183,13 @@ const GROUP_DEFS = [
     ['metronomeGroup', Metronome, {}, 'enemyHit', true, true],
     ['prismGroup', Prism, {}, 'enemyHit', true, true],
     ['urchinGroup', Urchin, {}, 'enemyHit', true, true],
+    ['boss34Group', Boss34, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss35Group', Boss35, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss36Group', Boss36, { allowGravity: false }, 'enemyHit', true, false],
+    ['gimbalGroup', Gimbal, { allowGravity: false }, 'enemyHit', true, true],
+    ['plumbGroup', Plumb, {}, 'enemyHit', true, true],
+    ['trestleGroup', Trestle, {}, 'enemyHit', true, true],
+    ['abacusGroup', Abacus, {}, 'enemyHit', true, true],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
     ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
@@ -261,6 +275,13 @@ const REMOTE_SPAWNS = [
     ['metronome', 'spawnMetronome', true],
     ['prism', 'spawnPrism', true],
     ['urchin', 'spawnUrchin', true],
+    ['boss34', 'spawnBoss34', false],
+    ['boss35', 'spawnBoss35', false],
+    ['boss36', 'spawnBoss36', false],
+    ['gimbal', 'spawnGimbal', true],
+    ['plumb', 'spawnPlumb', true],
+    ['trestle', 'spawnTrestle', true],
+    ['abacus', 'spawnAbacus', true],
     ['miniboss', 'spawnMiniboss', false],
 ];
 
@@ -737,6 +758,18 @@ export default class SpawnManager {
     spawnBoss33(x, y, obj, isRemote = false, id = null) {
         return this._spawnBoss(this.boss33Group, 'boss33', x, y, obj, Boss33.MAX_HEALTH, 'boss33RewardPaid', isRemote, id);
     }
+    // The Harrow (Boss Arena/editor: diagonal furrows, no relic).
+    spawnBoss34(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss34Group, 'boss34', x, y, obj, Boss34.MAX_HEALTH, 'boss34RewardPaid', isRemote, id);
+    }
+    // The Sievewright (Boss Arena/editor: lattice mesh, no relic).
+    spawnBoss35(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss35Group, 'boss35', x, y, obj, Boss35.MAX_HEALTH, 'boss35RewardPaid', isRemote, id);
+    }
+    // The Anchorwright (Boss Arena/editor: anchor discs, no relic).
+    spawnBoss36(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss36Group, 'boss36', x, y, obj, Boss36.MAX_HEALTH, 'boss36RewardPaid', isRemote, id);
+    }
 
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —
     // bomb spreads, then aimed fans). A per-run set piece guarding the
@@ -984,6 +1017,18 @@ export default class SpawnManager {
     spawnUrchin(x, y, obj, health = 28, isRemote = false, id = null) {
         return this._spawnPooledFromProps(this.urchinGroup, Urchin, 'urchin', x, y, obj, health, isRemote, id);
     }
+    spawnGimbal(x, y, obj, health = 22, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.gimbalGroup, Gimbal, 'gimbal', x, y, obj, health, isRemote, id);
+    }
+    spawnPlumb(x, y, obj, health = 24, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.plumbGroup, Plumb, 'plumb', x, y, obj, health, isRemote, id);
+    }
+    spawnTrestle(x, y, obj, health = 34, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.trestleGroup, Trestle, 'trestle', x, y, obj, health, isRemote, id);
+    }
+    spawnAbacus(x, y, obj, health = 26, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.abacusGroup, Abacus, 'abacus', x, y, obj, health, isRemote, id);
+    }
 
     // One swarmer, for the splitter's death split (see Splitter.die):
     // the pack spawn makes three, the split needs exactly one per side.
@@ -1107,6 +1152,9 @@ export default class SpawnManager {
     spawnSpawner(x, y, obj) { new EnemySpawner(this.scene, x, y, obj); }
     spawnAmbushTrigger(x, y, obj) { new AmbushTrigger(this.scene, x, y, obj); }
     spawnEncounterZone(x, y, obj) { new EncounterZone(this.scene, x, y, obj); }
+    // Encounter module (Milestone B): co-op/boss module anchored
+    // to its rect; schema + rules in puzzlePieces.js.
+    spawnCoopModule(x, y, obj) { new CoopModule(this.scene, x, y, obj); }
 
     spawnCard(x, y, obj, type = null, value = null) {
         const props = getProperty(obj);

@@ -13,9 +13,11 @@
 // revive/bleed values, or mob caps (adds respect a small local
 // cap well under the wave cap).
 //
-// Editor exposure (Milestone 4 templates): COOP_EDITOR_TEMPLATES
-// below describes each encounter as a placeable template type;
-// the editor can offer these without importing scene code.
+// Editor exposure: COOP_EDITOR_TEMPLATES below describes each
+// encounter as a placeable module (spawnCoopModule, Milestone
+// B); the editor can offer these without importing scene code.
+// The same state machine runs in BossArena (arena anchor) and
+// in map modules (rect anchor, puzzlePieces.CoopModule).
 
 export const COOP_ENCOUNTERS = [
     {
@@ -89,15 +91,84 @@ export const COOP_ENCOUNTERS = [
         windowMs: 14000, soloWindowMs: 18000,
         targetType: 'prism', targetHp: 70,
     },
+    // --- Milestone D encounters ---
+    {
+        key: 'torchRelay',
+        name: 'TORCH RELAY',
+        tagline: 'Relay run — carry the torch plate to plate',
+        roles: [
+            { key: 'west', label: 'WEST RUNNER', color: '#67e8f9' },
+            { key: 'east', label: 'EAST RUNNER', color: '#f0abfc' },
+        ],
+        soloNote: 'Scaled solo: 3 deliveries instead of 4, '
+            + 'longer clock.',
+        coopNote: 'One runner carries the torch to the far '
+            + 'plate — the partner cannot receive it for '
+            + 'them, so cover the carrier. Runners alternate: '
+            + 'only the partner may pick up the next leg. '
+            + 'Adds hunt the carrier.',
+        rounds: 1,
+        timeMs: 150000, soloTimeMs: 180000,
+        deliveries: 4, soloDeliveries: 3,
+        addEveryMs: 20000, addCap: 4,
+    },
+    {
+        key: 'wardSiege',
+        name: 'WARD SIEGE',
+        tagline: 'Hold the ring — charge the ward, hunt the adds',
+        roles: [
+            { key: 'warden', label: 'WARDEN', color: '#fde68a' },
+            { key: 'hunter', label: 'HUNTER', color: '#86efac' },
+        ],
+        soloNote: 'Scaled solo: bigger ward ring, faster '
+            + 'charge, fewer adds.',
+        coopNote: 'WARDEN stands in the ward ring to charge '
+            + 'and repair it; HUNTER kills the adds chewing '
+            + 'it. Either player can step into the ring — '
+            + 'both inside charges faster but nobody hunts.',
+        rounds: 1,
+        timeMs: 180000, soloTimeMs: 210000,
+        addEveryMs: 15000, soloAddEveryMs: 20000, addCap: 5,
+    },
+    {
+        key: 'mirrorHunt',
+        name: 'MIRROR HUNT',
+        tagline: 'One lit mirror — split up, call the swap',
+        roles: [
+            { key: 'west', label: 'WEST HUNTER', color: '#67e8f9' },
+            { key: 'east', label: 'EAST HUNTER', color: '#f0abfc' },
+        ],
+        soloNote: 'Scaled solo: the lit mirror swaps '
+            + 'slower, longer clock.',
+        coopNote: 'Only the LIT mirror can be hurt. It '
+            + 'swaps sides every 12s (damage carries over), '
+            + 'so split up and call the swap. Drop both, '
+            + 'twice.',
+        rounds: 2,
+        timeMs: 180000, soloTimeMs: 210000,
+        windowMs: 12000, soloWindowMs: 16000,
+        targetType: 'mirrorling', targetHp: 80,
+    },
 ];
 
 export const COOP_BY_KEY = Object.fromEntries(
     COOP_ENCOUNTERS.map((d) => [d.key, d]));
 
-// Milestone 4 editor templates: one entry per encounter type,
-// in the shape an encounter-zone template picker needs.
+// Placeable module keys (spawnCoopModule `module` prop): the
+// seven co-op encounters plus 'boss' (single-boss module, boss
+// type in the `boss` prop). Boss-bearing modules are the ones
+// carrying a boss; every module spawns enemies, so all of them
+// are race-banned like encounter zones. Mirrors in
+// editorTools.js / server/mapValidation.js (audited).
+export const MODULE_KEYS = [...COOP_ENCOUNTERS.map((d) => d.key),
+    'boss'];
+export const MODULE_BOSS_BEARING = new Set(['dividedChoir', 'boss']);
+
+// Editor templates: one entry per encounter type, in the shape
+// a template picker needs.
 export const COOP_EDITOR_TEMPLATES = COOP_ENCOUNTERS.map((d) => ({
-    type: 'coopEncounter',
+    type: 'spawnCoopModule',
+    module: d.key,
     encounter: d.key,
     label: `Co-op: ${d.name}`,
     roles: d.roles.map((r) => r.label),
@@ -105,21 +176,64 @@ export const COOP_EDITOR_TEMPLATES = COOP_ENCOUNTERS.map((d) => ({
     coop: d.coopNote,
 }));
 
-const WEST = { x: 700, y: 1080 };
-const EAST = { x: 1350, y: 1080 };
-const WEST_LEDGE = { x: 640, y: 1000 };
-const EAST_LEDGE = { x: 1376, y: 1000 };
+// Encounter geometry anchor: where targets/plates/lantern/boss
+// sit. BossArena uses the arena anchor (the original fixed
+// coordinates); a placed module derives one from its rect via
+// coopAnchorForRect, so the identical rules run in a custom
+// map room of any (validated) size.
+export const ARENA_ANCHOR = {
+    west: { x: 700, y: 1080 }, east: { x: 1350, y: 1080 },
+    westPlate: { x: 640, y: 1000 }, eastPlate: { x: 1376, y: 1000 },
+    westConduit: { x: 640, y: 1000 },
+    eastConduit: { x: 1376, y: 1000 },
+    lanternStartX: 600, lanternGoalX: 1450, lanternY: 1100,
+    boss: { x: 1024, y: 896 },
+};
 
-function targetsFor(def, coop, round) {
+export function coopAnchorForRect(rect) {
+    const w = rect.x1 - rect.x0;
+    const floorY = rect.y1;
+    const at = (fx, dy) => ({
+        x: Math.round(rect.x0 + w * fx), y: Math.round(floorY - dy),
+    });
+    return {
+        west: at(0.16, 64), east: at(0.84, 64),
+        // Plates sit at floor level so standing on the floor
+        // pad counts (occupancy radius 95 in tickCoop).
+        westPlate: at(0.14, 64), eastPlate: at(0.86, 64),
+        // Conduits float at ledge height: shootable from the
+        // floor, clear of the boss's ground game.
+        westConduit: at(0.14, 192), eastConduit: at(0.86, 192),
+        lanternStartX: Math.round(rect.x0 + w * 0.12),
+        lanternGoalX: Math.round(rect.x0 + w * 0.88),
+        lanternY: Math.round(floorY - 52),
+        boss: at(0.5, 256),
+    };
+}
+
+function targetsFor(def, coop, round, anchor = ARENA_ANCHOR) {
     if (def.key === 'twinBells') {
         // Solo: east bell sleeps until west falls (pending).
         return [
             { slot: 'west', role: 'west', label: 'WEST BELL',
-                ...WEST, alive: true, pending: false, hpFrac: 1,
+                ...anchor.west, alive: true, pending: false, hpFrac: 1,
                 netId: null },
             { slot: 'east', role: 'east', label: 'EAST BELL',
-                ...EAST, alive: coop, pending: !coop, hpFrac: 1,
+                ...anchor.east, alive: coop, pending: !coop, hpFrac: 1,
                 netId: null },
+        ];
+    }
+    if (def.key === 'mirrorHunt') {
+        // Only the lit (west first) mirror exists; the other
+        // sleeps pending until the swap timer or a kill
+        // wakes it. hpFrac carries across swaps.
+        return [
+            { slot: 'west', role: 'west', label: 'WEST MIRROR',
+                ...anchor.west, alive: true, pending: false,
+                hpFrac: 1, netId: null },
+            { slot: 'east', role: 'east', label: 'EAST MIRROR',
+                ...anchor.east, alive: false, pending: true,
+                hpFrac: 1, netId: null },
         ];
     }
     if (def.key === 'dividedChoir') {
@@ -127,11 +241,11 @@ function targetsFor(def, coop, round) {
         const soloSlot = round % 2 === 1 ? 'west' : 'east';
         return [
             { slot: 'west', role: 'west', label: 'WEST CONDUIT',
-                ...WEST_LEDGE, alive: coop || soloSlot === 'west',
+                ...anchor.westConduit, alive: coop || soloSlot === 'west',
                 pending: !coop && soloSlot !== 'west',
                 hpFrac: 1, netId: null },
             { slot: 'east', role: 'east', label: 'EAST CONDUIT',
-                ...EAST_LEDGE, alive: coop || soloSlot === 'east',
+                ...anchor.eastConduit, alive: coop || soloSlot === 'east',
                 pending: !coop && soloSlot !== 'east',
                 hpFrac: 1, netId: null },
         ];
@@ -142,27 +256,57 @@ function targetsFor(def, coop, round) {
 // Create the encounter state + initial spawn events.
 // coop=false is the scaled solo variant (also used when a
 // partner leaves mid-encounter: setScaled flips it live).
-export function createCoopState(key, { coop = false } = {}) {
+export function createCoopState(key,
+    { coop = false, anchor = ARENA_ANCHOR } = {}) {
     const def = COOP_BY_KEY[key];
     if (!def) return null;
     const state = {
         key, coop: !!coop, scaled: !coop,
         phase: 'active', round: 1, rounds: def.rounds,
         timerMs: coop ? def.timeMs : def.soloTimeMs,
-        windowMs: null, shielded: def.key === 'dividedChoir',
+        windowMs: def.key === 'mirrorHunt'
+            ? (coop ? def.windowMs : def.soloWindowMs) : null,
+        shielded: def.key === 'dividedChoir',
         charge: 0, progress: 0, seq: 0,
         roles: { host: def.roles[0].key, guest: def.roles[1].key },
-        targets: targetsFor(def, coop, 1),
-        plates: def.key === 'crossfirePlates' ? [
-            { role: 'west', label: 'WEST PLATE', ...WEST_LEDGE,
+        anchor,
+        targets: targetsFor(def, coop, 1, anchor),
+        plates: def.key === 'crossfirePlates'
+            || def.key === 'torchRelay' ? [
+            { role: 'west',
+                label: def.key === 'torchRelay'
+                    ? 'WEST TORCH' : 'WEST PLATE',
+                ...anchor.westPlate,
                 occupied: false, latchedMs: 0 },
-            { role: 'east', label: 'EAST PLATE', ...EAST_LEDGE,
+            { role: 'east',
+                label: def.key === 'torchRelay'
+                    ? 'EAST TORCH' : 'EAST PLATE',
+                ...anchor.eastPlate,
                 occupied: false, latchedMs: 0 },
         ] : [],
+        relay: def.key === 'torchRelay' ? {
+            carrying: false, carrier: null,
+            // Co-op runners strictly alternate legs (west
+            // first): without this the deliverer, still
+            // standing on the plate, instantly re-picks the
+            // torch and one player runs every leg. Solo:
+            // null = the lone runner may always pick up.
+            nextCarrier: coop ? 'west' : null,
+            from: 'west', to: 'east', deliveries: 0,
+            needed: coop ? def.deliveries
+                : def.soloDeliveries,
+        } : null,
+        // Ward Siege reuses the lantern slot as its ward
+        // crystal (hp + ring occupancy), parked centre.
         lantern: def.key === 'lanternEscort'
-            ? { x: def.lanternStartX, y: def.lanternY, hp: 100,
-                moving: false }
-            : null,
+            ? { x: anchor.lanternStartX, y: anchor.lanternY,
+                hp: 100, moving: false }
+            : def.key === 'wardSiege'
+                ? { x: Math.round((anchor.lanternStartX
+                        + anchor.lanternGoalX) / 2),
+                    y: anchor.lanternY, hp: 100,
+                    moving: false }
+                : null,
         bossAlive: def.key === 'dividedChoir',
         bossHpFrac: 1, bossNetId: null,
         addTimerMs: def.addEveryMs ?? 0,
@@ -195,6 +339,28 @@ export function objectiveFor(state) {
         return state.lantern?.moving
             ? 'Lantern moving — GUARD the adds off it'
             : 'ESCORT: stand in the lantern ring to move it east';
+    case 'torchRelay': {
+        const r = state.relay;
+        return r?.carrying
+            ? `Torch carried — deliver it ${r.to.toUpperCase()} `
+                + `(${r.deliveries}/${r.needed})`
+            : `Pick up the torch ${r?.from.toUpperCase() ?? ''} `
+                + `(${r?.deliveries ?? 0}/${r?.needed ?? 0})`
+                + (r?.nextCarrier
+                    ? ` — ${r.nextCarrier.toUpperCase()} RUNNER`
+                    : '');
+    }
+    case 'wardSiege':
+        return state.lantern?.moving
+            ? 'Ward charging — HUNTER, keep the adds off it'
+            : 'WARDEN: stand in the ward ring to charge it';
+    case 'mirrorHunt': {
+        const lit = state.targets.find((t) => t.alive);
+        return lit
+            ? `${lit.label} is LIT — hunt it `
+                + `(round ${state.round}/${state.rounds})`
+            : 'Mirror down — wake the other';
+    }
     case 'dividedChoir':
         return state.shielded
             ? (state.scaled
@@ -227,6 +393,17 @@ export function setScaled(state, events) {
             // together-window — kill them in any order.
         }
     }
+    if (state.key === 'torchRelay' && state.relay) {
+        const def2 = COOP_BY_KEY[state.key];
+        state.relay.needed = Math.min(state.relay.needed,
+            Math.max(state.relay.deliveries + 1,
+                def2.soloDeliveries));
+        state.relay.nextCarrier = null;
+    }
+    if (state.key === 'mirrorHunt' && state.windowMs != null) {
+        state.windowMs = Math.max(state.windowMs,
+            COOP_BY_KEY[state.key].soloWindowMs);
+    }
     if (state.key === 'dividedChoir' && state.shielded) {
         // One conduit is enough now; if one already fell, the
         // shield drops on the next tick.
@@ -258,7 +435,9 @@ function fail(state, events, reason) {
     state.objective = objectiveFor(state);
     events.push({ type: 'failed', reason });
     say(state, events, reason === 'lantern'
-            ? 'LANTERN SHATTERED' : 'TIME UP' );
+            ? 'LANTERN SHATTERED'
+            : reason === 'ward' ? 'WARD SHATTERED'
+            : 'TIME UP' );
 }
 
 function succeed(state, events) {
@@ -332,7 +511,7 @@ export function tickCoop(state, input) {
             [state.roles.host, state.roles.guest]
                 = [state.roles.guest, state.roles.host];
             state.targets = targetsFor(def, !state.scaled,
-                state.round);
+                state.round, state.anchor);
             for (const t of state.targets.filter((x) => x.alive)) {
                 events.push({ type: 'spawnTarget', slot: t.slot });
             }
@@ -412,9 +591,11 @@ export function tickCoop(state, input) {
             lantern.hp = Math.min(100,
                 lantern.hp + 1 * dt / 1000);
         }
+        const anchor = state.anchor ?? ARENA_ANCHOR;
         state.progress = Math.max(0, Math.min(1,
-            (lantern.x - def.lanternStartX)
-            / (def.lanternGoalX - def.lanternStartX)));
+            (lantern.x - anchor.lanternStartX)
+            / Math.max(1,
+                anchor.lanternGoalX - anchor.lanternStartX)));
         state.addTimerMs -= dt;
         if (state.addTimerMs <= 0) {
             state.addTimerMs = state.scaled
@@ -431,10 +612,174 @@ export function tickCoop(state, input) {
             fail(state, events, 'lantern');
             return events;
         }
-        if (lantern.x >= def.lanternGoalX) {
+        if (lantern.x >= (state.anchor ?? ARENA_ANCHOR).lanternGoalX) {
             succeed(state, events);
             return events;
         }
+    }
+
+    if (state.key === 'torchRelay') {
+        const relay = state.relay;
+        for (const plate of state.plates) {
+            plate.occupied = players.some((p) => Math.hypot(
+                p.x - plate.x, p.y - plate.y) <= 95);
+        }
+        // Carrier downed/gone: the torch drops and the leg
+        // restarts from its pickup plate (no soft-lock).
+        if (relay.carrying
+            && !players.some((p) => p.role === relay.carrier)) {
+            relay.carrying = false;
+            relay.carrier = null;
+            say(state, events, 'TORCH DROPPED — PICK IT UP AGAIN');
+        }
+        if (!relay.carrying) {
+            const plate = state.plates.find(
+                (pl) => pl.role === relay.from);
+            const picker = players.find((p) => Math.hypot(
+                p.x - plate.x, p.y - plate.y) <= 95
+                && (!relay.nextCarrier
+                    || p.role === relay.nextCarrier));
+            if (picker) {
+                relay.carrying = true;
+                relay.carrier = picker.role;
+                say(state, events,
+                    `TORCH LIT — RUN IT ${relay.to.toUpperCase()}`);
+            }
+        } else {
+            const plate = state.plates.find(
+                (pl) => pl.role === relay.to);
+            const carrier = players.find(
+                (p) => p.role === relay.carrier);
+            if (carrier && Math.hypot(carrier.x - plate.x,
+                carrier.y - plate.y) <= 95) {
+                relay.deliveries++;
+                relay.carrying = false;
+                relay.nextCarrier = state.scaled ? null
+                    : (relay.carrier === 'west'
+                        ? 'east' : 'west');
+                relay.carrier = null;
+                [relay.from, relay.to]
+                    = [relay.to, relay.from];
+                state.progress = relay.deliveries
+                    / relay.needed;
+                if (relay.deliveries >= relay.needed) {
+                    succeed(state, events);
+                    return events;
+                }
+                say(state, events,
+                    `DELIVERED ${relay.deliveries}/`
+                    + `${relay.needed} — BACK THE OTHER WAY`);
+            }
+        }
+        state.progress = relay.deliveries / relay.needed;
+        state.addTimerMs -= dt;
+        if (state.addTimerMs <= 0) {
+            state.addTimerMs = def.addEveryMs;
+            if ((input.addsAlive ?? 0) < def.addCap) {
+                events.push({ type: 'spawnAdds',
+                    types: ['kite', 'tick'] });
+                say(state, events, 'ADDS INBOUND — COVER THE CARRIER');
+            }
+        }
+    }
+
+    if (state.key === 'wardSiege') {
+        const ward = state.lantern;
+        const ring = state.scaled ? 220 : 170;
+        const inside = players.filter((p) => Math.hypot(
+            p.x - ward.x, p.y - ward.y) <= ring).length;
+        ward.moving = inside > 0;
+        if (inside > 0) {
+            const rate = state.scaled ? 2.0
+                : inside >= 2 ? 2.4 : 1.6;
+            state.charge = Math.min(100,
+                state.charge + rate * dt / 1000);
+            ward.hp = Math.min(100,
+                ward.hp + 1.5 * dt / 1000);
+        }
+        const threats = Math.max(0,
+            Math.min(6, input.lanternThreats ?? 0));
+        if (threats > 0) {
+            ward.hp -= threats * 3.5 * dt / 1000;
+        }
+        state.progress = state.charge / 100;
+        state.addTimerMs -= dt;
+        if (state.addTimerMs <= 0) {
+            state.addTimerMs = state.scaled
+                ? def.soloAddEveryMs : def.addEveryMs;
+            if ((input.addsAlive ?? 0) < def.addCap) {
+                events.push({ type: 'spawnAdds',
+                    types: ['tick', 'duck'], x: ward.x });
+                say(state, events, 'ADDS ON THE WARD');
+            }
+        }
+        if (ward.hp <= 0) {
+            ward.hp = 0;
+            fail(state, events, 'ward');
+            return events;
+        }
+        if (state.charge >= 100) {
+            succeed(state, events);
+            return events;
+        }
+    }
+
+    if (state.key === 'mirrorHunt') {
+        const alive = state.targets.filter((t) => t.alive);
+        const pending = state.targets.filter((t) => t.pending);
+        const done = state.targets.filter(
+            (t) => !t.alive && !t.pending).length;
+        if (!alive.length && pending.length) {
+            const next = pending[0];
+            next.pending = false;
+            next.alive = true;
+            events.push({ type: 'spawnTarget',
+                slot: next.slot, hpFrac: next.hpFrac });
+            state.windowMs = state.scaled
+                ? def.soloWindowMs : def.windowMs;
+            say(state, events, `${next.label} IS LIT`);
+        } else if (!alive.length && !pending.length) {
+            if (state.round >= state.rounds) {
+                succeed(state, events);
+                return events;
+            }
+            state.round++;
+            [state.roles.host, state.roles.guest]
+                = [state.roles.guest, state.roles.host];
+            state.targets = targetsFor(def, !state.scaled,
+                state.round, state.anchor);
+            for (const t of state.targets.filter((x) => x.alive)) {
+                events.push({ type: 'spawnTarget',
+                    slot: t.slot, hpFrac: t.hpFrac });
+            }
+            state.windowMs = state.scaled
+                ? def.soloWindowMs : def.windowMs;
+            say(state, events,
+                `ROUND ${state.round} — ROLES SWAP`);
+        } else if (state.windowMs != null) {
+            state.windowMs -= dt;
+            if (state.windowMs <= 0 && pending.length) {
+                // Swap: lit mirror sleeps (hpFrac carries),
+                // the other wakes. removeTarget despawns
+                // without a kill (no bounty, no death).
+                const lit = alive[0];
+                const next = pending[0];
+                lit.alive = false;
+                lit.pending = true;
+                events.push({ type: 'removeTarget',
+                    slot: lit.slot });
+                next.pending = false;
+                next.alive = true;
+                events.push({ type: 'spawnTarget',
+                    slot: next.slot, hpFrac: next.hpFrac });
+                state.windowMs = state.scaled
+                    ? def.soloWindowMs : def.windowMs;
+                say(state, events,
+                    `SWAP — ${next.label} IS LIT`);
+            }
+        }
+        state.progress = ((state.round - 1) + done / 2)
+            / state.rounds;
     }
 
     if (state.key === 'dividedChoir') {
@@ -457,7 +802,7 @@ export function tickCoop(state, input) {
                 state.shielded = true;
                 state.round++;
                 state.targets = targetsFor(def, !state.scaled,
-                    state.round);
+                    state.round, state.anchor);
                 for (const t of state.targets
                     .filter((x) => x.alive)) {
                     events.push({ type: 'spawnTarget',
@@ -511,6 +856,7 @@ export function coopSnapshot(state) {
         bossAlive: state.bossAlive,
         bossHpFrac: Math.round(state.bossHpFrac * 1000) / 1000,
         bossNetId: state.bossNetId ?? null,
+        relay: state.relay ? { ...state.relay } : null,
     };
 }
 
@@ -555,7 +901,7 @@ export function sanitizeCoopSnapshot(v) {
                 role: role(t?.role, roleKeys[0]),
                 label: typeof t?.label === 'string'
                     ? t.label.slice(0, 32) : '',
-                x: num(t?.x, 10000), y: num(t?.y, 10000),
+                x: num(t?.x, 20000), y: num(t?.y, 20000),
                 alive: t?.alive === true,
                 pending: t?.pending === true,
                 hpFrac: num(t?.hpFrac, 1),
@@ -567,12 +913,12 @@ export function sanitizeCoopSnapshot(v) {
                 role: role(p?.role, roleKeys[0]),
                 label: typeof p?.label === 'string'
                     ? p.label.slice(0, 32) : '',
-                x: num(p?.x, 10000), y: num(p?.y, 10000),
+                x: num(p?.x, 20000), y: num(p?.y, 20000),
                 occupied: p?.occupied === true,
                 latchedMs: num(p?.latchedMs, 60000),
             })),
         lantern: v.lantern && typeof v.lantern === 'object' ? {
-            x: num(v.lantern.x, 10000), y: num(v.lantern.y, 10000),
+            x: num(v.lantern.x, 20000), y: num(v.lantern.y, 20000),
             hp: num(v.lantern.hp, 100),
             moving: v.lantern.moving === true,
         } : null,
@@ -580,5 +926,17 @@ export function sanitizeCoopSnapshot(v) {
         bossHpFrac: num(v.bossHpFrac, 1),
         bossNetId: typeof v.bossNetId === 'string'
             ? v.bossNetId.slice(0, 64) : null,
+        relay: v.relay && typeof v.relay === 'object' ? {
+            carrying: v.relay.carrying === true,
+            carrier: roleKeys.includes(v.relay.carrier)
+                ? v.relay.carrier : null,
+            nextCarrier: roleKeys.includes(v.relay.nextCarrier)
+                ? v.relay.nextCarrier : null,
+            from: v.relay.from === 'east' ? 'east' : 'west',
+            to: v.relay.to === 'west' ? 'west' : 'east',
+            deliveries: Math.floor(num(v.relay.deliveries, 99)),
+            needed: Math.max(1,
+                Math.floor(num(v.relay.needed, 99))),
+        } : null,
     };
 }

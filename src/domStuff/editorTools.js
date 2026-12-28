@@ -112,7 +112,7 @@ export function extractRegion(map, rect) {
         const cells = new Array(r.w * r.h).fill(0);
         for (let y = 0; y < r.h; y++) {
             for (let x = 0; x < r.w; x++) {
-                cells[y * r.w + x] = data[(r.y + y) * map.width + r.x + x] | 0;
+                cells[y * r.w + x] = data[(r.y + y) * map.width + r.x + x] >>> 0; // unsigned: flip flags
             }
         }
         layers[name] = cells;
@@ -164,8 +164,8 @@ export function flipClipboard(clip, axis) {
             for (let x = 0; x < clip.w; x++) {
                 const sx = axis === 'h' ? clip.w - 1 - x : x;
                 const sy = axis === 'v' ? clip.h - 1 - y : y;
-                const gid = src[sy * clip.w + sx] | 0;
-                out[y * clip.w + x] = gid ? (gid ^ flag) : 0;
+                const gid = src[sy * clip.w + sx] >>> 0;
+                out[y * clip.w + x] = gid ? ((gid ^ flag) >>> 0) : 0;
             }
         }
         clip.layers[name] = out;
@@ -493,18 +493,16 @@ function buildBossRoom() {
     return s;
 }
 
-// ---------- encounter templates (Milestone 4) ----------
-// Prebuilt encounter rooms/set-pieces, same stamp machinery:
-// everything lands as ordinary tiles/objects (wired links,
-// encounter waves, ambush zones), so old maps, server
+// ---------- encounter templates (Milestone 4 + B) ----------
+// Prebuilt encounter rooms, same stamp machinery: everything
+// lands as ordinary tiles/objects (wired links, encounter
+// waves, ambush zones, encounter modules), so old maps, server
 // validation caps and the beat-it-to-publish rule are
-// untouched. Co-op templates are room set-pieces modelled on
-// the Milestone-3 Arena encounters (COOP_EDITOR_TEMPLATES in
-// coopEncounters.js): they place the roles/targets/signs so a
-// custom map can stage the fight, but the encounter logic
-// itself (together-window, shield, lantern) is Arena-only —
-// the signs say what to do, the map does not enforce it.
-// Flagged for Evan. Numbers (waves, timers) provisional.
+// untouched. Co-op templates place a real spawnCoopModule
+// (Milestone B): the together-window / plates / lantern /
+// shield logic runs in the map, solo-scaled alone and
+// split-role with a partner, and clearing drives the exit
+// door's wire. Numbers (waves, timers) provisional.
 
 function buildAmbushRoom() {
     const s = stampBuilder(28, 14);
@@ -554,7 +552,7 @@ function buildEncounterWaves() {
     return s;
 }
 
-function buildBossArena() {
+function buildBossArena(spawn = 'spawnBoss31', sign = 'BOSS ARENA') {
     const s = stampBuilder(36, 16);
     s.floor(0, 36);
     s.rect('walls', 0, 2, 1, 8); s.rect('walls', 35, 2, 1, 8);
@@ -565,8 +563,8 @@ function buildBossArena() {
     s.rect('walls', 26, 10, 1, 5); // slab support
     s.step(27, 3, 11); s.step(30, 3, 13);
     s.obj('spawnCheckpoint', 2, 14, [s.prop('index', 'int', 0)]);
-    s.obj('spawnBoss31', 18, 13);
-    s.obj('spawnText', 18, 3, null, 0, 'BOSS ARENA');
+    s.obj(spawn, 18, 13);
+    s.obj('spawnText', 18, 3, null, 0, sign);
     s.obj('spawnShard', 18, 7, [s.prop('id', 'string', 'custom-1')]);
     for (const [x, y] of [[11, 8], [13, 8], [23, 8], [25, 8]]) {
         s.obj('spawnCoin', x, y);
@@ -638,19 +636,32 @@ function coopLedges(s, floorY) {
     s.step(s.w - 13, 3, 10);
 }
 
+// Module object for a stamp room: rect centred on (tx, ty),
+// sized in tiles, wired to the room's exit door link.
+function moduleObj(s, tx, ty, moduleKey, link, wTiles, hTiles,
+    boss = null) {
+    s.obj('spawnCoopModule', tx, ty, [
+        s.prop('module', 'string', moduleKey),
+        ...(boss ? [s.prop('boss', 'string', boss)] : []),
+        s.prop('link', 'string', link),
+        s.prop('width', 'int', wTiles),
+        s.prop('height', 'int', hTiles),
+    ]);
+}
+
 function buildCoopTwinBells() {
     const s = stampBuilder(32, 15);
     s.floor(0, 32);
     coopLedges(s, 14);
     s.step(13, 3, 12); s.step(16, 3, 12);
+    s.rect('walls', 30, 3, 1, 6); // barrier above the exit door
     s.obj('spawnCheckpoint', 2, 13, [s.prop('index', 'int', 0)]);
-    s.obj('spawnClapper', 6, 7);
-    s.obj('spawnClapper', 25, 7);
+    moduleObj(s, 16, 8, 'twinBells', 'bells', 28, 12);
     s.obj('spawnText', 6, 4, null, 0, 'WEST BELL');
     s.obj('spawnText', 25, 4, null, 0, 'EAST BELL');
-    s.obj('spawnText', 16, 4, null, 0, 'DROP BOTH BELLS TOGETHER');
-    s.obj('spawnDuck', 14, 13);
-    s.obj('spawnTick', 18, 13);
+    s.obj('spawnText', 16, 2, null, 0, 'DROP BOTH BELLS TOGETHER');
+    s.obj('spawnDoor', 30, 13, [
+        s.prop('link', 'string', 'bells'), s.prop('height', 'int', 4)]);
     s.obj('spawnShard', 16, 8, [s.prop('id', 'string', 'custom-1')]);
     for (const x of [15, 17]) s.obj('spawnCoin', x, 11);
     return s;
@@ -661,22 +672,16 @@ function buildCoopCrossfirePlates() {
     s.floor(0, 36);
     coopLedges(s, 14);
     s.step(13, 3, 12); s.step(20, 3, 12);
-    s.rect('walls', 18, 3, 1, 6); // barrier above the gate
+    s.rect('walls', 34, 3, 1, 6); // barrier above the exit door
     s.obj('spawnCheckpoint', 2, 13, [s.prop('index', 'int', 0)]);
-    // hold 7 = the Arena solo latch, so one player can run
-    // plate to plate; two players hold both at once.
-    s.obj('spawnPressurePlate', 6, 7, [
-        s.prop('link', 'string', 'plates'), s.prop('hold', 'int', 7)]);
-    s.obj('spawnPressurePlate', 29, 7, [
-        s.prop('link', 'string', 'plates'), s.prop('hold', 'int', 7)]);
+    // The module owns the plates (floor pads at both ends),
+    // the solo latch and the adds; clearing opens the door.
+    moduleObj(s, 18, 8, 'crossfirePlates', 'plates', 32, 12);
     s.obj('spawnText', 6, 4, null, 0, 'WEST PLATE');
     s.obj('spawnText', 29, 4, null, 0, 'EAST PLATE');
     s.obj('spawnText', 18, 2, null, 0, 'HOLD BOTH PLATES');
-    s.obj('spawnDoor', 18, 13, [
+    s.obj('spawnDoor', 34, 13, [
         s.prop('link', 'string', 'plates'), s.prop('height', 'int', 4)]);
-    s.obj('spawnKite', 18, 6);
-    s.obj('spawnTick', 17, 13);
-    s.obj('spawnTick', 19, 13);
     s.obj('spawnShard', 18, 9, [s.prop('id', 'string', 'custom-1')]);
     return s;
 }
@@ -690,12 +695,14 @@ function buildCoopLanternEscort() {
     s.step(22, 3, 10); s.step(25, 3, 8);
     s.slab(28, 6, 6);
     s.rect('walls', 28, 7, 1, 5); // slab support
+    s.rect('walls', 38, 2, 1, 5); // barrier above the exit door
     s.obj('spawnCheckpoint', 2, 11, [s.prop('index', 'int', 0)]);
+    moduleObj(s, 20, 6, 'lanternEscort', 'lantern', 36, 10);
     s.obj('spawnText', 5, 7, null, 0, 'ESCORT THE LANTERN EAST');
     s.obj('spawnText', 30, 3, null, 0, 'GUARD THE LANTERN');
-    s.obj('spawnDuck', 16, 11);
-    s.obj('spawnTick', 24, 11);
-    s.obj('spawnDuck', 35, 11);
+    s.obj('spawnDoor', 38, 11, [
+        s.prop('link', 'string', 'lantern'),
+        s.prop('height', 'int', 4)]);
     s.obj('spawnCrumbleFloor', 20, 11, [
         s.prop('width', 'int', 3), s.prop('delay', 'int', 1),
         s.prop('respawn', 'int', 3)]);
@@ -713,15 +720,150 @@ function buildCoopDividedChoir() {
     s.rect('walls', 26, 10, 1, 5); // inner-edge support
     s.step(10, 3, 11); s.step(13, 3, 13);
     s.step(20, 3, 13); s.step(23, 3, 11);
+    s.rect('walls', 34, 3, 1, 6); // barrier above the exit door
     s.obj('spawnCheckpoint', 2, 14, [s.prop('index', 'int', 0)]);
-    s.obj('spawnPrism', 6, 8);
-    s.obj('spawnPrism', 29, 8);
+    moduleObj(s, 18, 9, 'dividedChoir', 'choir', 32, 12);
     s.obj('spawnText', 6, 5, null, 0, 'WEST CONDUIT');
     s.obj('spawnText', 29, 5, null, 0, 'EAST CONDUIT');
     s.obj('spawnText', 18, 3, null, 0, 'BREAK BOTH CONDUITS');
-    s.obj('spawnBoss33', 18, 13);
+    s.obj('spawnDoor', 34, 14, [
+        s.prop('link', 'string', 'choir'), s.prop('height', 'int', 4)]);
     s.obj('spawnShard', 18, 6, [s.prop('id', 'string', 'custom-1')]);
     for (const x of [16, 20]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
+function buildBossModule(bossKey = 'boss31', sign = 'BOSS MODULE') {
+    const s = stampBuilder(36, 16);
+    s.floor(0, 36);
+    s.rect('walls', 0, 2, 1, 8); s.rect('walls', 35, 2, 1, 8);
+    s.step(3, 3, 13); s.step(6, 3, 11);
+    s.slab(9, 6, 9);
+    s.rect('walls', 9, 10, 1, 5); // slab support
+    s.slab(21, 6, 9);
+    s.rect('walls', 26, 10, 1, 5); // slab support
+    s.step(27, 3, 11); s.step(30, 3, 13);
+    s.rect('walls', 34, 3, 1, 6); // barrier above the exit door
+    s.obj('spawnCheckpoint', 2, 14, [s.prop('index', 'int', 0)]);
+    moduleObj(s, 18, 9, 'boss', 'bossmod', 32, 12, bossKey);
+    s.obj('spawnText', 18, 3, null, 0, sign);
+    s.obj('spawnDoor', 34, 14, [
+        s.prop('link', 'string', 'bossmod'),
+        s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 18, 7, [s.prop('id', 'string', 'custom-1')]);
+    for (const [x, y] of [[11, 8], [13, 8], [23, 8], [25, 8]]) {
+        s.obj('spawnCoin', x, y);
+    }
+    return s;
+}
+
+function buildCoopTorchRelay() {
+    const s = stampBuilder(36, 15);
+    s.floor(0, 36);
+    coopLedges(s, 14);
+    s.step(13, 3, 12); s.step(20, 3, 12);
+    s.rect('walls', 34, 3, 1, 6);
+    s.obj('spawnCheckpoint', 2, 13, [s.prop('index', 'int', 0)]);
+    moduleObj(s, 18, 8, 'torchRelay', 'relay', 32, 12);
+    s.obj('spawnText', 6, 4, null, 0, 'WEST TORCH');
+    s.obj('spawnText', 29, 4, null, 0, 'EAST TORCH');
+    s.obj('spawnText', 18, 2, null, 0, 'CARRY THE TORCH PLATE TO PLATE');
+    s.obj('spawnDoor', 34, 13, [
+        s.prop('link', 'string', 'relay'), s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 18, 9, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [14, 18, 22]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
+function buildCoopWardSiege() {
+    const s = stampBuilder(36, 15);
+    s.floor(0, 36);
+    coopLedges(s, 14);
+    s.step(13, 3, 12); s.step(20, 3, 12);
+    s.rect('walls', 34, 3, 1, 6);
+    s.obj('spawnCheckpoint', 2, 13, [s.prop('index', 'int', 0)]);
+    moduleObj(s, 18, 8, 'wardSiege', 'ward', 32, 12);
+    s.obj('spawnText', 18, 4, null, 0, 'WARD — HOLD THE RING');
+    s.obj('spawnText', 6, 4, null, 0, 'HUNTER');
+    s.obj('spawnText', 29, 4, null, 0, 'HUNTER');
+    s.obj('spawnDoor', 34, 13, [
+        s.prop('link', 'string', 'ward'), s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 18, 9, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [10, 26]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
+function buildCoopMirrorHunt() {
+    const s = stampBuilder(32, 15);
+    s.floor(0, 32);
+    coopLedges(s, 14);
+    s.step(13, 3, 12); s.step(16, 3, 12);
+    s.rect('walls', 30, 3, 1, 6);
+    s.obj('spawnCheckpoint', 2, 13, [s.prop('index', 'int', 0)]);
+    moduleObj(s, 16, 8, 'mirrorHunt', 'mirror', 28, 12);
+    s.obj('spawnText', 6, 4, null, 0, 'WEST MIRROR');
+    s.obj('spawnText', 25, 4, null, 0, 'EAST MIRROR');
+    s.obj('spawnText', 16, 2, null, 0, 'ONLY THE LIT MIRROR CAN BE HURT');
+    s.obj('spawnDoor', 30, 13, [
+        s.prop('link', 'string', 'mirror'), s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 16, 8, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [15, 17]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
+// Milestone E: snap-squad waves + elite yard for the
+// Milestone C enemies (gimbal/plumb/trestle/abacus). Same
+// clearance-clean geometry as encounter-waves / ambush-room;
+// the signs name each verb so the room teaches itself.
+function buildSnapSquad() {
+    const s = stampBuilder(32, 15);
+    s.floor(0, 32);
+    s.rect('walls', 0, 3, 1, 6); s.rect('walls', 31, 3, 1, 6);
+    s.rect('walls', 30, 3, 1, 6); // barrier above the exit door
+    s.step(2, 3, 12); s.step(5, 3, 10);
+    s.slab(8, 6, 8);
+    s.rect('walls', 8, 9, 1, 5); // slab support
+    s.slab(18, 6, 8);
+    s.rect('walls', 23, 9, 1, 5); // slab support
+    s.step(24, 3, 10); s.step(27, 3, 12);
+    s.obj('spawnCheckpoint', 1, 13, [s.prop('index', 'int', 0)]);
+    s.obj('spawnEncounterZone', 16, 9, [
+        s.prop('link', 'string', 'snap'),
+        s.prop('width', 'int', 24), s.prop('height', 'int', 10),
+        s.prop('waves', 'string',
+            'gimbal:1,plumb:1;abacus:2;trestle:1,gimbal:1')]);
+    s.obj('spawnText', 16, 4, null, 0,
+        'HOLD THE CENTRE — STAY GROUNDED');
+    s.obj('spawnDoor', 30, 13, [
+        s.prop('link', 'string', 'snap'), s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 16, 6, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [15, 16, 17]) s.obj('spawnCoin', x, 12);
+    return s;
+}
+
+function buildEliteYard() {
+    const s = stampBuilder(32, 14);
+    s.floor(0, 32);
+    s.rect('walls', 0, 3, 1, 6); s.rect('walls', 31, 3, 1, 6);
+    s.rect('walls', 28, 3, 1, 6); // barrier above the exit door
+    s.step(3, 3, 11);
+    s.slab(11, 7, 7);
+    s.rect('walls', 11, 8, 1, 5); // slab support
+    s.step(21, 3, 11);
+    s.obj('spawnCheckpoint', 2, 12, [s.prop('index', 'int', 0)]);
+    s.obj('spawnAmbushTrigger', 15, 9, [
+        s.prop('link', 'string', 'yard'),
+        s.prop('width', 'int', 22), s.prop('height', 'int', 10)]);
+    s.obj('spawnGimbal', 9, 12);
+    s.obj('spawnPlumb', 14, 12);
+    s.obj('spawnAbacus', 19, 12);
+    s.obj('spawnTrestle', 24, 12);
+    s.obj('spawnText', 15, 4, null, 0,
+        'ELITE YARD — CLEAR ALL FOUR');
+    s.obj('spawnDoor', 28, 12, [
+        s.prop('link', 'string', 'yard'), s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 14, 5, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [13, 15, 17]) s.obj('spawnCoin', x, 11);
     return s;
 }
 
@@ -751,20 +893,66 @@ export const STAMPS = [
         blurb: 'plate wakes a wired spawner', build: buildSpawnerTrap },
     { id: 'coop-twin-bells', label: 'Co-op: Twin Bells', kind: 'coop',
         encounter: 'twinBells',
-        blurb: 'split bell targets (set-piece; logic is Arena-only)',
+        blurb: 'real module: split bells, together-window, wired exit',
         build: buildCoopTwinBells },
     { id: 'coop-crossfire-plates', label: 'Co-op: Crossfire Plates',
         kind: 'coop', encounter: 'crossfirePlates',
-        blurb: 'hold both plates (7s solo latch)',
+        blurb: 'real module: hold both plates (solo latch), wired exit',
         build: buildCoopCrossfirePlates },
     { id: 'coop-lantern-escort', label: 'Co-op: Lantern Escort',
         kind: 'coop', encounter: 'lanternEscort',
-        blurb: 'escort corridor (set-piece; logic is Arena-only)',
+        blurb: 'real module: escort the lantern east, wired exit',
         build: buildCoopLanternEscort },
     { id: 'coop-divided-choir', label: 'Co-op: Divided Choir',
         kind: 'coop', encounter: 'dividedChoir',
-        blurb: 'conduit ledges + Prismarch (set-piece)',
+        blurb: 'real module: break conduits, drop the shield, wired exit',
         build: buildCoopDividedChoir },
+    { id: 'coop-torch-relay', label: 'Co-op: Torch Relay',
+        kind: 'coop', encounter: 'torchRelay',
+        blurb: 'real module: carry the torch plate to plate, wired exit',
+        build: buildCoopTorchRelay },
+    { id: 'coop-ward-siege', label: 'Co-op: Ward Siege',
+        kind: 'coop', encounter: 'wardSiege',
+        blurb: 'real module: hold the ward ring, hunt adds, wired exit',
+        build: buildCoopWardSiege },
+    { id: 'coop-mirror-hunt', label: 'Co-op: Mirror Hunt',
+        kind: 'coop', encounter: 'mirrorHunt',
+        blurb: 'real module: one lit mirror swaps sides, wired exit',
+        build: buildCoopMirrorHunt },
+    { id: 'boss-module', label: 'Boss module', kind: 'encounter',
+        blurb: 'real module: Cartographer fight, gates lock, wired exit',
+        build: buildBossModule },
+    // Milestone E: Milestone C bosses/enemies as templates.
+    { id: 'boss-arena-harrow', label: 'Boss arena: Harrow',
+        kind: 'encounter',
+        blurb: 'wide Harrow arena — diagonal furrows, stand between them',
+        build: () => buildBossArena('spawnBoss34', 'THE HARROW') },
+    { id: 'boss-arena-sievewright', label: 'Boss arena: Sievewright',
+        kind: 'encounter',
+        blurb: 'wide Sievewright arena — lattice mesh, stay in a cell grounded',
+        build: () => buildBossArena('spawnBoss35', 'THE SIEVEWRIGHT') },
+    { id: 'boss-arena-anchorwright', label: 'Boss arena: Anchorwright',
+        kind: 'encounter',
+        blurb: 'wide Anchorwright arena — anchor discs, centre low / grounded high',
+        build: () => buildBossArena('spawnBoss36', 'THE ANCHORWRIGHT') },
+    { id: 'boss-module-harrow', label: 'Boss module: Harrow',
+        kind: 'encounter',
+        blurb: 'real module: Harrow fight, gates lock, wired exit',
+        build: () => buildBossModule('boss34', 'HARROW MODULE') },
+    { id: 'boss-module-sievewright', label: 'Boss module: Sievewright',
+        kind: 'encounter',
+        blurb: 'real module: Sievewright fight, gates lock, wired exit',
+        build: () => buildBossModule('boss35', 'SIEVEWRIGHT MODULE') },
+    { id: 'boss-module-anchorwright', label: 'Boss module: Anchorwright',
+        kind: 'encounter',
+        blurb: 'real module: Anchorwright fight, gates lock, wired exit',
+        build: () => buildBossModule('boss36', 'ANCHORWRIGHT MODULE') },
+    { id: 'snap-squad', label: 'Snap squad waves', kind: 'encounter',
+        blurb: 'locked arena, 3 waves of gimbal/plumb/abacus/trestle, wired exit',
+        build: buildSnapSquad },
+    { id: 'elite-yard', label: 'Elite yard', kind: 'encounter',
+        blurb: 'ambush yard: gimbal + plumb + abacus + trestle, wired exit',
+        build: buildEliteYard },
 ];
 
 export function stampSpec(id) {
@@ -799,7 +987,7 @@ export function transformSpec(spec, transform = {}) {
             layer,
             axis === 'h' ? w - 1 - x : x,
             axis === 'v' ? h - 1 - y : y,
-            gid ? (gid ^ flag) : 0,
+            gid ? ((gid ^ flag) >>> 0) : 0,
         ]);
         for (const o of objects) {
             if (axis === 'h') o.tx = w - 1 - o.tx;
@@ -824,6 +1012,16 @@ export function transformSpec(spec, transform = {}) {
             if (o.name in DIR_OFFSET) {
                 o.rotation = ((o.rotation || 0) + 90) % 360;
                 if (o.rotation > 180) o.rotation -= 360;
+            }
+            if ((o.name === 'spawnCoopModule'
+                || o.name === 'spawnEncounterZone'
+                || o.name === 'spawnAmbushTrigger') && o.props) {
+                const wp = propOf({ properties: o.props }, 'width');
+                const hp = propOf({ properties: o.props }, 'height');
+                if (wp && hp && Number.isFinite(wp.value)
+                    && Number.isFinite(hp.value)) {
+                    [wp.value, hp.value] = [hp.value, wp.value];
+                }
             }
             if (o.name === 'spawnMovingPlatform' && o.props) {
                 const dx = propOf({ properties: o.props }, 'dx');
@@ -906,7 +1104,7 @@ export function clipboardToSpec(clip, label = 'My template') {
         const cells = clip.layers[layer] ?? [];
         for (let y = 0; y < clip.h; y++) {
             for (let x = 0; x < clip.w; x++) {
-                const gid = cells[y * clip.w + x] | 0;
+                const gid = cells[y * clip.w + x] >>> 0;
                 if (gid) tiles.push([layer, x, y, gid]);
             }
         }
@@ -957,7 +1155,7 @@ export function sanitizeUserTemplate(raw, allowedNames) {
         if (!TILE_LAYERS.includes(layer)) continue;
         if (!Number.isInteger(x) || !Number.isInteger(y)
             || x < 0 || y < 0 || x >= w || y >= h) continue;
-        const gid = gidRaw | 0;
+        const gid = gidRaw >>> 0;
         const base = gid & 0x1fffffff;
         if (base < 1 || base > 900) continue;
         tiles.push([layer, x, y, gid]);
@@ -1318,6 +1516,7 @@ export function analyzeGhost(points) {
 export const WIRE_SOURCES = new Set([
     'spawnSwitch', 'spawnPressurePlate',
     'spawnAmbushTrigger', 'spawnEncounterZone',
+    'spawnCoopModule', // drives its link ON when cleared
 ]);
 export const WIRE_TARGETS = new Set([
     'spawnDoor', 'spawnSpawner', 'spawnSpikes', 'spawnLaser',
@@ -1327,7 +1526,20 @@ export const WIRE_TARGETS = new Set([
 // server/mapValidation.js).
 export const STUDIO_RACE_BANNED = new Set([
     'spawnSpawner', 'spawnAmbushTrigger', 'spawnEncounterZone',
+    'spawnCoopModule',
 ]);
+
+// Encounter module keys (spawnCoopModule `module` prop) and
+// caps. Mirrors of MODULE_KEYS / MODULE_BOSS_BEARING in
+// coopEncounters.js and the server allowlist in
+// server/mapValidation.js — audited by tools/test_editor.mjs.
+export const MODULE_KEYS = [
+    'twinBells', 'crossfirePlates', 'lanternEscort',
+    'dividedChoir', 'torchRelay', 'wardSiege', 'mirrorHunt',
+    'boss',
+];
+export const MODULE_BOSS_BEARING = new Set(['dividedChoir', 'boss']);
+export const MODULE_CAPS = { modules: 4, bossBearing: 2 };
 
 // Short enemy type names a spawner / encounter wave may name.
 // Mirror of the runtime table in puzzlePieces.js (WIRE_ENEMY_TYPES)
@@ -1339,10 +1551,11 @@ export const WIRE_ENEMY_TYPES = [
     'percher', 'serpent', 'bellcrab', 'strider', 'spool', 'cinder',
     'tick', 'gloam', 'clapper', 'mirrorling', 'latch', 'sunman',
     'kite', 'anvil', 'metronome', 'prism', 'urchin',
+    'gimbal', 'plumb', 'trestle', 'abacus',
 ];
 export const WIRE_BOSS_TYPES = [
     'boss', 'miniboss',
-    ...Array.from({ length: 32 }, (_, i) => `boss${i + 2}`),
+    ...Array.from({ length: 35 }, (_, i) => `boss${i + 2}`),
 ];
 const WIRE_ENEMY_SET = new Set(WIRE_ENEMY_TYPES);
 const WIRE_BOSS_SET = new Set(WIRE_BOSS_TYPES);
@@ -1353,6 +1566,7 @@ export const isWireBossType = (t) => WIRE_BOSS_SET.has(t);
 export const ENCOUNTER_CAPS = {
     waves: 5, perWave: 12, total: 30, bosses: 2,
     zones: 8, spawners: 32, ambushes: 16,
+    modules: 4, bossModules: 2,
 };
 
 // Parse a waves spec "duck:3,turret;tick:2" (';' = next wave,
@@ -1572,11 +1786,11 @@ export function applyBiome(map, biomeId) {
     for (let y = 0; y < map.height; y++) {
         for (let x = 0; x < map.width; x++) {
             const i = y * map.width + x;
-            const raw = walls[i] | 0;
+            const raw = walls[i] >>> 0;
             const gid = raw & 0x1fffffff;
             if (!RESKINNABLE_WALL_GIDS.has(gid)) continue;
             const pick = biome.walls[cellHash(x, y) % biome.walls.length];
-            const next = (raw & ~0x1fffffff) | pick;
+            const next = ((raw & ~0x1fffffff) | pick) >>> 0;
             if (next !== raw) { walls[i] = next; changed++; }
         }
     }

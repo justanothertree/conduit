@@ -25,7 +25,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const DANGER = /^(spawn(Boss|Miniboss|Duck|Bat|Charger|Bomber|Turret|Spitter|Swarmer|Splitter|Harrier|Aegis|Wisp|Needler|Percher|Serpent|Bellcrab|Strider|Spool|Sunman|Laser|Spikes))/;
+const DANGER = /^(spawn(Boss|Miniboss|CoopModule|Duck|Bat|Charger|Bomber|Turret|Spitter|Swarmer|Splitter|Harrier|Aegis|Wisp|Needler|Percher|Serpent|Bellcrab|Strider|Spool|Sunman|Laser|Spikes))/;
 const LAVA_GID = 329;
 
 export function parseMap(map) {
@@ -332,7 +332,16 @@ export function lintMap(map, label = 'map') {
   }
   stats.optionalBosses = 0;
   for (const o of objects) {
-    if (!/^spawn(Boss|Miniboss)/.test(o.name)) continue;
+    // Boss-bearing encounter modules (Milestone B) lint like
+    // bosses: the procgen finale is a boss module past the
+    // finish, so it counts as the optional boss.
+    const moduleKey = o.name === 'spawnCoopModule'
+      ? (o.properties || []).find((pr) => pr.name === 'module')?.value
+      : null;
+    if (!/^spawn(Boss|Miniboss)/.test(o.name)
+      && moduleKey !== 'boss' && moduleKey !== 'dividedChoir') {
+      continue;
+    }
     const [bx, by] = objTile(o);
     const onWalkPath = walkPath?.some((i) =>
       Math.abs((i % W) - bx) <= 8

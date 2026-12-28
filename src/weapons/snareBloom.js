@@ -42,6 +42,14 @@ function registry(scene) {
     if (!scene._snareBlooms) {
         scene._snareBlooms = new Map();
         scene.events.once('shutdown', () => {
+            // Remove every snare's update listener + gfx
+            // (Milestone A fix 5): clearing only the map left
+            // ticks registered on the rebuilt scene, drawing
+            // into destroyed graphics forever.
+            for (const s of scene._snareBlooms?.values() ?? []) {
+                if (s.tick) scene.events.off('update', s.tick);
+                s.gfx?.destroy();
+            }
             scene._snareBlooms?.clear();
             scene._snareBlooms = null;
         });
@@ -94,10 +102,13 @@ function drawSnare(s) {
 function removeSnare(s, reason, { packet = true } = {}) {
     const scene = s.scene;
     const reg = scene._snareBlooms;
-    if (!reg?.has(s.id)) return;
-    reg.delete(s.id);
-    scene.events.off('update', s.tick);
+    const present = !!reg?.has(s.id);
+    if (present) reg.delete(s.id);
+    // Idempotent: always detach the tick/gfx, even if the
+    // registry was already torn down (shutdown race).
+    if (s.tick) scene.events.off('update', s.tick);
     s.gfx?.destroy();
+    if (!present) return;
     if (packet) {
         s.weapon?.emitAttack?.('snarebloomExpire',
             { snareId: s.id, reason }, true);

@@ -153,6 +153,24 @@ const WEAPON_PROFILES = [
         9 * dmg / (0.85 * cd)],
     ['snarebloom (crossing target)', (dmg, cd) =>
         9 * dmg / (1.4 * cd)],
+    // Milestone D (provisional): Gale Fan burst is the raw
+    // tick rate (3 per 0.24s); sustained feathers heat —
+    // channel ~2.9s to overheat, vent/release locks average
+    // the cycle to ~9.5 DPS in the model. Relic cd shortens
+    // only the locks, modelled as a small slice. Moon Halo
+    // is hands-free: 2 moons pass a ring-parked target once
+    // per ~0.6s of orbit at 5 damage, realistic positioning
+    // halves it; it stacks WITH the other slot, so its band
+    // sits below an active weapon's. Relic cd does not
+    // shorten the orbit (recast lock only).
+    ['galefan (burst channel)', (dmg, cd) =>
+        3 * dmg / 0.24],
+    ['galefan (heat-feathered sustained)', (dmg, cd) =>
+        9.5 * dmg / (0.85 + 0.15 * cd)],
+    ['moonhalo (ring parked, hands-free)', (dmg, cd) =>
+        5 * dmg / 0.6 * 0.5],
+    ['moonhalo (glancing ring)', (dmg, cd) =>
+        5 * dmg / 1.21 * 0.5],
 ];
 let weaponCapOk = true;
 for (const [name, dpsOf] of WEAPON_PROFILES) {

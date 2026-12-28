@@ -31,6 +31,19 @@
 //                      waves:"duck:3,turret;boss9" — entering locks
 //                      visible side barriers, waves spawn in order,
 //                      clearing unlocks and drives the link ON
+//   spawnCoopModule    module:twinBells|crossfirePlates|
+//                      lanternEscort|dividedChoir|torchRelay|
+//                      wardSiege|mirrorHunt|boss, boss:wire
+//                      boss type (module=boss), link:str (may be
+//                      empty), width/height:tiles — a real co-op
+//                      / boss encounter module (Milestone B):
+//                      entering starts the coopEncounters state
+//                      machine anchored to the rect (solo-scaled
+//                      alone, split-role with a partner), side
+//                      barriers lock while anyone is inside,
+//                      clearing unlocks and drives the link ON,
+//                      failing unlocks and re-arms once everyone
+//                      steps out (never a soft-lock).
 //   spawnSpikes/spawnLaser gain optional link + invert: a wired
 //                      hazard is live only while its link is ON
 //                      (invert: live while OFF). No link = legacy
@@ -55,6 +68,11 @@
 // Solo/offline the local client is host, so nothing changes.
 import { getProperty } from "../myFunctions.js";
 import { playSound } from "./soundUtils.js";
+import {
+    COOP_BY_KEY, MODULE_KEYS, createCoopState, tickCoop,
+    setScaled, coopSnapshot, sanitizeCoopSnapshot,
+    coopAnchorForRect,
+} from "./coopEncounters.js";
 
 const TILE = 32;
 
@@ -209,6 +227,9 @@ export function puzzleSnapshot(scene) {
         } else if (piece.netKind === 'encounter') {
             state = piece.state === 'cleared' ? 2
                 : piece.state === 'active' ? 1 : 0;
+        } else if (piece.netKind === 'module') {
+            state = piece.state === 'cleared' ? 2
+                : piece.state === 'active' ? 1 : 0;
         }
         if (state === null) continue;
         const row = { id: piece.netId, kind: piece.netKind, state };
@@ -217,6 +238,14 @@ export function puzzleSnapshot(scene) {
         }
         if (piece.netKind === 'encounter') {
             row.t = piece.waveIndex; // wave number rides in t
+        }
+        if (piece.netKind === 'module') {
+            // Rich module snapshot (objective/roles/targets/
+            // plates/lantern/shield) rides in m, throttled by
+            // the piece to ~3Hz + on phase/message change; the
+            // server allowlists/clamps the shape again.
+            const m = piece.moduleSnapshotForWire?.();
+            if (m) row.m = m;
         }
         rows.push(row);
     }
@@ -233,7 +262,8 @@ export function applyPuzzleSnapshot(scene, rows) {
             ? Math.max(0, Math.min(120000, row.t)) : null;
         const piece = pieces.find((q) => q.netId === row.id
             && q.netKind === row.kind);
-        piece?.applyNetState?.(row.state, t);
+        piece?.applyNetState?.(row.state, t,
+            row.kind === 'module' ? row.m : undefined);
     }
 }
 
@@ -294,6 +324,8 @@ export function applyPuzzleInteract(scene, data) {
         piece.remoteStoodUntil = now + 450;
     } else if (data.kind === 'encounter' && data.action === 'enter') {
         piece.startEncounter();
+    } else if (data.kind === 'module' && data.action === 'enter') {
+        piece.startModule();
     }
 }
 
@@ -1006,10 +1038,11 @@ export const WIRE_ENEMY_TYPES = new Set([
     'percher', 'serpent', 'bellcrab', 'strider', 'spool', 'cinder',
     'tick', 'gloam', 'clapper', 'mirrorling', 'latch', 'sunman',
     'kite', 'anvil', 'metronome', 'prism', 'urchin',
+    'gimbal', 'plumb', 'trestle', 'abacus',
 ]);
 export const WIRE_BOSS_TYPES = new Set([
     'boss', 'miniboss',
-    ...Array.from({ length: 32 }, (_, i) => `boss${i + 2}`),
+    ...Array.from({ length: 35 }, (_, i) => `boss${i + 2}`),
 ]);
 
 // Runtime waves parser: same grammar + caps as
@@ -1065,6 +1098,22 @@ const playerInRect = (scene, r, pad = 0) => {
     return !!p && p.x > r.x0 - pad && p.x < r.x1 + pad
         && p.y > r.y0 - pad && p.y < r.y1 + pad;
 };
+// Any player (local or a remote ghost) inside the rect.
+// Host encounter logic must see the guest stepping in, not
+// only its own player (Milestone A fix 6); each client
+// computes this from local + otherPlayers, so barrier lock
+// state agrees on both screens.
+const anyPlayerInRect = (scene, r) => {
+    if (playerInRect(scene, r)) return true;
+    for (const g of Object.values(
+        scene.network?.otherPlayers ?? {})) {
+        if (g && Number.isFinite(g.x) && Number.isFinite(g.y)
+            && !g.isDowned
+            && g.x > r.x0 && g.x < r.x1
+            && g.y > r.y0 && g.y < r.y1) return true;
+    }
+    return false;
+};
 
 // --- enemy spawner (wire target) -----------------------------------------
 export class EnemySpawner {
@@ -1080,6 +1129,11 @@ export class EnemySpawner {
         this.lit = false;
         this.fireSeq = 0;
         this.timers = [];
+        // Spawned/pending tracking for AmbushTrigger (fix 6):
+        // an ambush zone containing this spawner must not
+        // clear before its intended enemies exist and die.
+        this.spawned = [];
+        this.pendingSpawns = 0;
         register(scene, this, 'spawner', x, y);
         this.cx = x;
         this.cy = y;
@@ -1120,15 +1174,27 @@ export class EnemySpawner {
         for (let i = 0; i < this.count; i++) {
             const spawnOne = () => {
                 const dx = (i - (this.count - 1) / 2) * 56;
-                this.scene.spawnManager?.spawnWired(
+                const enemy = this.scene.spawnManager?.spawnWired(
                     this.enemyType, this.cx + dx, this.cy - 8,
                     `spawner:${Math.round(this.cx)}:${Math.round(this.cy)}`
                     + `:${seq}:${i}`);
+                for (const e of Array.isArray(enemy)
+                    ? enemy : [enemy]) {
+                    if (e) {
+                        this.spawned.push(
+                            { enemy: e, netId: e.netId });
+                    }
+                }
             };
             if (i === 0 || this.interval === 0) spawnOne();
             else {
+                this.pendingSpawns++;
                 this.timers.push(this.scene.time.delayedCall(
-                    this.interval * i, spawnOne));
+                    this.interval * i, () => {
+                        this.pendingSpawns = Math.max(
+                            0, this.pendingSpawns - 1);
+                        spawnOne();
+                    }));
             }
         }
     }
@@ -1188,26 +1254,63 @@ export class AmbushTrigger {
         }
     }
 
+    // Spawners physically inside the zone whose enemies are
+    // part of this ambush. A spawner wired to the ambush's
+    // own output link fires ON clear, so it is excluded —
+    // waiting for it would deadlock the trigger.
+    intendedSpawners() {
+        return (this.scene.puzzleBus?.pieces ?? []).filter(
+            (p) => p.netKind === 'spawner'
+                && p.link !== this.link
+                && p.cx > this.rect.x0 && p.cx < this.rect.x1
+                && p.cy > this.rect.y0 && p.cy < this.rect.y1);
+    }
+
     step() {
         if (this.cleared || !isAuthority(this.scene)) return;
-        if (!this.tracked) {
-            // First tick: every placed enemy exists now (dispatch
-            // order in the objects layer no longer matters).
-            const enemies = this.scene.spawnManager?.netEnemies;
-            this.tracked = [];
-            if (enemies) {
-                for (const enemy of enemies.values()) {
-                    if (enemy.active && !enemy.dead
-                        && enemy.x > this.rect.x0 && enemy.x < this.rect.x1
-                        && enemy.y > this.rect.y0 && enemy.y < this.rect.y1) {
-                        this.tracked.push({ enemy, netId: enemy.netId });
-                    }
+        if (!this.tracked) this.tracked = [];
+        const adopt = (enemy) => {
+            if (!enemy || this.tracked.some(
+                (t) => t.enemy === enemy
+                    && t.netId === enemy.netId)) return;
+            this.tracked.push({ enemy, netId: enemy.netId });
+        };
+        // Placed enemies inside the zone (first tick: every
+        // placed enemy exists now, dispatch order aside) plus
+        // any enemy that later appears inside (spawner batches
+        // landing in the zone) — intended enemies are tracked
+        // whenever they arrive, not only in a first-tick
+        // snapshot (Milestone A fix 6).
+        const enemies = this.scene.spawnManager?.netEnemies;
+        if (enemies) {
+            for (const enemy of enemies.values()) {
+                if (enemy.active && !enemy.dead
+                    && enemy.x > this.rect.x0
+                    && enemy.x < this.rect.x1
+                    && enemy.y > this.rect.y0
+                    && enemy.y < this.rect.y1) {
+                    adopt(enemy);
                 }
             }
-            // No enemies placed inside: never fires (editor warns).
-            if (!this.tracked.length) this.tracked = null;
-            return;
         }
+        // Linked spawners inside the zone: adopt everything
+        // they have spawned (even if it walked out), and do
+        // not clear while one has yet to fire or still has
+        // spawns pending.
+        const spawners = this.intendedSpawners();
+        for (const sp of spawners) {
+            for (const t of sp.spawned ?? []) {
+                // Pooled reuse changes netId: only adopt the
+                // enemy this spawner actually produced.
+                if (t.enemy?.netId === t.netId) adopt(t.enemy);
+            }
+        }
+        // No intended enemies at all: never fires (editor
+        // warns). Keep checking — a spawner outside the zone
+        // may still deliver enemies into it.
+        if (!this.tracked.length) return;
+        if (spawners.some((sp) => sp.fireSeq === 0
+            || sp.pendingSpawns > 0)) return;
         if (this.tracked.some(trackedAlive)) return;
         this.setCleared();
     }
@@ -1358,28 +1461,33 @@ export class EncounterZone {
 
     step(time) {
         const inside = playerInRect(this.scene, this.rect);
+        // Both players count (Milestone A fix 6): the host
+        // starts/locks when the GUEST steps in, not only its
+        // own player, and each client derives the same lock
+        // state from local + remote positions so barriers
+        // sync on both screens.
+        const anyInside = anyPlayerInRect(this.scene, this.rect);
         if (!isAuthority(this.scene)) {
-            // Guest: ask the host to start when we step in; lock
-            // visuals follow the host snapshot + our own position
-            // (death/respawn outside must not leave us locked out
-            // of a zone we are no longer in).
+            // Guest: ask the host to start when we step in
+            // (host also sees our ghost and starts itself;
+            // the packet is belt-and-braces for stale ghosts).
             if (this.state === 'idle' && inside
                 && time - this._lastEnterSent > 500) {
                 this._lastEnterSent = time;
                 sendInteract(this.scene, this, 'enter');
             }
-            this.setLocked(this.state === 'active' && inside);
+            // Locked while anyone is inside; if everyone is
+            // out (death/respawn outside) gates reopen — no
+            // soft-lock behind barriers nobody can reach.
+            this.setLocked(this.state === 'active' && anyInside);
             return;
         }
         if (this.state === 'idle') {
-            if (inside) this.startEncounter();
+            if (anyInside) this.startEncounter();
             return;
         }
         if (this.state !== 'active') return;
-        // Locked only while the host player is inside: dying and
-        // respawning outside reopens the gates instead of
-        // soft-locking the wave behind them.
-        this.setLocked(inside);
+        this.setLocked(anyInside);
         if (this.tracked.some(trackedAlive)) return;
         if (this._nextWaveAt && time < this._nextWaveAt) return;
         if (this.waveIndex + 1 < this.waves.length) {
@@ -1406,6 +1514,786 @@ export class EncounterZone {
         } else if (state === 1 && this.state === 'active') {
             this.banner.setVisible(true).setText(
                 `WAVE ${this.waveIndex + 1}/${this.waves.length}`);
+        }
+    }
+}
+
+// --- co-op / boss encounter module (Milestone B) ------------------------
+// A placeable encounter module: the Arena co-op state machine
+// (coopEncounters.js) anchored to this rect, or a single-boss
+// fight (module=boss). Runs identically in editor playtest,
+// published custom maps and procgen (the finale annex boss is
+// one of these). Host-authoritative like every puzzle piece:
+// the host ticks the state machine and spawns through
+// spawnWired (guests puppet the enemies); the module snapshot
+// rides the puzzle rows (kind 'module', field m, ~3Hz) so the
+// guest renders the same objective/roles/timer/markers —
+// telegraph parity, not a second simulation. Solo entry runs
+// the scaled variant; a partner leaving mid-fight flips to
+// scaled live (setScaled); the host leaving hands the guest
+// the snapshot to adopt. Barriers lock only while someone is
+// inside an active module, failure unlocks and re-arms after
+// everyone steps out — no soft-lock in any direction.
+// Numbers are the Arena encounter numbers (provisional, Evan).
+export const MODULE_CAPS = { modules: 4, bossBearing: 2 };
+
+export function sanitizeBossModuleSnapshot(v) {
+    if (!v || typeof v !== 'object' || v.key !== 'boss') return null;
+    const num = (n, max) => (Number.isFinite(n)
+        ? Math.max(0, Math.min(max, n)) : 0);
+    return {
+        key: 'boss',
+        boss: WIRE_BOSS_TYPES.has(v.boss) ? v.boss : 'miniboss',
+        phase: ['active', 'success', 'failed'].includes(v.phase)
+            ? v.phase : 'active',
+        bossHpFrac: num(v.bossHpFrac, 1),
+        objective: typeof v.objective === 'string'
+            ? v.objective.slice(0, 120) : 'Defeat the boss',
+        message: typeof v.message === 'string'
+            ? v.message.slice(0, 80) : '',
+        messageSeq: Math.floor(num(v.messageSeq, 1e9)),
+    };
+}
+
+export class CoopModule {
+    constructor(scene, x, y, obj) {
+        const props = getProperty(obj) ?? {};
+        this.scene = scene;
+        this.moduleKey = MODULE_KEYS.includes(props.module)
+            ? props.module : null; // unknown module = inert sign
+        this.bossType = WIRE_BOSS_TYPES.has(props.boss)
+            ? props.boss : 'miniboss';
+        this.finale = props.finale === true || props.finale === 1
+            || props.finale === 'true';
+        this.link = props.link ? linkId(props.link, '') : '';
+        this.source = `module${pieceSeq++}`;
+        const wTiles = Math.round(clampNum(props.width, 12, 40, 28));
+        const hTiles = Math.round(clampNum(props.height, 6, 20, 12));
+        this.rect = {
+            w: wTiles * TILE, h: hTiles * TILE,
+            x0: x - wTiles * TILE / 2, x1: x + wTiles * TILE / 2,
+            y0: y - hTiles * TILE / 2, y1: y + hTiles * TILE / 2,
+        };
+        this.w = this.rect.w;
+        this.h = this.rect.h;
+        this.cx = x;
+        this.cy = y;
+        this.anchor = coopAnchorForRect(this.rect);
+        this.state = 'idle'; // idle | active | cooldown | cleared
+        this.coopState = null;   // host state machine (coop kinds)
+        this.guestSnap = null;   // last host snapshot (guest/adopt)
+        this.targetEnemies = {};
+        this.adds = new Set();
+        this.bossEnemy = null;
+        this.bossSeenAlive = false;
+        this.bossMessageSeq = 0;
+        this.locked = false;
+        this._lastEnterSent = 0;
+        this._snapSeq = 0;
+        this._lastSentPhase = '';
+        this._flashText = '';
+        this._flashUntil = 0;
+        register(scene, this, 'module', x, y);
+        this.gfx = scene.add.graphics().setDepth(3);
+        const def = COOP_BY_KEY[this.moduleKey];
+        this.title = this.moduleKey === 'boss'
+            ? `BOSS MODULE — ${this.bossType.toUpperCase()}`
+            : def ? def.name : 'UNKNOWN MODULE';
+        this.label = linkLabel(scene, x, this.rect.y0 + 14,
+            `${this.title}${this.link ? ` ${this.link}` : ''}`);
+        this.banner = scene.add.text(x, this.rect.y0 + 52, '', {
+            fontSize: '19px', fontStyle: 'bold', color: '#fde68a',
+            backgroundColor: 'rgba(10,10,20,0.65)',
+            padding: { x: 10, y: 4 }, align: 'center',
+            wordWrap: { width: Math.min(this.rect.w - 32, 680) },
+        }).setOrigin(0.5, 0).setDepth(7).setVisible(false);
+        this.markers = [0, 1, 2, 3].map(() => scene.add.text(0, 0, '', {
+            fontSize: '15px', fontStyle: 'bold', color: '#ffffff',
+            backgroundColor: 'rgba(10,10,20,0.65)',
+            padding: { x: 6, y: 2 },
+        }).setOrigin(0.5).setDepth(7).setVisible(false));
+        this.barriers = [this.rect.x0 + 8, this.rect.x1 - 8].map((bx) => {
+            const zone = scene.add.zone(bx, y, 16, this.rect.h);
+            scene.physics.add.existing(zone, true);
+            zone.body.enable = false;
+            const collider = scene.physics.add.collider(scene.player, zone);
+            return { zone, collider, x: bx };
+        });
+        this.draw();
+        const bus = getBus(scene);
+        const tick = (time, delta) => this.step(time, delta);
+        bus.updaters.add(tick);
+        scene.events.once('shutdown', () => {
+            bus.updaters.delete(tick);
+            this.gfx.destroy(); this.label.destroy();
+            this.banner.destroy();
+            for (const m of this.markers) m.destroy();
+            for (const b of this.barriers) {
+                b.zone.destroy(); b.collider.destroy();
+            }
+        });
+    }
+
+    get def() { return COOP_BY_KEY[this.moduleKey] ?? null; }
+
+    netPrefix() {
+        return `module:${Math.round(this.cx)}:${Math.round(this.cy)}:`;
+    }
+
+    // Other players in THIS scene (BossArena.coopOthers shape).
+    others() {
+        const net = this.scene.network;
+        if (!net?.socket?.connected) return [];
+        const key = this.scene.scene?.key;
+        return Object.values(net.otherPlayers ?? {})
+            .filter((p) => p && (!key || !p.myData?.scene
+                || p.myData.scene === key));
+    }
+
+    coopPresent() { return this.others().length > 0; }
+
+    setLocked(locked) {
+        if (this.locked === locked) return;
+        this.locked = locked;
+        for (const b of this.barriers) b.zone.body.enable = locked;
+        this.draw();
+    }
+
+    flash(text, time) {
+        this._flashText = text;
+        this._flashUntil = time + 2600;
+    }
+
+    startModule() {
+        if (!this.moduleKey || this.state !== 'idle') return false;
+        if (!isAuthority(this.scene)) return false;
+        this.state = 'active';
+        this.targetEnemies = {};
+        this.adds = new Set();
+        this.bossEnemy = null;
+        this.bossSeenAlive = false;
+        if (this.moduleKey === 'boss') {
+            this.spawnBossModuleBoss(1);
+            if (!this.bossEnemy) {
+                this.state = 'cooldown';
+                this.flash('BOSS FAILED TO SPAWN — STEP OUT TO RESET',
+                    this.scene.time.now);
+                return false;
+            }
+            this.flash(`${this.title} — FIGHT`, this.scene.time.now);
+        } else {
+            const created = createCoopState(this.moduleKey, {
+                coop: this.coopPresent(), anchor: this.anchor,
+            });
+            this.coopState = created.state;
+            this.applyEvents(created.events);
+            const role = this.def.roles.find(
+                (r) => r.key === this.coopState.roles.host);
+            this.flash(`${this.def.name} — YOU: ${role?.label ?? ''}`
+                + (this.coopState.scaled ? ' (SCALED SOLO)' : ''),
+                this.scene.time.now);
+        }
+        playSound(this.scene, 'energysound', { volume: 0.5 });
+        this.draw();
+        return true;
+    }
+
+    spawnModuleEnemy(type, x, y, suffix, hp = null) {
+        const enemy = this.scene.spawnManager?.spawnWired(
+            type, x, y, this.netPrefix() + suffix);
+        const one = Array.isArray(enemy) ? enemy[0] : enemy;
+        if (!one) return null;
+        if (hp && hp > 0) {
+            one.maxHealth = Math.round(hp);
+            one.health = Math.round(hp);
+            one.updateHealthBar?.();
+        }
+        if (type === 'duck') one.off?.('die');
+        return one;
+    }
+
+    spawnBossModuleBoss(hpFrac = 1) {
+        const boss = this.spawnModuleEnemy(this.bossType,
+            this.anchor.boss.x, this.anchor.boss.y, 'boss');
+        this.bossEnemy = boss;
+        if (boss && hpFrac < 1) {
+            boss.health = Math.max(1,
+                Math.floor((boss.maxHealth ?? boss.health) * hpFrac));
+            boss.updateHealthBar?.();
+        }
+        if (boss) this.bossSeenAlive = true;
+        return boss;
+    }
+
+    // Divided Choir boss: miniboss under a shield wrapper,
+    // re-wrapped on every spawn (Milestone A fix 2 pattern).
+    spawnChoirBoss(hpFrac = 1) {
+        const boss = this.spawnModuleEnemy('miniboss',
+            this.anchor.boss.x, this.anchor.boss.y, 'boss');
+        this.bossEnemy = boss;
+        if (!boss) return null;
+        if (hpFrac < 1) {
+            boss.health = Math.max(1,
+                Math.floor((boss.maxHealth ?? boss.health) * hpFrac));
+            boss.updateHealthBar?.();
+        }
+        const orig = boss.TakeDamage;
+        boss.TakeDamage = (...args) => {
+            if (this.coopState?.shielded && !boss.dead) {
+                const now = this.scene.time.now;
+                if (now > (this._shieldBannerAt ?? 0)) {
+                    this._shieldBannerAt = now + 2500;
+                    this.flash('SHIELDED — BREAK THE CONDUITS', now);
+                }
+                return false;
+            }
+            return orig.apply(boss, args);
+        };
+        return boss;
+    }
+
+    applyEvents(events) {
+        const def = this.def;
+        for (const ev of events ?? []) {
+            if (ev.type === 'spawnTarget' && def) {
+                const target = this.coopState.targets.find(
+                    (t) => t.slot === ev.slot);
+                if (!target) continue;
+                const hp = def.targetHp
+                    * (ev.hpFrac ?? target.hpFrac ?? 1);
+                const enemy = this.spawnModuleEnemy(
+                    def.targetType, target.x, target.y,
+                    `target:${ev.slot}`, Math.max(10, hp));
+                if (enemy) {
+                    this.targetEnemies[ev.slot] = enemy;
+                    target.netId = enemy.netId ?? null;
+                }
+            } else if (ev.type === 'removeTarget') {
+                const e = this.targetEnemies[ev.slot];
+                if (e?.active && !e.dead) e.deactivate?.();
+                delete this.targetEnemies[ev.slot];
+            } else if (ev.type === 'spawnBoss') {
+                this.spawnChoirBoss(ev.hpFrac ?? 1);
+                if (this.coopState) {
+                    this.coopState.bossNetId
+                        = this.bossEnemy?.netId ?? null;
+                }
+            } else if (ev.type === 'spawnAdds') {
+                ev.types.forEach((type, i) => {
+                    const baseX = ev.x ?? (i === 0
+                        ? this.anchor.west.x : this.anchor.east.x);
+                    const x = Math.max(this.rect.x0 + 64,
+                        Math.min(this.rect.x1 - 64,
+                            ev.x ? baseX + (i === 0 ? -280 : 280)
+                                : baseX));
+                    const y = type === 'kite'
+                        ? Math.max(this.rect.y0 + 64,
+                            this.rect.y1 - 320)
+                        : this.rect.y1 - 72;
+                    const add = this.spawnModuleEnemy(
+                        type, x, y,
+                        `add:${this.scene.time.now}:${i}:${type}`);
+                    if (add) this.adds.add(add);
+                });
+            } else if (ev.type === 'message') {
+                this.flash(ev.text, this.scene.time.now);
+            } else if (ev.type === 'success') {
+                this.setCleared();
+            } else if (ev.type === 'failed') {
+                this.setFailed(ev.reason);
+            }
+        }
+    }
+
+    cleanupEntities() {
+        const player = this.scene.player;
+        for (const e of [...Object.values(this.targetEnemies),
+            ...this.adds]) {
+            if (e?.active && !e.dead) e.die?.(player);
+        }
+        if (this.bossEnemy?.active && !this.bossEnemy.dead) {
+            this.bossEnemy.die?.(player);
+        }
+        this.targetEnemies = {};
+        this.adds = new Set();
+        this.bossEnemy = null;
+    }
+
+    setCleared() {
+        if (this.state === 'cleared') return;
+        this.state = 'cleared';
+        this.setLocked(false);
+        // Leftover adds/targets do not linger past the clear;
+        // the boss is already dead on every clear path.
+        const boss = this.bossEnemy;
+        this.bossEnemy = null;
+        this.cleanupEntities();
+        this.bossEnemy = boss;
+        this.flash(`${this.title} CLEAR`, this.scene.time.now);
+        playSound(this.scene, 'shopInteractFinish', { volume: 0.7 });
+        if (this.link) setSignal(this.scene, this.link, this.source, true);
+        this.draw();
+        // Scene hook (procgen finale draft). Host/solo only:
+        // guests learn of the clear from the snapshot row and
+        // the scene decides what that means for them there.
+        this.scene.onCoopModuleCleared?.(this);
+    }
+
+    setFailed(reason) {
+        if (this.state !== 'active') return;
+        this.state = 'cooldown';
+        this.setLocked(false);
+        this.cleanupEntities();
+        this.flash(reason === 'lantern'
+            ? 'LANTERN SHATTERED — STEP OUT TO RETRY'
+            : reason === 'ward'
+                ? 'WARD SHATTERED — STEP OUT TO RETRY'
+                : 'TIME UP — STEP OUT TO RETRY',
+            this.scene.time.now);
+        playSound(this.scene, 'energysound', { volume: 0.35 });
+        this.draw();
+    }
+
+    // Host left mid-module: the new authority adopts the last
+    // guest snapshot (progress/timer/roles carry, entities
+    // respawn locally under the same netIds, alone = scaled).
+    adoptFromSnapshot() {
+        const snap = this.guestSnap;
+        if (!snap) return false;
+        // Drop the old host's puppets before respawning ours,
+        // or frozen remote copies linger beside the real ones.
+        const netEnemies = this.scene.spawnManager?.netEnemies;
+        if (netEnemies) {
+            for (const [id, e] of [...netEnemies]) {
+                if (id.startsWith(this.netPrefix())) {
+                    e.deactivate?.();
+                    if (netEnemies.get(id) === e) netEnemies.delete(id);
+                }
+            }
+        }
+        this.targetEnemies = {};
+        this.adds = new Set();
+        this.bossEnemy = null;
+        if (this.moduleKey === 'boss') {
+            this.spawnBossModuleBoss(snap.bossHpFrac ?? 1);
+            return !!this.bossEnemy;
+        }
+        const created = createCoopState(this.moduleKey, {
+            coop: this.coopPresent(), anchor: this.anchor,
+        });
+        const state = created.state;
+        state.round = snap.round;
+        state.timerMs = snap.timerMs;
+        state.windowMs = snap.windowMs;
+        state.shielded = snap.shielded;
+        state.bossAlive = snap.bossAlive;
+        state.bossHpFrac = snap.bossHpFrac;
+        state.charge = snap.charge;
+        if (state.relay && snap.relay) {
+            state.relay = { ...snap.relay };
+        }
+        state.roles = { ...snap.roles };
+        if (state.lantern && snap.lantern) {
+            state.lantern.x = snap.lantern.x;
+            state.lantern.hp = snap.lantern.hp;
+        }
+        for (const t of state.targets) {
+            const s = snap.targets.find((x) => x.slot === t.slot);
+            if (s) {
+                t.alive = s.alive;
+                t.pending = s.pending;
+                t.hpFrac = s.hpFrac;
+            }
+        }
+        this.coopState = state;
+        if (!this.coopPresent()) {
+            const events = [];
+            setScaled(state, events);
+            this.applyEvents(events.filter(
+                (e) => e.type === 'message'));
+        }
+        const events = state.targets.filter((t) => t.alive)
+            .map((t) => ({ type: 'spawnTarget', slot: t.slot,
+                hpFrac: t.hpFrac }));
+        if (state.bossAlive) {
+            events.push({ type: 'spawnBoss',
+                hpFrac: state.bossHpFrac });
+        }
+        this.applyEvents(events);
+        this.flash('HOST LEFT — YOU LEAD (SCALED)',
+            this.scene.time.now);
+        return true;
+    }
+
+    step(time, delta = 16) {
+        const inside = playerInRect(this.scene, this.rect);
+        const anyInside = anyPlayerInRect(this.scene, this.rect);
+        if (!isAuthority(this.scene)) {
+            if (this.state === 'idle' && inside && this.moduleKey
+                && time - this._lastEnterSent > 500) {
+                this._lastEnterSent = time;
+                sendInteract(this.scene, this, 'enter');
+            }
+            // Same lock rule as the host, derived from local +
+            // remote positions: barriers agree on both screens,
+            // and reopen when everyone is out (no soft-lock).
+            this.setLocked(this.state === 'active' && anyInside);
+            this.draw();
+            return;
+        }
+        if (this.state === 'idle') {
+            if (anyInside && this.startModule()) {
+                this.setLocked(anyInside);
+            }
+            this.draw();
+            return;
+        }
+        if (this.state === 'cooldown') {
+            this.setLocked(false);
+            if (!anyInside) {
+                this.state = 'idle';
+                this.coopState = null;
+                this.guestSnap = null;
+            }
+            this.draw();
+            return;
+        }
+        if (this.state !== 'active') { this.draw(); return; }
+        // Adoption: authority with a live guest snapshot but no
+        // local state machine (host failover).
+        if (this.moduleKey !== 'boss' && !this.coopState) {
+            if (!this.adoptFromSnapshot()) {
+                this.state = 'cooldown';
+                this.draw();
+                return;
+            }
+        }
+        if (this.moduleKey === 'boss' && !this.bossEnemy
+            && this.guestSnap) {
+            if (!this.adoptFromSnapshot()) {
+                this.state = 'cooldown';
+                this.draw();
+                return;
+            }
+        }
+        this.setLocked(anyInside);
+        if (this.moduleKey === 'boss') {
+            const boss = this.bossEnemy;
+            if (boss?.active && !boss.dead) this.bossSeenAlive = true;
+            if (this.bossSeenAlive
+                && (!boss || !boss.active || boss.dead)) {
+                this.setCleared();
+            }
+            this.draw();
+            return;
+        }
+        const state = this.coopState;
+        const events = [];
+        if (state.coop && !this.coopPresent()) {
+            setScaled(state, events);
+        }
+        const players = [{
+            role: state.roles.host,
+            x: this.scene.player?.x ?? 0,
+            y: this.scene.player?.y ?? 0,
+            alive: !!this.scene.player?.alive,
+            downed: !!this.scene.player?.downed,
+        }];
+        for (const ghost of this.others()) {
+            players.push({
+                role: state.roles.guest,
+                x: ghost.x, y: ghost.y,
+                alive: true, downed: !!ghost.isDowned,
+            });
+        }
+        const targets = {};
+        for (const t of state.targets) {
+            const e = this.targetEnemies[t.slot];
+            targets[t.slot] = e ? {
+                alive: !!e.active && !e.dead,
+                hpFrac: e.health / Math.max(1, e.maxHealth),
+                x: e.x, y: e.y, netId: e.netId ?? null,
+            } : { alive: false, hpFrac: 0 };
+        }
+        const adds = [...this.adds].filter((e) => e.active && !e.dead);
+        const lanternThreats = state.lantern
+            ? adds.filter((e) => Math.hypot(
+                e.x - state.lantern.x,
+                e.y - state.lantern.y) <= 85).length
+            : 0;
+        events.push(...tickCoop(state, {
+            dtMs: delta, players, targets,
+            boss: state.key === 'dividedChoir' ? {
+                alive: !!this.bossEnemy?.active
+                    && !this.bossEnemy.dead,
+                hpFrac: this.bossEnemy
+                    ? this.bossEnemy.health
+                        / Math.max(1, this.bossEnemy.maxHealth)
+                    : 0,
+                netId: this.bossEnemy?.netId ?? null,
+            } : null,
+            addsAlive: adds.length, lanternThreats,
+        }));
+        this.applyEvents(events);
+        this.draw();
+    }
+
+    // Wire snapshot for the puzzle row: full module view at
+    // ~3Hz, immediately on phase/message change.
+    moduleSnapshotForWire() {
+        if (this.state !== 'active' && this.state !== 'cooldown') {
+            return null;
+        }
+        let snap = null;
+        if (this.moduleKey === 'boss') {
+            const boss = this.bossEnemy;
+            snap = {
+                key: 'boss', boss: this.bossType,
+                phase: this.state === 'active' ? 'active' : 'failed',
+                bossHpFrac: boss
+                    ? Math.max(0, Math.min(1,
+                        boss.health / Math.max(1, boss.maxHealth)))
+                    : 0,
+                objective: 'Defeat the boss — gates open on clear',
+                message: this._flashText,
+                messageSeq: this.bossMessageSeq,
+            };
+        } else if (this.coopState) {
+            snap = coopSnapshot(this.coopState);
+            if (this.state === 'cooldown') snap.phase = 'failed';
+        }
+        if (!snap) return null;
+        this._snapSeq++;
+        const phaseKey = `${snap.phase}:${snap.messageSeq}`;
+        if (phaseKey !== this._lastSentPhase
+            || this._snapSeq % 4 === 0) {
+            this._lastSentPhase = phaseKey;
+            return snap;
+        }
+        return null;
+    }
+
+    applyNetState(state, t = null, m = undefined) {
+        const snap = this.moduleKey === 'boss'
+            ? sanitizeBossModuleSnapshot(m)
+            : sanitizeCoopSnapshot(m);
+        if (snap && snap.key === this.moduleKey) {
+            const prevSeq = this.guestSnap?.messageSeq ?? 0;
+            this.guestSnap = snap;
+            if (snap.message && snap.messageSeq !== prevSeq) {
+                this.flash(snap.message, this.scene.time.now);
+            }
+            if (snap.phase === 'failed') {
+                this.state = 'cooldown';
+                this.setLocked(false);
+            }
+        }
+        if (state === 2) {
+            if (this.state !== 'cleared') {
+                this.state = 'cleared';
+                this.setLocked(false);
+                this.flash(`${this.title} CLEAR`,
+                    this.scene.time.now);
+                if (this.link) {
+                    setSignal(this.scene, this.link, this.source, true);
+                }
+                this.scene.onCoopModuleCleared?.(this);
+            }
+        } else if (state === 1) {
+            if (this.state === 'idle' || this.state === 'cooldown') {
+                this.state = 'active';
+            }
+        } else if (state === 0 && this.state !== 'cleared') {
+            this.state = snap?.phase === 'failed'
+                ? 'cooldown' : 'idle';
+            this.setLocked(false);
+        }
+        this.draw();
+    }
+
+    // Current view for rendering: host state machine snapshot,
+    // guest snapshot, or a boss-module view. One shape, so host
+    // and guest draw identical markers/objectives.
+    view() {
+        if (this.moduleKey === 'boss') {
+            if (isAuthority(this.scene) && this.state === 'active') {
+                const boss = this.bossEnemy;
+                return {
+                    key: 'boss', phase: 'active',
+                    objective: 'Defeat the boss — gates open on clear',
+                    bossHpFrac: boss
+                        ? boss.health / Math.max(1, boss.maxHealth)
+                        : 0,
+                    targets: [], plates: [], lantern: null,
+                    shielded: false, progress: boss
+                        ? 1 - boss.health
+                            / Math.max(1, boss.maxHealth) : 0,
+                };
+            }
+            return this.guestSnap ? {
+                ...this.guestSnap, targets: [], plates: [],
+                lantern: null, shielded: false,
+                progress: 1 - (this.guestSnap.bossHpFrac ?? 1),
+            } : null;
+        }
+        if (isAuthority(this.scene) && this.coopState) {
+            return coopSnapshot(this.coopState);
+        }
+        return this.guestSnap;
+    }
+
+    draw() {
+        const g = this.gfx;
+        if (!g) return;
+        // Redraw at ~11Hz: markers/banner do not need 60fps,
+        // and the host view snapshot allocates per draw.
+        const drawNow = this.scene.time?.now ?? 0;
+        if (drawNow - (this._lastDrawAt ?? -1e9) < 90) return;
+        this._lastDrawAt = drawNow;
+        const { x0, y0, w, h } = this.rect;
+        g.clear();
+        const color = this.state === 'cleared' ? 0x4ade80
+            : this.state === 'active' ? 0xef4444
+                : this.moduleKey ? 0x67e8f9 : 0x64748b;
+        g.lineStyle(3, color, 0.85).strokeRect(x0, y0, w, h);
+        if (this.state === 'active') {
+            g.fillStyle(color, 0.05).fillRect(x0, y0, w, h);
+        }
+        if (this.locked) {
+            for (const b of this.barriers) {
+                g.fillStyle(0x1e293b, 0.92).fillRect(b.x - 8, y0, 16, h);
+                g.lineStyle(3, 0x94a3b8, 1);
+                g.lineBetween(b.x - 4, y0, b.x - 4, y0 + h);
+                g.lineBetween(b.x + 4, y0, b.x + 4, y0 + h);
+                g.fillStyle(0xef4444, 1);
+                g.fillRect(b.x - 8, y0, 16, 6);
+                g.fillRect(b.x - 8, y0 + h - 6, 16, 6);
+            }
+        }
+        const view = this.state === 'active'
+            || this.state === 'cooldown' ? this.view() : null;
+        const markerTexts = [];
+        if (view) {
+            for (const plate of view.plates ?? []) {
+                const held = plate.occupied || plate.latchedMs > 0;
+                g.fillStyle(held ? 0x4ade80 : 0x334155, 0.95)
+                    .fillRect(plate.x - 44, this.rect.y1 - 14, 88, 12);
+                g.lineStyle(3, held ? 0x4ade80 : 0xf0abfc, 1)
+                    .strokeRect(plate.x - 44, this.rect.y1 - 14, 88, 12);
+                markerTexts.push({
+                    x: plate.x, y: this.rect.y1 - 34,
+                    text: plate.label
+                        + (plate.latchedMs > 0 && !plate.occupied
+                            ? ` ${(plate.latchedMs / 1000).toFixed(0)}s`
+                            : ''),
+                });
+            }
+            for (const target of view.targets ?? []) {
+                if (target.pending) {
+                    markerTexts.push({
+                        x: target.x, y: target.y - 54,
+                        text: `${target.label} (sleeping)`,
+                    });
+                    continue;
+                }
+                if (!target.alive) continue;
+                g.lineStyle(3, 0xfacc15, 0.95)
+                    .strokeCircle(target.x, target.y, 34);
+                g.fillStyle(0x1e293b, 0.9)
+                    .fillRect(target.x - 36, target.y - 58, 72, 9);
+                g.fillStyle(0xfacc15, 1)
+                    .fillRect(target.x - 36, target.y - 58,
+                        72 * Math.max(0, Math.min(1, target.hpFrac)), 9);
+                markerTexts.push({
+                    x: target.x, y: target.y - 76, text: target.label,
+                });
+            }
+            if (view.lantern) {
+                const ring = view.scaled ? 220 : 170;
+                g.lineStyle(3, 0xfde68a, 0.8)
+                    .strokeCircle(view.lantern.x, view.lantern.y, ring);
+                g.fillStyle(0xfde68a, 1)
+                    .fillCircle(view.lantern.x, view.lantern.y, 16);
+                g.fillStyle(0x1e293b, 0.9)
+                    .fillRect(view.lantern.x - 36, view.lantern.y - 44,
+                        72, 9);
+                g.fillStyle(0x4ade80, 1)
+                    .fillRect(view.lantern.x - 36, view.lantern.y - 44,
+                        72 * Math.max(0, Math.min(1,
+                            view.lantern.hp / 100)), 9);
+                markerTexts.push({
+                    x: view.lantern.x, y: view.lantern.y - 62,
+                    text: view.key === 'wardSiege'
+                        ? `WARD ${Math.floor(view.charge ?? 0)}%`
+                            + (view.lantern.moving
+                                ? ' CHARGING' : ' — HOLD THE RING')
+                        : view.lantern.moving
+                            ? 'LANTERN MOVING' : 'ESCORT RING',
+                });
+                if (view.key !== 'wardSiege') {
+                    // Goal marker at the east end of the escort.
+                    g.lineStyle(3, 0x4ade80, 0.9).strokeRect(
+                        this.anchor.lanternGoalX - 24,
+                        this.rect.y1 - 96, 48, 96);
+                }
+            }
+            if (view.shielded) {
+                g.lineStyle(4, 0x67e8f9, 0.9).strokeCircle(
+                    this.anchor.boss.x, this.anchor.boss.y, 84);
+                markerTexts.push({
+                    x: this.anchor.boss.x, y: this.anchor.boss.y - 104,
+                    text: 'SHIELDED — BREAK THE CONDUITS',
+                });
+            }
+        }
+        this.markers.forEach((marker, i) => {
+            const entry = markerTexts[i];
+            if (!entry) { marker.setVisible(false); return; }
+            marker.setVisible(true)
+                .setPosition(entry.x, entry.y)
+                .setText(entry.text);
+        });
+        // Banner: flash message wins briefly, else the live
+        // objective + role + timer (identical host/guest), else
+        // the idle invitation with the solo/co-op terms.
+        const now = this.scene.time?.now ?? 0;
+        let bannerText = '';
+        if (now < this._flashUntil && this._flashText) {
+            bannerText = this._flashText;
+        } else if (view && this.state === 'active') {
+            const def = this.def;
+            let head = this.title;
+            if (def && view.roles) {
+                const mine = isAuthority(this.scene)
+                    ? view.roles.host : view.roles.guest;
+                const role = def.roles.find((r) => r.key === mine);
+                head += ` — YOU: ${role?.label ?? mine}`
+                    + (view.scaled ? ' (SCALED SOLO)' : '');
+            }
+            if (Number.isFinite(view.timerMs)) {
+                const secs = Math.max(0,
+                    Math.ceil(view.timerMs / 1000));
+                head += ` · ${Math.floor(secs / 60)}:`
+                    + `${String(secs % 60).padStart(2, '0')}`;
+            }
+            if (view.windowMs != null) {
+                head += ` · ⏱ ${(view.windowMs / 1000).toFixed(1)}s`;
+            }
+            bannerText = `${head}\n${view.objective ?? ''}`;
+        } else if (this.state === 'idle' && this.moduleKey) {
+            bannerText = this.moduleKey === 'boss'
+                ? 'Enter to start the boss fight — gates lock '
+                    + 'while you are inside, open on clear'
+                : `${this.def.tagline}\nEnter to start — solo runs `
+                    + 'the scaled variant, bring a partner for '
+                    + 'split roles';
+        } else if (this.state === 'cleared') {
+            bannerText = `${this.title} CLEAR`;
+        }
+        if (bannerText) {
+            this.banner.setVisible(true).setText(bannerText);
+        } else {
+            this.banner.setVisible(false);
         }
     }
 }

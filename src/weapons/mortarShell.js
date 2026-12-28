@@ -80,11 +80,29 @@ export function spawnShockwaveRing(scene, x, y, opts = {}) {
     };
     scene.events.on('update', tick);
     const obj = { r: 0 };
-    scene.tweens.add({
+    // Idempotent cleanup (Milestone A fix 5): scene shutdown
+    // mid-ring used to leak the update listener + tweens into
+    // the rebuilt scene. Normal completion removes the
+    // shutdown listener so it cannot accumulate either.
+    let ringTween = null;
+    let fadeTween = null;
+    const cleanup = () => {
+        if (state.cleaned) return;
+        state.cleaned = true;
+        state.done = true;
+        scene.events.off('update', tick);
+        scene.events.off('shutdown', cleanup);
+        ringTween?.stop?.();
+        fadeTween?.stop?.();
+        gfx.destroy?.();
+    };
+    scene.events.once('shutdown', cleanup);
+    ringTween = scene.tweens.add({
         targets: obj, r: radius, duration: MORTAR.ringMs,
         ease: 'Cubic.easeOut',
         onUpdate: () => { state.r = obj.r; },
         onComplete: () => {
+            if (state.cleaned) return;
             // Final full-radius tick: at low frame rates the
             // tween can complete between update ticks, and the
             // ring would never test its targets (observed in
@@ -95,9 +113,9 @@ export function spawnShockwaveRing(scene, x, y, opts = {}) {
             tick();
             state.done = true;
             scene.events.off('update', tick);
-            scene.tweens.add({
+            fadeTween = scene.tweens.add({
                 targets: gfx, alpha: 0, duration: 160,
-                onComplete: () => gfx.destroy(),
+                onComplete: cleanup,
             });
         },
     });
@@ -273,27 +291,55 @@ export default class MortarShell extends WeaponProjectile {
                 damage: MORTAR.ringDamage * mult * scale,
                 allowLifesteal: true,
             });
-            scene.time.delayedCall(MORTAR.echoDelayMs, () => {
-                if (!scene.sys?.isActive()) return;
-                playSound(scene, 'energysound',
-                    { volume: 0.35, detune: -400 });
-                spawnShockwaveRing(scene, x, y, {
-                    radius: this.radius, color: 0xfacc15,
-                    damage: (this.echoFull
-                        ? MORTAR.ringDamage : MORTAR.echoDamage)
-                        * mult * scale,
-                    allowLifesteal: false, source: 'echoring',
-                });
-            });
-            if (this.echoFull) {
-                scene.time.delayedCall(MORTAR.echoDelayMs * 2, () => {
-                    if (!scene.sys?.isActive()) return;
+            // Delayed echo rings (fix 5): cancelled on scene
+            // shutdown, and ignored if the Arena encounter
+            // changed since detonation (boss died / next run
+            // started inside the echo delay — the ring must
+            // not damage the next fight). Non-Arena scenes
+            // have no encounter id and keep old behaviour.
+            const encounter = scene.arenaEncounterId?.();
+            const echoTimers = [];
+            const cancelEchoes = () => {
+                for (const t of echoTimers) {
+                    scene.time?.removeEvent?.(t);
+                }
+                echoTimers.length = 0;
+            };
+            scene.events.once('shutdown', cancelEchoes);
+            let echoesLeft = this.echoFull ? 2 : 1;
+            const echoDone = () => {
+                if (--echoesLeft <= 0) {
+                    scene.events.off('shutdown', cancelEchoes);
+                }
+            };
+            const echoAlive = () => scene.sys?.isActive()
+                && scene.arenaEncounterId?.() === encounter;
+            echoTimers.push(scene.time.delayedCall(
+                MORTAR.echoDelayMs, () => {
+                    echoDone();
+                    if (!echoAlive()) return;
+                    playSound(scene, 'energysound',
+                        { volume: 0.35, detune: -400 });
                     spawnShockwaveRing(scene, x, y, {
-                        radius: this.radius, color: 0xfde68a,
-                        damage: MORTAR.echoDamage * mult * scale,
+                        radius: this.radius, color: 0xfacc15,
+                        damage: (this.echoFull
+                            ? MORTAR.ringDamage : MORTAR.echoDamage)
+                            * mult * scale,
                         allowLifesteal: false, source: 'echoring',
                     });
-                });
+                }));
+            if (this.echoFull) {
+                echoTimers.push(scene.time.delayedCall(
+                    MORTAR.echoDelayMs * 2, () => {
+                        echoDone();
+                        if (!echoAlive()) return;
+                        spawnShockwaveRing(scene, x, y, {
+                            radius: this.radius, color: 0xfde68a,
+                            damage: MORTAR.echoDamage * mult * scale,
+                            allowLifesteal: false,
+                            source: 'echoring',
+                        });
+                    }));
             }
         }
         this.destroy();

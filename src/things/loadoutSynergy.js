@@ -42,6 +42,10 @@ export const NON_TRIGGER_SOURCES = new Set([
     // as a direct hit, so one cone cannot arm count relics
     // six times (scatterProjectile.js).
     'scatterpellet',
+    // Gale Fan / Moon Halo secondary victims: only the
+    // nearest cone victim / one moon contact per 300ms is
+    // the direct source (WeaponGaleFan/WeaponMoonHalo).
+    'galefantick', 'moonhalotick',
 ]);
 
 // Pair synergies. trigger 'alternate': hit the same enemy with
@@ -169,6 +173,55 @@ export const PAIR_SYNERGIES = [
       pair: ['snarebloom', 'shurikan'], trigger: 'alternate',
       effect: 'arc', damage: 3,
       desc: 'Alternating snare/shurikan hits scatter seeds at the nearest other enemy.' },
+    // --- Milestone D pairs (Gale Fan / Moon Halo) ---
+    { id: 'crosswindhalo', name: 'Crosswind Halo',
+      pair: ['galefan', 'moonhalo'], trigger: 'alternate',
+      effect: 'nova', damage: 3,
+      desc: 'Alternating fan/halo hits burst a nova around the target.' },
+    { id: 'galecross', name: 'Gale Cross',
+      pair: ['galefan', 'sword'], trigger: 'alternate',
+      effect: 'damage', damage: 3,
+      desc: 'Alternating fan/sword hits cross for bonus damage.' },
+    { id: 'groundinggale', name: 'Grounding Gale',
+      pair: ['voltaiccoil', 'galefan'], trigger: 'anchored',
+      effect: 'stun', damage: 0,
+      desc: 'Fan ticks on an anchored enemy ground the charge: long stun.' },
+    { id: 'shrapnelgale', name: 'Shrapnel Gale',
+      pair: ['echomortar', 'galefan'], trigger: 'alternate',
+      effect: 'arc', damage: 3,
+      desc: 'Alternating mortar/fan hits fling shrapnel at the nearest other enemy.' },
+    { id: 'gardengale', name: 'Garden Gale',
+      pair: ['snarebloom', 'galefan'], trigger: 'alternate',
+      effect: 'nova', damage: 3,
+      desc: 'Alternating snare/fan hits scatter a bloom nova around the target.' },
+    { id: 'returninggust', name: 'Returning Gust',
+      pair: ['chakram', 'galefan'], trigger: 'alternate',
+      effect: 'refund', damage: 0,
+      desc: "Alternating chakram/fan hits refund the other slot's cooldown." },
+    { id: 'moonlitcross', name: 'Moonlit Cross',
+      pair: ['moonhalo', 'sword'], trigger: 'alternate',
+      effect: 'damage', damage: 3,
+      desc: 'Alternating halo/sword hits cross for bonus damage.' },
+    { id: 'lunarconduit', name: 'Lunar Conduit',
+      pair: ['voltaiccoil', 'moonhalo'], trigger: 'anchored',
+      effect: 'anchorPulse', damage: 3,
+      desc: 'Moon contacts on an anchored enemy force an immediate coil pulse.' },
+    { id: 'eclipseline', name: 'Eclipse Line',
+      pair: ['prismlance', 'moonhalo'], trigger: 'alternate',
+      effect: 'damage', damage: 3,
+      desc: 'Alternating lance/halo hits eclipse for bonus damage.' },
+    { id: 'umbralorbit', name: 'Umbral Orbit',
+      pair: ['darkorb', 'moonhalo'], trigger: 'alternate',
+      effect: 'heal', damage: 0,
+      desc: 'Alternating orb/halo hits siphon 1 HP.' },
+    { id: 'tetheredmoon', name: 'Tethered Moon',
+      pair: ['whip', 'moonhalo'], trigger: 'alternate',
+      effect: 'refund', damage: 0,
+      desc: "Alternating whip/halo hits refund the other slot's cooldown." },
+    { id: 'starfall', name: 'Starfall',
+      pair: ['shurikan', 'moonhalo'], trigger: 'alternate',
+      effect: 'arc', damage: 3,
+      desc: 'Alternating shurikan/halo hits drop a star on the nearest other enemy.' },
 ];
 
 // Fallback for any other distinct pair, and for double-slotting
@@ -191,23 +244,26 @@ export const DOUBLE_SYNERGY = {
 // trigger 'kill': a listed weapon lands a kill.
 export const RELIC_SYNERGIES = [
     { id: 'lensfocus', name: 'Lens Focus', relic: 'sniperlens',
-      weapons: ['prismlance', 'voltaiccoil', 'echomortar'],
+      weapons: ['prismlance', 'voltaiccoil', 'echomortar',
+        'galefan', 'moonhalo'],
       trigger: 'count', count: 4, effect: 'damage', damage: 3,
-      desc: 'Sniper Lens: every 4th Lance/Coil/Mortar hit focuses for bonus damage.' },
+      desc: 'Sniper Lens: every 4th Lance/Coil/Mortar/Fan/Halo hit focuses for bonus damage.' },
     { id: 'gearcycle', name: 'Gear Cycle', relic: 'sentinelgear',
       weapons: ['chakram', 'voltaiccoil', 'echomortar',
-        'cinderscatter', 'snarebloom'],
+        'cinderscatter', 'snarebloom', 'galefan',
+        'moonhalo'],
       trigger: 'count', count: 5, effect: 'refund', damage: 0,
-      desc: "Sentinel Gear: every 5th Chakram/Coil/Mortar/Scatter/Snare hit refunds the other slot's cooldown." },
+      desc: "Sentinel Gear: every 5th Chakram/Coil/Mortar/Scatter/Snare/Fan/Halo hit refunds the other slot's cooldown." },
     { id: 'floodcurrent', name: 'Flood Current',
       relic: 'floodwardenseal',
       weapons: ['voltaiccoil', 'echomortar'],
       trigger: 'alternate', effect: 'nova', damage: 2,
       desc: 'Floodwarden Seal: alternating Coil/Mortar hits surge a nova around the target.' },
     { id: 'wardensstand', name: "Warden's Stand",
-      relic: 'wardenplate', weapons: ['sword', 'cinderscatter'],
+      relic: 'wardenplate',
+      weapons: ['sword', 'cinderscatter', 'galefan'],
       trigger: 'count', count: 4, effect: 'heal', damage: 0,
-      desc: 'Warden Plate: every 4th sword/scatter hit restores 1 HP.' },
+      desc: 'Warden Plate: every 4th sword/scatter/fan hit restores 1 HP.' },
     { id: 'loomreturn', name: 'Loom Return', relic: 'loomshuttle',
       weapons: ['chakram'], trigger: 'count', count: 4,
       effect: 'refund', damage: 0,
@@ -223,14 +279,14 @@ export const RELIC_SYNERGIES = [
     // --- Milestone 2 weapon+relic synergies ---
     { id: 'bloodrootbloom', name: 'Bloodroot Bloom',
       relic: 'bloodrootcharm',
-      weapons: ['cinderscatter', 'snarebloom'],
+      weapons: ['cinderscatter', 'snarebloom', 'moonhalo'],
       trigger: 'kill', effect: 'nova', damage: 2,
-      desc: 'Bloodroot Charm: scatter/snare kills bloom a nova around the corpse.' },
+      desc: 'Bloodroot Charm: scatter/snare/halo kills bloom a nova around the corpse.' },
     { id: 'heldbreath', name: 'Held Breath',
       relic: 'stillpointpendulum',
-      weapons: ['prismlance', 'snarebloom'],
+      weapons: ['prismlance', 'snarebloom', 'galefan'],
       trigger: 'count', count: 5, effect: 'stun', damage: 0,
-      desc: 'Stillpoint Pendulum: every 5th lance/snare hit stills the target.' },
+      desc: 'Stillpoint Pendulum: every 5th lance/snare/fan hit stills the target.' },
     { id: 'riposterhythm', name: 'Riposte Rhythm',
       relic: 'ripostespring',
       weapons: ['sword', 'cinderscatter'],
@@ -238,9 +294,30 @@ export const RELIC_SYNERGIES = [
       desc: "Riposte Spring: alternating sword/scatter hits refund the other slot's cooldown." },
     { id: 'forkedbarrage', name: 'Forked Barrage',
       relic: 'forkedtongue',
-      weapons: ['shurikan', 'cinderscatter'],
+      weapons: ['shurikan', 'cinderscatter', 'moonhalo'],
       trigger: 'count', count: 6, effect: 'arc', damage: 3,
-      desc: 'Forked Tongue: every 6th shurikan/scatter hit forks to the nearest other enemy.' },
+      desc: 'Forked Tongue: every 6th shurikan/scatter/halo hit forks to the nearest other enemy.' },
+    // --- Milestone D weapon+relic synergies ---
+    { id: 'secondgust', name: 'Second Gust',
+      relic: 'crosswindvane',
+      weapons: ['galefan', 'moonhalo'],
+      trigger: 'count', count: 5, effect: 'refund', damage: 0,
+      desc: "Crosswind Vane: every 5th fan/halo hit refunds the other slot's cooldown." },
+    { id: 'moonlittithe', name: 'Moonlit Tithe',
+      relic: 'haloreliquary',
+      weapons: ['moonhalo', 'sword'],
+      trigger: 'kill', effect: 'heal', damage: 0,
+      desc: 'Halo Reliquary: halo/sword kills restore 1 HP.' },
+    { id: 'answeredbell', name: 'Answered Bell',
+      relic: 'counterbell',
+      weapons: ['sword', 'galefan'],
+      trigger: 'alternate', effect: 'stun', damage: 0,
+      desc: 'Counterbell: alternating sword/fan hits still the target.' },
+    { id: 'closedcircuit', name: 'Closed Circuit',
+      relic: 'groundingknot',
+      weapons: ['voltaiccoil', 'moonhalo'],
+      trigger: 'kill', effect: 'arc', damage: 3,
+      desc: 'Grounding Knot: coil/halo kills arc to the nearest other enemy.' },
 ];
 
 // Trigger relics (defs in relics.js; proc logic here so the
@@ -279,6 +356,23 @@ export const RELIC_TRIGGERS = [
       relic: 'forkedtongue', trigger: 'count', count: 8,
       effect: 'arc', damage: 3,
       desc: 'Every 8th direct weapon hit forks to the nearest other enemy.' },
+    // --- Milestone D trigger relics (defs in relics.js) ---
+    { id: 'crosswindvane', name: 'Crosswind Vane',
+      relic: 'crosswindvane', trigger: 'alternate',
+      effect: 'arc', damage: 3,
+      desc: 'Alternating weapon slots on one enemy arcs to the nearest other enemy.' },
+    { id: 'haloreliquary', name: 'Halo Reliquary',
+      relic: 'haloreliquary', trigger: 'kill',
+      effect: 'nova', damage: 2,
+      desc: 'Kills burst a nova around the corpse.' },
+    { id: 'counterbell', name: 'Counterbell',
+      relic: 'counterbell', trigger: 'playerHit',
+      effect: 'novaSelf', damage: 0,
+      desc: 'Taking a hit rings a stun nova around you (no damage).' },
+    { id: 'groundingknot', name: 'Grounding Knot',
+      relic: 'groundingknot', trigger: 'anchored',
+      effect: 'anchorPulse', damage: 3,
+      desc: 'Hits on a coil-anchored enemy force an immediate coil pulse.' },
 ];
 
 const pairKey = (a, b) => [a, b].sort().join('+');
@@ -388,7 +482,10 @@ export function evaluateHit(state, ctx) {
                     || def.weapons.includes(other));
             if (eligible) tryProc(def);
         } else if (def.trigger === 'anchored') {
-            if (ctx.anchored && def.pair.includes(source)
+            if (ctx.anchored
+                && (!def.pair || def.pair.includes(source))
+                && (!def.weapons
+                    || def.weapons.includes(source))
                 && source !== 'voltaiccoil') {
                 tryProc(def);
             }
@@ -454,6 +551,10 @@ const RELIC_GENERIC = {
     stillpointpendulum: 'Stillpoint Pendulum: every 7th direct hit stills the target.',
     ripostespring: "Riposte Spring: taking a hit refunds a weapon slot's cooldown.",
     forkedtongue: 'Forked Tongue: every 8th direct hit forks to another enemy.',
+    crosswindvane: 'Crosswind Vane: alternating slots arcs to another enemy.',
+    haloreliquary: 'Halo Reliquary: kills burst a nova around the corpse.',
+    counterbell: 'Counterbell: taking a hit rings a stun nova around you.',
+    groundingknot: 'Grounding Knot: hits on an anchored enemy force a coil pulse.',
 };
 
 // synergyCallouts({ left, right, relicKeys }) -> string[]

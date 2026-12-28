@@ -32,6 +32,10 @@
   padding: 6px 8px;
   background: #1a1a28;
   flex-wrap: wrap;
+  /* Never flex-shrink: with overflow-x:auto (one-row bar)
+     the bar otherwise collapses to a sliver and clips the
+     44px play controls (Milestone E phone check). */
+  flex: 0 0 auto;
 }
 
 #conduit-editor .ed-title {
@@ -331,12 +335,30 @@
   box-sizing: border-box;
 }
 /* 360px portrait: Play + Cursor must stay reachable in the top bar
-   without wrapping under the palette — drop the title first. */
+   without wrapping under the palette — drop the title first.
+   Milestone E: the bar is one scrollable row (never wraps into
+   2-3 rows eating the canvas): Play / Cursor / Resume / undo /
+   redo are first and visible without scrolling at 360px; the
+   file actions (New/Load/Import/Export/Publish) scroll in from
+   the right. One-tap edit<->playtest, 44px+ targets kept. */
 @media (max-width: 520px) {
   #conduit-editor .ed-title { display: none; }
-  #conduit-editor .ed-bar { gap: 4px; padding: 6px; }
+  #conduit-editor .ed-bar {
+    gap: 4px; padding: 6px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  #conduit-editor .ed-bar::-webkit-scrollbar { display: none; }
   #conduit-editor .ed-bar button,
-  #conduit-editor .ed-bar select { padding: 8px 7px; }
+  #conduit-editor .ed-bar select {
+    padding: 8px 7px;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  #conduit-editor .ed-spacer { display: none; }
 }
 
 /* Maker row (Pillar 3): region clipboard, design overlay,
@@ -406,4 +428,46 @@
   border-radius: 8px;
   padding: 6px 8px;
   box-sizing: border-box;
+}
+
+/* Milestone A fix 11: templates + telegraph rows collapse
+   behind a toggle in short landscape (<=520px tall), where
+   two extra 44px rows starve the canvas. Portrait/desktop
+   keep both rows and never see the toggle. */
+#conduit-editor .ed-collapse-row { display: none; }
+#conduit-editor .ed-template-detail {
+  font-size: 13px;
+  line-height: 1.4;
+  color: #cde;
+  background: #23233a;
+  border: 1px solid #44445e;
+  border-radius: 8px;
+  padding: 6px 8px;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+#conduit-editor .ed-template-detail[hidden] { display: none; }
+@media (max-height: 520px) and (orientation: landscape) {
+  /* Same one-row bar as portrait: wrapping starves the
+     short landscape canvas; play controls stay first. */
+  #conduit-editor .ed-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  #conduit-editor .ed-bar::-webkit-scrollbar { display: none; }
+  #conduit-editor .ed-bar button,
+  #conduit-editor .ed-bar select { flex: 0 0 auto; white-space: nowrap; }
+  #conduit-editor .ed-spacer { display: none; }
+  #conduit-editor .ed-collapse-row { display: flex; }
+  #conduit-editor .ed-collapse-toggle { flex: 1 1 auto; }
+  #conduit-editor:not(.ed-rows-open) .ed-templates-row,
+  #conduit-editor:not(.ed-rows-open) .ed-template-detail,
+  #conduit-editor:not(.ed-rows-open) .ed-telegraph-row {
+    display: none;
+  }
+  #conduit-editor.ed-rows-open .ed-telegraph-row:not([hidden]) {
+    display: flex;
+  }
 }

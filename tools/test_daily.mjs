@@ -373,7 +373,7 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     'daily rush seed is namespaced per UTC date');
   const orderFor = (dateKey) => {
     const rng = seedRng(`boss-rush-daily-${dateKey}`);
-    const order = Array.from({ length: 21 }, (_, i) => i);
+    const order = Array.from({ length: 24 }, (_, i) => i);
     for (let i = order.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
       [order[i], order[j]] = [order[j], order[i]];
@@ -383,8 +383,8 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
   for (const d of ['2026-12-19', '2026-12-20', '2027-01-01']) {
     const o = orderFor(d);
     ok(JSON.stringify([...o].sort((a, b) => a - b))
-      === JSON.stringify(Array.from({ length: 21 }, (_, i) => i)),
-      `daily rush order ${d} is a permutation of the twenty-one`);
+      === JSON.stringify(Array.from({ length: 24 }, (_, i) => i)),
+      `daily rush order ${d} is a permutation of the twenty-four`);
     ok(JSON.stringify(o) === JSON.stringify(orderFor(d)),
       `daily rush order ${d} is deterministic`);
   }
@@ -392,8 +392,8 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     !== JSON.stringify(orderFor('2026-12-20')),
     'daily rush order changes with the UTC day');
   // Provisional medal thresholds (Evan may retune/drop).
-  for (const [key, ms] of [['gold', 873000], ['silver', 1306000],
-      ['bronze', 1963000]]) {
+  for (const [key, ms] of [['gold', 1043000], ['silver', 1560000],
+      ['bronze', 2344000]]) {
     ok(arenaSrc.includes(`key: '${key}', label: '${key.toUpperCase()}', maxMs: ${ms}`),
       `rush medal ${key} threshold ${ms}ms`);
   }
@@ -453,9 +453,19 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
         && audit.finale.boss === theme.finale.spawn
         && audit.finale.optional && audit.finale.reachable
         && audit.finale.portalPastFinish
-        && audit.restRooms === 3
+        && audit.restRooms === 3 && audit.maxHighRun <= 6
+        && audit.restGapMax <= 6
+        && audit.checkpointGapMaxTiles <= 96
         && audit.hazardFairness.gapViolations === 0
-        && audit.enemyPlacement.crossRowAggro === 0,
+        && audit.hazardFairness.laserMinOff >= 1450
+        && audit.enemyPlacement.crossRowAggro === 0
+        && audit.enemyPlacement.enemiesInCover === 0
+        && audit.enemyPlacement.separationViolations === 0
+        && audit.enemyPlacement.checkpointViolations === 0
+        && audit.solver.pathReversals
+          === audit.archetype.rows - 1
+        && audit.solver.trapCells === 0
+        && audit.solver.deadEndCells === 0,
       `daily ${key} mini at finish + optional deterministic `
       + 'finale past finish, rest beats, fair hazards');
     }

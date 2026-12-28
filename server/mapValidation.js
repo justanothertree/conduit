@@ -35,7 +35,7 @@ export const FINISH_BOX = { w: 32, h: 192, bottom: 64 };
 export const SPAWN_ALLOWLIST = new Set([
   'spawnAegis', 'spawnBat', 'spawnBomber', 'spawnBooster', 'spawnBoss',
   'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5', 'spawnBoss6',
-  'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin', 'spawnCard', 'spawnCharger',
+  'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin', 'spawnGimbal', 'spawnPlumb', 'spawnTrestle', 'spawnAbacus', 'spawnCard', 'spawnCharger',
   'spawnCheckpoint', 'spawnCoin', 'spawnDashBuff', 'spawnDuck',
   'spawnFinishLine', 'spawnHarrier', 'spawnLaser', 'spawnMiniboss',
   'spawnNeedler', 'spawnPercher', 'spawnPlayer', 'spawnPortal', 'spawnSerpent', 'spawnShard',
@@ -45,6 +45,8 @@ export const SPAWN_ALLOWLIST = new Set([
   'spawnMovingPlatform', 'spawnKey', 'spawnSpikes', 'spawnCrumbleFloor',
   // Editor Studio pieces (puzzlePieces.js).
   'spawnSpawner', 'spawnAmbushTrigger', 'spawnEncounterZone',
+  // Encounter module (Milestone B, puzzlePieces.js).
+  'spawnCoopModule',
 ]);
 
 // Map mode (D2): Tiled custom property on the map itself,
@@ -64,7 +66,20 @@ export const MAP_BIOMES = new Set([
 // spawns. Mirror of STUDIO_RACE_BANNED in editorTools.js.
 export const STUDIO_RACE_BANNED = new Set([
   'spawnSpawner', 'spawnAmbushTrigger', 'spawnEncounterZone',
+  // Every module spawns enemies (boss-bearing or not), so all
+  // modules are race-banned like encounter zones.
+  'spawnCoopModule',
 ]);
+
+// Encounter module keys (spawnCoopModule `module` prop).
+// Mirrors of MODULE_KEYS / MODULE_BOSS_BEARING in
+// src/things/coopEncounters.js and editorTools.js.
+export const MODULE_KEYS = new Set([
+  'twinBells', 'crossfirePlates', 'lanternEscort',
+  'torchRelay', 'wardSiege', 'mirrorHunt',
+  'dividedChoir', 'boss',
+]);
+export const MODULE_BOSS_BEARING = new Set(['dividedChoir', 'boss']);
 
 // Short enemy/boss types a spawner/encounter wave may name, and
 // the encounter caps. Mirrors of WIRE_ENEMY_TYPES /
@@ -76,14 +91,16 @@ export const WIRE_ENEMY_TYPES = new Set([
   'percher', 'serpent', 'bellcrab', 'strider', 'spool', 'cinder',
   'tick', 'gloam', 'clapper', 'mirrorling', 'latch', 'sunman',
   'kite', 'anvil', 'metronome', 'prism', 'urchin',
+  'gimbal', 'plumb', 'trestle', 'abacus',
 ]);
 export const WIRE_BOSS_TYPES = new Set([
   'boss', 'miniboss',
-  ...Array.from({ length: 32 }, (_, i) => `boss${i + 2}`),
+  ...Array.from({ length: 35 }, (_, i) => `boss${i + 2}`),
 ]);
 export const ENCOUNTER_CAPS = {
   waves: 5, perWave: 12, total: 30, bosses: 2,
   zones: 8, spawners: 32, ambushes: 16,
+  modules: 4, bossModules: 2,
 };
 
 // Strict waves-spec parse ("duck:3,turret;boss9"): returns
@@ -150,10 +167,11 @@ export const ENEMY_SPAWN_NAMES = new Set([
   'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder',
   'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch',
   'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin',
+  'spawnGimbal', 'spawnPlumb', 'spawnTrestle', 'spawnAbacus',
   'spawnSunman', 'spawnMiniboss',
   'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
   'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
-  'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33',
+  'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36',
 ]);
 
 // Read the map mode. Returns {mode} (absent = 'adventure') or
@@ -306,7 +324,15 @@ export function validateMapStructure(map) {
         return { error: `layer ${layer.name} data must be ${width * height} tile ids` };
       }
       for (const gid of layer.data) {
-        if (!Number.isInteger(gid) || gid < 0 || gid > MAX_TILE_GID) {
+        // Tiled flip flags live in the top 3 bits (Milestone
+        // A fix 8): validate the stripped base gid, preserve
+        // the original stored value (flips included) as-is.
+        // Signed int32 values from older editor flips are
+        // accepted via >>>0 for the same reason.
+        const base = (gid >>> 0) & ~0xe0000000;
+        if (!Number.isInteger(gid)
+            || gid < -0x80000000 || gid > 0xffffffff
+            || base > MAX_TILE_GID) {
           return { error: `unknown tile id in layer ${layer.name}` };
         }
       }
@@ -331,6 +357,8 @@ export function validateMapStructure(map) {
   let spawnerCount = 0;
   let ambushCount = 0;
   let encounterCount = 0;
+  let moduleCount = 0;
+  let bossModuleCount = 0;
   const signalLinks = new Set(); // switch/plate/ambush/encounter links
   const keyLinks = new Set();
   const doors = [];
@@ -344,7 +372,7 @@ export function validateMapStructure(map) {
       return { error: 'race maps cannot contain enemies or bosses' };
     }
     if (mode === 'race' && STUDIO_RACE_BANNED.has(obj.name)) {
-      return { error: 'race maps cannot contain spawners, ambush triggers or encounter zones' };
+      return { error: 'race maps cannot contain spawners, ambush triggers, encounter zones or modules' };
     }
     if (!Number.isFinite(obj.x) || !Number.isFinite(obj.y)
         || obj.x < 0 || obj.x > width * TILE
@@ -425,6 +453,36 @@ export function validateMapStructure(map) {
       if (parsed.error) return { error: parsed.error };
       // Link is optional (empty = no wire out of the zone).
       if (props.link) signalLinks.add(sanitizeLink(props.link));
+    } else if (obj.name === 'spawnCoopModule') {
+      moduleCount++;
+      const moduleKey = String(props.module ?? '');
+      if (!MODULE_KEYS.has(moduleKey)) {
+        return { error: `unknown encounter module: ${moduleKey.slice(0, 24)}` };
+      }
+      if (MODULE_BOSS_BEARING.has(moduleKey)) bossModuleCount++;
+      if (moduleKey === 'boss') {
+        const boss = String(props.boss ?? 'miniboss');
+        if (!WIRE_BOSS_TYPES.has(boss)) {
+          return { error: `module boss type not allowed: ${boss.slice(0, 24)}` };
+        }
+      } else if (props.boss !== undefined
+          && !WIRE_BOSS_TYPES.has(String(props.boss))) {
+        return { error: `module boss type not allowed: ${String(props.boss).slice(0, 24)}` };
+      }
+      if (props.width !== undefined && !intIn(props.width, 12, 40)) {
+        return { error: 'module width must be 12..40 tiles' };
+      }
+      if (props.height !== undefined && !intIn(props.height, 6, 20)) {
+        return { error: 'module height must be 6..20 tiles' };
+      }
+      if (props.finale !== undefined
+          && typeof props.finale !== 'boolean'
+          && props.finale !== 0 && props.finale !== 1) {
+        return { error: 'module finale flag must be boolean' };
+      }
+      // Link is optional (empty = no wire out of the module);
+      // clearing drives it ON like an encounter zone.
+      if (props.link) signalLinks.add(sanitizeLink(props.link));
     } else if ((obj.name === 'spawnSpikes' || obj.name === 'spawnLaser')
         && props.link) {
       wiredTargets.push({
@@ -444,12 +502,18 @@ export function validateMapStructure(map) {
   if (encounterCount > ENCOUNTER_CAPS.zones) {
     return { error: `too many encounter zones (max ${ENCOUNTER_CAPS.zones})` };
   }
+  if (moduleCount > ENCOUNTER_CAPS.modules) {
+    return { error: `too many encounter modules (max ${ENCOUNTER_CAPS.modules})` };
+  }
+  if (bossModuleCount > ENCOUNTER_CAPS.bossModules) {
+    return { error: `too many boss-bearing modules (max ${ENCOUNTER_CAPS.bossModules})` };
+  }
   // A wired target whose link nothing drives is dead content
   // (spawner never fires, hazard never live) — reject, except an
   // inverted hazard, which is live while its (absent) link is off.
   for (const target of wiredTargets) {
     if (!signalLinks.has(target.link) && !target.invert) {
-      return { error: `${target.name} link has no switch, plate, ambush trigger or encounter zone: ${target.link}` };
+      return { error: `${target.name} link has no switch, plate, ambush trigger, encounter zone or module: ${target.link}` };
     }
   }
   if (portalCount > MAX_PORTALS) {
@@ -468,7 +532,7 @@ export function validateMapStructure(map) {
         return { error: `locked door has no matching key: ${keyId}` };
       }
     } else if (!signalLinks.has(sanitizeLink(props.link))) {
-      return { error: `door link has no switch, pressure plate, ambush trigger or encounter zone: ${sanitizeLink(props.link)}` };
+      return { error: `door link has no switch, pressure plate, ambush trigger, encounter zone or module: ${sanitizeLink(props.link)}` };
     }
   }
   if (!spawn) return { error: 'map needs a spawn (spawnPlayer)' };

@@ -1,6 +1,7 @@
 // weaponTextures.js — generated silhouettes for the Pillar 1/2
 // weapons (Prism Lance, Returning Chakram, Voltaic Coil, Echo
-// Mortar) and Milestone 2 (Cinder Scatter, Snare Bloom).
+// Mortar), Milestone 2 (Cinder Scatter, Snare Bloom) and
+// Milestone D (Gale Fan, Moon Halo).
 // Same pattern as the
 // boss textures (enemyCinder.ensureTextures): drawn once with
 // Graphics, no new asset files. playerUI.setWeaponIcon reads
@@ -158,5 +159,48 @@ export function ensureWeaponTextures(scene) {
         g.fillCircle(c, 36, 9);
         g.fillStyle(0xffffff, 1);
         g.fillCircle(c - 3, 33, 3);
+    });
+
+    // Gale Fan icon: an open folding fan with wind streaks —
+    // reads as a held cone, not a thrown projectile.
+    make('galefanicon', 96, (g, c) => {
+        g.fillStyle(0x0c4a6e, 1);
+        g.slice(c, 82, 62, -Math.PI * 0.82, -Math.PI * 0.18,
+            false);
+        g.fillPath();
+        g.fillStyle(0x38bdf8, 1);
+        g.slice(c, 82, 54, -Math.PI * 0.80, -Math.PI * 0.20,
+            false);
+        g.fillPath();
+        g.lineStyle(3, 0xe0f2fe, 0.95);
+        for (const a of [-0.72, -0.5, -0.28]) {
+            g.lineBetween(c, 82,
+                c + Math.cos(a * Math.PI) * 54,
+                82 + Math.sin(a * Math.PI) * 54);
+        }
+        g.fillStyle(0xfacc15, 1);
+        g.fillCircle(c, 82, 7);
+        g.lineStyle(4, 0x7dd3fc, 0.9);
+        g.beginPath();
+        g.arc(c, 82, 68, -Math.PI * 0.82, -Math.PI * 0.18,
+            false);
+        g.strokePath();
+    });
+    // Moon Halo icon: two crescents on an orbit ring around a
+    // centre point — the positioning ring, not a single moon.
+    make('moonhaloicon', 96, (g, c) => {
+        g.lineStyle(3, 0xfde68a, 0.75);
+        g.strokeCircle(c, c, 34);
+        g.fillStyle(0xfef3c7, 1);
+        g.fillCircle(c, c, 6);
+        for (const a of [-Math.PI / 2, Math.PI / 2]) {
+            const x = c + Math.cos(a) * 34;
+            const y = c + Math.sin(a) * 34;
+            g.fillStyle(0xfef3c7, 1);
+            g.fillCircle(x, y, 13);
+            g.fillStyle(0x1e293b, 1);
+            g.fillCircle(x - Math.cos(a) * 6,
+                y - Math.sin(a) * 6, 10);
+        }
     });
 }

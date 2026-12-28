@@ -37,6 +37,9 @@ import {
   validateMapStructure, checkFinishReachable, SPAWN_ALLOWLIST,
 } from '../server/mapValidation.js';
 import { lintMap, archetypeSimilarity } from './map_lint.mjs';
+import { finaleDraftOffer, applyFinaleDraftPick,
+  finaleDraftCardDef, isRunWeaponCard, isRunRelicCard,
+  sanitizeRunWeapon } from '../src/things/runDraft.js';
 
 let passed = 0;
 const fail = (msg) => { console.error('FAIL:', msg); process.exit(1); };
@@ -61,7 +64,8 @@ for (const spawn of ['spawnClapper', 'spawnMirrorling', 'spawnLatch']) {
 }
 // Milestone 5: M1 snap enemies in procgen pools by depth.
 for (const spawn of ['spawnKite', 'spawnAnvil', 'spawnMetronome',
-    'spawnPrism', 'spawnUrchin']) {
+    'spawnPrism', 'spawnUrchin', 'spawnGimbal', 'spawnPlumb',
+    'spawnTrestle', 'spawnAbacus']) {
   ok(BIOMES.some((b) => b.enemies.includes(spawn))
     && PROC_ARCHETYPES.some((a) => a.ecosystem.includes(spawn))
     && SPAWN_ALLOWLIST.has(spawn),
@@ -69,24 +73,77 @@ for (const spawn of ['spawnKite', 'spawnAnvil', 'spawnMetronome',
 }
 ok(ELITE_ENEMIES.some((e) => e.spawn === 'spawnAnvil'),
   'Anvil in climax/mini elite pool');
-// Finale roster: arena-proven subset of boss2-33, exclusions
-// documented, together covering boss2-33 exactly once.
+ok(ELITE_ENEMIES.some((e) => e.spawn === 'spawnTrestle'),
+  'Trestle in climax/mini elite pool');
+// Finale roster: arena-proven subset of boss2-36, exclusions
+// documented, together covering boss2-36 exactly once.
 {
   const covered = [...FINALE_BOSSES, ...FINALE_EXCLUDED]
     .map((b) => b.spawn).sort();
-  const expected = Array.from({ length: 32 },
+  const expected = Array.from({ length: 35 },
     (_, i) => `spawnBoss${i + 2}`).sort();
   ok(JSON.stringify(covered) === JSON.stringify(expected),
-    'finale roster + exclusions cover boss2-33 exactly');
-  ok(FINALE_BOSSES.length === 21
+    'finale roster + exclusions cover boss2-36 exactly');
+  ok(FINALE_BOSSES.length === 24
     && FINALE_EXCLUDED.every((b) => b.reason.length > 10),
-  '21 arena-proven finale bosses, exclusions documented');
+  '24 arena-proven finale bosses, exclusions documented');
   for (const b of FINALE_BOSSES) {
     ok(SPAWN_ALLOWLIST.has(b.spawn), `${b.spawn} finale spawnable`);
   }
   ok(finaleForSeed('daily-2027-01-01').spawn
       === finaleForSeed('daily-2027-01-01').spawn,
     'finale boss deterministic per seed/date');
+  // Milestone B: the annex finale is a boss MODULE object and
+  // clearing it grants a finale draft hand (weapon/relic/heal)
+  // for the rest of the run. Daily maps carry the same module;
+  // the draft exclusion itself is scene-level (smoke).
+  for (const seed of ['finale-mod-1', 'daily-2027-01-01']) {
+    const map = generateProcMap(seed);
+    const audit = auditProcMap(map, seed);
+    ok(audit.finale.module && audit.finale.bossMatchesSeed
+      && audit.finale.optional,
+    `seed ${seed} finale is an optional boss module`);
+    const objs = map.layers.find((l) => l.name === 'objects').objects;
+    const mod = objs.find((o) => o.name === 'spawnCoopModule');
+    const props = Object.fromEntries(
+      (mod.properties || []).map((pr) => [pr.name, pr.value]));
+    ok(props.module === 'boss' && props.finale === true
+      && props.boss === finaleForSeed(seed).key
+      && props.width === 32 && props.height === 20,
+    `seed ${seed} finale module props (boss/finale/size)`);
+    ok(!validateMapStructure(map).error,
+      `seed ${seed} proc map with finale module passes server validation`);
+  }
+  const offer = finaleDraftOffer({
+    seedKey: 'finale-mod-1', weapons: ['shurikan', 'sword'],
+    runRelics: [], equipped: [],
+  });
+  ok(offer.length === 3
+    && offer.filter(isRunWeaponCard).length === 1
+    && offer.filter(isRunRelicCard).length === 1
+    && offer.some((k) => k.startsWith('draft_')),
+  `finale draft hand is weapon+relic+heal (${offer.join(',')})`);
+  ok(JSON.stringify(offer) === JSON.stringify(finaleDraftOffer({
+    seedKey: 'finale-mod-1', weapons: ['shurikan', 'sword'],
+    runRelics: [], equipped: [],
+  })), 'finale draft hand deterministic per seed/run state');
+  const weaponCard = offer.find(isRunWeaponCard);
+  ok(!['runweapon_shurikan', 'runweapon_sword'].includes(weaponCard),
+    'finale weapon card is never an equipped weapon');
+  const applied = applyFinaleDraftPick([], weaponCard);
+  ok(applied.weapon
+    && sanitizeRunWeapon(applied.weapon) === applied.weapon
+    && finaleDraftCardDef(weaponCard).weapon === applied.weapon,
+  'finale weapon pick applies + card def agrees');
+  ok(applyFinaleDraftPick([], 'runweapon_dragon') === null
+    && applyFinaleDraftPick([], 'nope') === null
+    && sanitizeRunWeapon('dragon') === null,
+  'forged finale picks/weapons rejected');
+  const relicApplied = applyFinaleDraftPick([],
+    offer.find(isRunRelicCard));
+  ok(relicApplied.runRelics.length === 1
+    && relicApplied.weapon === null,
+  'finale relic pick grants a run relic');
 }
 ok(new Set(CHUNKS.map((c) => c.id)).size === CHUNKS.length,
   'chunk ids unique');
@@ -291,16 +348,21 @@ for (let seed = 1; seed <= 500; seed++) {
   + `gates ${solver.gatesOpened}/${solver.links} opened`);
   ok(solver.trapCells === 0 && solver.deadEndCells === 0
     && solver.maxRise <= 2 && solver.minHeadroom >= 3
-    && audit.stairMinTread >= 3,
+    && audit.stairMinTread >= 3
+    && solver.pathReversals === arch.rows - 1,
   `seed ${seed} solver: zero dead ends, rise ${solver.maxRise}, `
-  + `headroom ${solver.minHeadroom}, tread ${audit.stairMinTread}`);
+  + `headroom ${solver.minHeadroom}, tread ${audit.stairMinTread}, `
+  + `path reversals ${solver.pathReversals} = row bends only`);
   ok(audit.chunksWithThreat === audit.chunksTotal - audit.restRooms
     && audit.chunksWithEnemy === audit.chunksTotal - audit.restRooms,
   `seed ${seed} every non-rest room threatened`);
   // Milestone 5 beats/signage/fairness/placement/finale.
   ok(audit.restRooms === 3 && audit.restCellsClean
-    && audit.maxHighRun <= 7,
-  `seed ${seed} 3 clean rest beats, max high run ${audit.maxHighRun}`);
+    && audit.maxHighRun <= 6 && audit.restGapMax <= 6
+    && audit.checkpointGapMaxTiles <= 96,
+  `seed ${seed} 3 clean rest beats, max high run ${audit.maxHighRun}, `
+  + `rest gap ${audit.restGapMax}, checkpoint gap `
+  + `${audit.checkpointGapMaxTiles} tiles`);
   ok(audit.signCounts.rest === 3
     && audit.signCounts.drop === arch.rows - 1
     && audit.signCounts.continue === arch.rows - 1
@@ -311,10 +373,14 @@ for (let seed = 1; seed <= 500; seed++) {
     && hf.pocketViolations === 0
     && hf.checkpointViolations === 0
     && hf.enemyViolations === 0
-    && hf.laserMinOff >= 1350 && hf.laserMaxOn <= 2100,
+    && hf.laserMinOff >= 1450 && hf.laserMaxOn <= 2000,
   `seed ${seed} hazard fairness ${JSON.stringify(hf)}`);
   const ep = audit.enemyPlacement;
   ok(ep.crossRowAggro === 0 && ep.longRangeInPocket === 0
+    && ep.enemiesInCover === 0
+    && ep.maxFirstSightPx <= PROC_AGGRO_CAP_PX
+    && ep.separationViolations === 0 && ep.minEnemySep >= 3
+    && ep.checkpointViolations === 0
     && ep.maxEffectiveRange <= PROC_AGGRO_CAP_PX
     && ep.totalEnemies < 48,
   `seed ${seed} on-screen placement ${JSON.stringify(ep)}`);
@@ -441,7 +507,8 @@ ok(dualCells / dualEligible >= 0.65,
 ok(minVariety >= 8, `min enemy variety per map ${minVariety} >= 8`);
 ok(maxObjects < 2000, `object count sane (max ${maxObjects})`);
 for (const spawn of ['spawnKite', 'spawnAnvil', 'spawnMetronome',
-    'spawnPrism', 'spawnUrchin']) {
+    'spawnPrism', 'spawnUrchin', 'spawnGimbal', 'spawnPlumb',
+    'spawnTrestle', 'spawnAbacus']) {
   ok((newEnemyTotals[spawn] ?? 0) >= 100,
     `${spawn} placed across 500 seeds (${newEnemyTotals[spawn]})`);
 }
@@ -472,11 +539,17 @@ for (const b of BIOMES) {
       && audit.platformOverHazard === 0
       && audit.setPieces.linksMatched
       && audit.setPieces.shards === 1
-      && audit.restRooms === 3 && audit.maxHighRun <= 7
+      && audit.restRooms === 3 && audit.maxHighRun <= 6
       && audit.hazardFairness.gapViolations === 0
       && audit.hazardFairness.enemyViolations === 0
       && audit.hazardFairness.checkpointViolations === 0
       && audit.enemyPlacement.crossRowAggro === 0
+      && audit.enemyPlacement.enemiesInCover === 0
+      && audit.enemyPlacement.separationViolations === 0
+      && audit.enemyPlacement.checkpointViolations === 0
+      && audit.restGapMax <= 6
+      && audit.checkpointGapMaxTiles <= 96
+      && solver.pathReversals === audit.archetype.rows - 1
       && audit.finale.optional && audit.finale.reachable
       && audit.finale.bossMatchesSeed,
     `solver sweep seed ${seed} ${audit.archetype.id} solvable, `
@@ -547,12 +620,18 @@ ok(!archetypeSimilarity(
     `daily ${key} solver proof (gates, shard, zero dead ends)`);
     ok(audit.finishElite >= 1 && audit.climaxElite >= 1
       && audit.deadEndCutoffs === 0
-      && audit.restRooms === 3 && audit.maxHighRun <= 7
+      && audit.restRooms === 3 && audit.maxHighRun <= 6
       && audit.hazardFairness.gapViolations === 0
       && audit.hazardFairness.pocketViolations === 0
       && audit.hazardFairness.enemyViolations === 0
       && audit.enemyPlacement.crossRowAggro === 0
       && audit.enemyPlacement.longRangeInPocket === 0
+      && audit.enemyPlacement.enemiesInCover === 0
+      && audit.enemyPlacement.separationViolations === 0
+      && audit.enemyPlacement.checkpointViolations === 0
+      && audit.restGapMax <= 6
+      && audit.checkpointGapMaxTiles <= 96
+      && audit.solver.pathReversals === audit.archetype.rows - 1
       && audit.finale.optional && audit.finale.reachable
       && audit.finale.portalPastFinish,
     `daily ${key} mini + climax elite, rest beats, fair `

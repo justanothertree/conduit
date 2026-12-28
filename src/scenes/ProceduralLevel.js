@@ -16,7 +16,9 @@ import { PbGhostSession, dailyMapPbGhostKey }
 import { TimeTrialRecorder, TimeTrialGhost }
     from "../things/timeTrialGhost.js";
 import { runRelicOffer, applyRunDraftPick, runDraftCardDef,
-    sanitizeRunRelics } from "../things/runDraft.js";
+    sanitizeRunRelics, finaleDraftOffer, applyFinaleDraftPick,
+    finaleDraftCardDef, sanitizeRunWeapon }
+    from "../things/runDraft.js";
 import { equippedRelics } from "../things/relics.js";
 import { showDraftPanel, hideDraftPanel }
     from "../domStuff/draftPanel.js";
@@ -35,6 +37,7 @@ import { showDraftPanel, hideDraftPanel }
 // depth/time per seed, no board.
 const TILEMAP_KEY = 'proceduralLevelMap';
 let preRunSnapshot = null;
+let preRunFields = null;
 const SNAPSHOT_FIELDS = ['power', 'upgrades', 'collectedItems', 'cards', 'bestRuns', 'flags'];
 
 // Daily run state, module-level so a death-restart (scene restart)
@@ -100,7 +103,15 @@ export default class ProceduralLevel extends BaseGame {
             }
         }
         if (!preRunSnapshot) {
-            preRunSnapshot = Object.fromEntries(SNAPSHOT_FIELDS.map(
+            // Non-Daily runs also snapshot the loadout: the
+            // finale draft weapon is run-scoped (Milestone B),
+            // so the real weapons restore on shutdown and the
+            // shutdown save() persists the originals, never the
+            // draft pick. Daily has no finale draft and keeps
+            // its old weapon behaviour.
+            preRunFields = this.dailyMap ? SNAPSHOT_FIELDS
+                : [...SNAPSHOT_FIELDS, 'weapons'];
+            preRunSnapshot = Object.fromEntries(preRunFields.map(
                 (f) => [f, JSON.parse(JSON.stringify(GameManager[f]))]));
         }
         GameManager.saveSuppressed = true;
@@ -113,15 +124,19 @@ export default class ProceduralLevel extends BaseGame {
         this.events.once('shutdown', () => {
             removeDailyThemeHud();
             // Suppress the Escape auto-pick: leaving the scene
-            // is not a pick (the point stays claimed, the hand
-            // is simply gone with the run view).
+            // is not a pick. The point is claimed only on pick
+            // (Milestone A fix 4), so an unpicked hand stays
+            // pending in procDraftRun and reopens after a
+            // death-restart rebuilds the scene.
             this._draftOpen = false;
             this._procDraftOffer = null;
+            this._procDraftPoint = null;
             hideDraftPanel('proc-draft-panel');
             removeProcDraftHud();
-            for (const f of SNAPSHOT_FIELDS) {
+            for (const f of preRunFields ?? SNAPSHOT_FIELDS) {
                 GameManager[f] = JSON.parse(JSON.stringify(preRunSnapshot[f]));
             }
+            preRunFields = null;
             // Clear it: the next procedural run must snapshot
             // fresh state, not restore this stale one.
             preRunSnapshot = null;
@@ -130,11 +145,21 @@ export default class ProceduralLevel extends BaseGame {
         });
         if (!procDraftRun || procDraftRun.seed !== seed
             || this.dailyMap) {
-            procDraftRun = { seed, runRelics: [], claimed: [] };
+            procDraftRun = { seed, runRelics: [], claimed: [],
+                pendingPoint: null, finaleClaimed: false,
+                finalePending: false, runWeapon: null };
         }
+        this.runWeapon = this.dailyMap ? null
+            : sanitizeRunWeapon(procDraftRun.runWeapon);
         this.runRelics = this.dailyMap
             ? [] : sanitizeRunRelics(procDraftRun.runRelics);
         this._draftOpen = false;
+        this._procDraftPoint = null;
+        // Cache the route height once per scene build: the
+        // draft tick used to re-derive the whole proc layout
+        // every frame just to compare depth fractions.
+        this._procRouteH = (procLayout(seed).archetype.rows
+            * CHUNK_H + 2) * 32;
         const map = generateProcMap(seed);
         if (this.cache.tilemap.exists(TILEMAP_KEY)) {
             this.cache.tilemap.remove(TILEMAP_KEY);
@@ -203,6 +228,27 @@ export default class ProceduralLevel extends BaseGame {
         } else {
             dailyPbGhost?.cancel();
             dailyPbGhost = null;
+            // Restore the run-relic HUD chip after a
+            // death-restart (shutdown removed it; picks live
+            // in procDraftRun) and reopen an unpicked draft
+            // hand left pending by the death (fix 4). Daily
+            // never drafts and never shows the chip.
+            // Finale weapon carry (Milestone B): the player is
+            // rebuilt per create() equipping the snapshot
+            // loadout, so re-equip the run weapon into Slot 2.
+            if (this.runWeapon && this.player
+                && GameManager.weapons.right !== this.runWeapon) {
+                this.player.equipWeapon(this.runWeapon, 1);
+            }
+            installProcDraftHud(this.runRelics, this.runWeapon);
+            const pending = procDraftRun?.pendingPoint;
+            if (procDraftRun?.finalePending
+                && !procDraftRun.finaleClaimed) {
+                this.openFinaleDraft();
+            } else if (Number.isInteger(pending)
+                && !procDraftRun.claimed.includes(pending)) {
+                this.openProcDraft(pending);
+            }
         }
     }
 
@@ -223,15 +269,34 @@ export default class ProceduralLevel extends BaseGame {
         // Draft depth is measured against the ROUTE height,
         // not the world height: the optional finale annex
         // below the route (Milestone 5) must not push the
-        // draft points deeper into the run.
-        const worldH = (procLayout(this.procSeed).archetype.rows
-            * CHUNK_H + 2) * 32;
+        // draft points deeper into the run. Height is cached
+        // in create() (fix 4).
+        const worldH = this._procRouteH
+            ?? (procLayout(this.procSeed).archetype.rows
+                * CHUNK_H + 2) * 32;
         if (!procDraftRun) return;
+        // An unpicked pending hand reopens here too (covers a
+        // death that somehow rebuilt without create()'s
+        // reopen, e.g. respawn-in-place paths).
+        if (procDraftRun.finalePending
+            && !procDraftRun.finaleClaimed) {
+            this.openFinaleDraft();
+            return;
+        }
+        if (Number.isInteger(procDraftRun.pendingPoint)
+            && !procDraftRun.claimed
+                .includes(procDraftRun.pendingPoint)) {
+            this.openProcDraft(procDraftRun.pendingPoint);
+            return;
+        }
         const point = PROC_DRAFT_DEPTHS.findIndex(
             (frac, i) => !procDraftRun.claimed.includes(i)
                 && this.player.y >= frac * worldH);
         if (point < 0) return;
-        procDraftRun.claimed.push(point);
+        // Claim on PICK, not panel-open (fix 4): opening only
+        // marks the point pending, so dying with the panel up
+        // does not burn the draft.
+        procDraftRun.pendingPoint = point;
         this.openProcDraft(point);
     }
 
@@ -244,6 +309,8 @@ export default class ProceduralLevel extends BaseGame {
         });
         this._draftOpen = true;
         this._procDraftOffer = offer;
+        this._procDraftPoint = point;
+        if (procDraftRun) procDraftRun.pendingPoint = point;
         if (this.player) this.player._pickPanelInvuln = true;
         showDraftPanel({
             id: 'proc-draft-panel',
@@ -275,10 +342,33 @@ export default class ProceduralLevel extends BaseGame {
 
     pickProcDraft(key) {
         if (!this._draftOpen) return false;
-        const applied = applyRunDraftPick(this.runRelics, key);
+        const isFinale = this._procDraftPoint === 'finale';
+        const applied = isFinale
+            ? applyFinaleDraftPick(this.runRelics, key)
+            : applyRunDraftPick(this.runRelics, key);
         if (!applied) return false;
         this.runRelics = applied.runRelics;
-        if (procDraftRun) procDraftRun.runRelics = applied.runRelics;
+        if (applied.weapon) {
+            this.runWeapon = applied.weapon;
+            this.player?.equipWeapon?.(applied.weapon, 1);
+        }
+        if (procDraftRun) {
+            procDraftRun.runRelics = applied.runRelics;
+            if (isFinale) {
+                procDraftRun.finaleClaimed = true;
+                procDraftRun.finalePending = false;
+                procDraftRun.runWeapon = this.runWeapon;
+            }
+            // Claim the point now that a pick landed (fix 4).
+            const point = this._procDraftPoint
+                ?? procDraftRun.pendingPoint;
+            if (Number.isInteger(point)
+                && !procDraftRun.claimed.includes(point)) {
+                procDraftRun.claimed.push(point);
+            }
+            if (!isFinale) procDraftRun.pendingPoint = null;
+        }
+        this._procDraftPoint = null;
         if (applied.consumable === 'draft_heal') {
             this.player?.adjustHealth?.(25);
         } else if (applied.consumable === 'draft_rally') {
@@ -290,8 +380,63 @@ export default class ProceduralLevel extends BaseGame {
         this._procDraftOffer = null;
         hideDraftPanel('proc-draft-panel');
         if (this.player) this.player._pickPanelInvuln = false;
-        installProcDraftHud(this.runRelics);
+        installProcDraftHud(this.runRelics, this.runWeapon);
         return true;
+    }
+
+    // Finale module cleared (puzzlePieces.CoopModule hook,
+    // host and guest alike): grant the finale draft hand for
+    // the rest of this run. Daily excluded — no draft, relics
+    // inert, the finale stays a pure optional fight there.
+    // Claim on pick like the depth drafts: dying with the
+    // panel up reopens it after the restart.
+    onCoopModuleCleared(piece) {
+        if (this.dailyMap || !piece?.finale) return;
+        if (!procDraftRun || procDraftRun.finaleClaimed) return;
+        procDraftRun.finalePending = true;
+        if (!this._draftOpen) this.openFinaleDraft();
+    }
+
+    openFinaleDraft() {
+        if (this.dailyMap || this._draftOpen) return;
+        const offer = finaleDraftOffer({
+            equipped: equippedRelics().map((r) => r.key),
+            runRelics: this.runRelics,
+            weapons: [GameManager.weapons.left,
+                GameManager.weapons.right],
+            seedKey: this.procSeed,
+        });
+        this._draftOpen = true;
+        this._procDraftOffer = offer;
+        this._procDraftPoint = 'finale';
+        if (this.player) this.player._pickPanelInvuln = true;
+        showDraftPanel({
+            id: 'proc-draft-panel',
+            ariaLabel: 'Finale draft pick',
+            title: 'FINALE CLEAR \u2014 CHOOSE 1',
+            sub: 'The finale draft carries into the rest of '
+                + 'this run only (never saved, no ownership): '
+                + 'a run weapon for Slot 2, a run relic, or a '
+                + 'heal. Your pick is yours alone in co-op.',
+            cards: offer.map((key) => {
+                const def = finaleDraftCardDef(key);
+                return { key, icon: def.icon, name: def.name,
+                    desc: def.desc,
+                    foot: def.weapon ? 'run weapon \u2014 Slot 2, this run only'
+                        : def.relic ? 'run relic \u2014 this run only'
+                            : 'one-time' };
+            }),
+            canPick: true,
+            onPick: (key) => this.pickProcDraft(key),
+            onEscape: () => {
+                if (this._draftOpen && this._procDraftOffer) {
+                    this.pickProcDraft(this._procDraftOffer[0]);
+                }
+            },
+            footer: this.runRelics.length
+                ? `Active: ${this.runRelics.join(' \u00b7 ')}`
+                : 'No run relics yet',
+        });
     }
 
     // Finish line reached on the Daily Map (finishLine.js routes
@@ -476,14 +621,20 @@ export function installDailyMapButtons() {
 
 // Run-relic HUD chip: non-interactive, capped width for a
 // 360px phone, top-left clear of the minimap/pause cluster.
-function installProcDraftHud(runRelics) {
+function installProcDraftHud(runRelics, runWeapon = null) {
     removeProcDraftHud();
-    if (!runRelics?.length) return;
+    if (!runRelics?.length && !runWeapon) return;
     const chip = document.createElement('div');
     chip.id = 'proc-draft-hud';
-    chip.textContent = '\u25c6 ' + runRelics
-        .map((k) => runDraftCardDef(`runrelic_${k}`)?.name ?? k)
-        .join(' \u00b7 ');
+    const parts = (runRelics ?? [])
+        .map((k) => '\u25c6 '
+            + (runDraftCardDef(`runrelic_${k}`)?.name ?? k));
+    if (runWeapon) {
+        parts.push('\u2694 '
+            + (finaleDraftCardDef(`runweapon_${runWeapon}`)?.name
+                ?? runWeapon));
+    }
+    chip.textContent = parts.join(' \u00b7 ');
     chip.style.cssText = [
         'position:fixed',
         'top:calc(env(safe-area-inset-top, 0px) + 10px)',

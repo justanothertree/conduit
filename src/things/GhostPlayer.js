@@ -384,6 +384,10 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
         this.ghostSnareBloomExpire({ snareId: id });
       }
     }
+    if (this._galeFx) this.ghostGaleFanEnd({});
+    if (this._haloFx) {
+      this.ghostMoonHaloExpire({ haloId: this._haloFx.id });
+    }
     super.destroy();
   }
 
@@ -867,6 +871,14 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
     if (!scene?.add) return;
     this._snareBlooms ??= new Map();
     this.ghostSnareBloomExpire({ snareId: id });
+    // Cap remote snares per ghost (Milestone A fix 10): a
+    // legit owner holds at most 4 (3 + upgrade B); forged
+    // packets with fresh ids must not accumulate update
+    // listeners/graphics without bound. Oldest evicted.
+    while (this._snareBlooms.size >= 4) {
+      const oldest = this._snareBlooms.keys().next().value;
+      this.ghostSnareBloomExpire({ snareId: oldest });
+    }
     const gfx = scene.add.graphics().setDepth(854).setAlpha(0.8);
     this._trackGhostFx(gfx);
     const draw = () => {
@@ -929,6 +941,122 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
     a.cleanup?.();
     this._destroyGhostFx(a.gfx);
     this._snareExpireSeen = { id, at: this.scene?.time?.now ?? 0 };
+  }
+
+  // Gale Fan cone: streamed wedge mirror of the owner's
+  // channel (true range/angle/heat colour). Each packet
+  // refreshes a 350ms local expiry, so a lost end packet
+  // never strands the cone.
+  ghostGaleFan({ start, direction, heat, range, halfAngle }) {
+    const scene = this.scene;
+    if (!scene?.add) return;
+    if (!this._galeFx) {
+      const gfx = scene.add.graphics().setDepth(855)
+        .setAlpha(0.75);
+      this._trackGhostFx(gfx);
+      this._galeFx = { gfx };
+    }
+    const fx = this._galeFx;
+    Object.assign(fx, { start, direction, heat, range,
+      halfAngle });
+    const draw = () => {
+      if (!fx.gfx?.active) return;
+      const ang = Math.atan2(fx.direction.y, fx.direction.x);
+      const hot = Math.max(0, Math.min(100, fx.heat)) / 100;
+      const color = hot > 0.75 ? 0xfca5a5
+        : hot > 0.45 ? 0xfde68a : 0x7dd3fc;
+      fx.gfx.clear();
+      fx.gfx.fillStyle(color, 0.12 + 0.08 * hot);
+      fx.gfx.slice(fx.start.x, fx.start.y, fx.range,
+        ang - fx.halfAngle, ang + fx.halfAngle, false);
+      fx.gfx.fillPath();
+      fx.gfx.lineStyle(2, color, 0.6);
+      fx.gfx.beginPath();
+      fx.gfx.arc(fx.start.x, fx.start.y, fx.range,
+        ang - fx.halfAngle, ang + fx.halfAngle, false);
+      fx.gfx.strokePath();
+    };
+    draw();
+    scene.time.removeEvent(fx.expiry);
+    fx.expiry = scene.time.delayedCall(350, () =>
+      this.ghostGaleFanEnd({}));
+    this._galeSeen = { heat, at: scene.time.now };
+  }
+
+  ghostGaleFanEnd() {
+    const fx = this._galeFx;
+    if (!fx) return;
+    this._galeFx = null;
+    this.scene?.time?.removeEvent(fx.expiry);
+    this._destroyGhostFx(fx.gfx);
+    this._galeEndSeen = { at: this.scene?.time?.now ?? 0 };
+  }
+
+  // Moon Halo: orbit mirror around this ghost. One halo per
+  // ghost (a recast packet replaces the state, never stacks
+  // listeners); local expiry at durMs if the expire packet
+  // is lost. Angle advances locally at the weapon's rate.
+  ghostMoonHalo({ haloId: id, angle, radius, moons, durMs }) {
+    const scene = this.scene;
+    if (!scene?.add) return;
+    if (this._haloFx && this._haloFx.id !== id) {
+      this.ghostMoonHaloExpire({ haloId: this._haloFx.id });
+    }
+    if (!this._haloFx) {
+      const gfx = scene.add.graphics().setDepth(855)
+        .setAlpha(0.8);
+      this._trackGhostFx(gfx);
+      const fx = { gfx, id, angle, radius, moons,
+        expiresAt: 0, durMs, lastAt: scene.time.now };
+      const tick = () => {
+        if (!fx.gfx?.active) return;
+        const now = scene.time.now;
+        fx.angle += 5.2 * Math.min(100, now - fx.lastAt)
+          / 1000;
+        fx.lastAt = now;
+        const cx = this.x, cy = this.y - 10;
+        fx.gfx.clear();
+        fx.gfx.lineStyle(2, 0xfde68a, 0.4);
+        fx.gfx.strokeCircle(cx, cy, fx.radius);
+        for (let i = 0; i < fx.moons; i++) {
+          const a = fx.angle + (i / fx.moons) * Math.PI * 2;
+          const x = cx + Math.cos(a) * fx.radius;
+          const y = cy + Math.sin(a) * fx.radius;
+          fx.gfx.fillStyle(0xfde68a, 0.16);
+          fx.gfx.fillCircle(x, y, 36);
+          fx.gfx.fillStyle(0xfef3c7, 1);
+          fx.gfx.fillCircle(x, y, 15);
+          fx.gfx.fillStyle(0x1e293b, 1);
+          fx.gfx.fillCircle(x - Math.cos(a) * 7,
+            y - Math.sin(a) * 7, 12);
+        }
+      };
+      fx.tick = tick;
+      fx.cleanup = () => scene.events.off('update', tick);
+      scene.events.on('update', tick);
+      this._haloFx = fx;
+    }
+    const fx = this._haloFx;
+    fx.angle = angle; fx.radius = radius; fx.moons = moons;
+    fx.durMs = durMs;
+    fx.expiresAt = scene.time.now + durMs;
+    fx.lastAt = scene.time.now;
+    scene.time.removeEvent(fx.expiry);
+    fx.expiry = scene.time.delayedCall(durMs, () =>
+      this.ghostMoonHaloExpire({ haloId: id }));
+    fx.tick();
+    this._haloSeen = { id, radius, moons, at: scene.time.now };
+  }
+
+  ghostMoonHaloExpire({ haloId: id }) {
+    const fx = this._haloFx;
+    if (!fx || fx.id !== id) return;
+    this._haloFx = null;
+    this.scene?.time?.removeEvent(fx.expiry);
+    fx.cleanup?.();
+    this._destroyGhostFx(fx.gfx);
+    this._haloExpireSeen = { id,
+      at: this.scene?.time?.now ?? 0 };
   }
 
   makeChatBubble(message) {

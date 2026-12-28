@@ -2,7 +2,8 @@
 //
 // DESIGN CALLS (provisional balance, Yaya/Evan to tune):
 // * One relic per WORLD boss, guaranteed on first kill — no rematch
-//   (Pillar 2 + Milestone 2 add eight TRIGGER relics with no
+//   (Pillar 2 + Milestone 2 + Milestone D add twelve
+//   TRIGGER relics with no
 //   world boss: they are Boss Arena / Wave Survival milestone
 //   grants, provisional sourcing flagged for Evan — see the
 //   arena entries below.
@@ -15,7 +16,7 @@
 //   Flowline, Worlds 1, 3, 4, 5, 6, 7, 8, 9, 10, plus the 4
 //   Pillar 2 trigger relics). Portal/tower bosses (boss4-8,
 //   10-12, miniboss) drop no relic — relics mark completion.
-// * Own all 18, EQUIP at most 2 (loadout screen in the pause menu).
+// * Own all 22, EQUIP at most 2 (loadout screen in the pause menu).
 //   The cap is the build choice and keeps stacking bounded: worst
 //   case pair is Sniper Lens + Floodwarden Seal = x1.21 damage.
 // * World-relic effects are passive multipliers on EXISTING hooks
@@ -157,6 +158,40 @@ export const RELICS = [
       claim: 'Clear a Custom Gauntlet of 5+ bosses to claim it',
       desc: 'Every 8th direct weapon hit forks to the nearest other enemy',
       trigger: 'count' },
+    // --- Milestone D trigger relics (provisional sourcing) ---
+    // Same shape again: milestone grants flagged for Evan,
+    // no passive multipliers (worst pair stays x1.2096),
+    // proc logic in loadoutSynergy.js under the shared
+    // budget, no movement effects, draftable as run-scoped
+    // picks. Sourcing spreads across Wave depth, a co-op
+    // clear (scaled solo counts — provisional, Evan may
+    // want true co-op only), Random 5 and a deep Custom
+    // Gauntlet; guests earn them from the host breakdown /
+    // wave packet too, not just the host.
+    { key: 'crosswindvane', name: 'Crosswind Vane',
+      world: 'Boss Arena', boss: 'Wave Survival',
+      flag: 'arenaWave25',
+      claim: 'Clear Wave Survival wave 25 to claim it',
+      desc: 'Alternating weapon slots on one enemy arcs to the nearest other enemy',
+      trigger: 'alternate' },
+    { key: 'haloreliquary', name: 'Halo Reliquary',
+      world: 'Boss Arena', boss: 'Co-op Encounters',
+      flag: 'arenaCoopClear',
+      claim: 'Clear any co-op encounter to claim it',
+      desc: 'Kills burst a nova around the corpse',
+      trigger: 'kill' },
+    { key: 'counterbell', name: 'Counterbell',
+      world: 'Boss Arena', boss: 'Random 5',
+      flag: 'arenaRandom5',
+      claim: 'Clear a Random 5 gauntlet to claim it',
+      desc: 'Taking a hit rings a stun nova around you (no damage)',
+      trigger: 'playerHit' },
+    { key: 'groundingknot', name: 'Grounding Knot',
+      world: 'Boss Arena', boss: 'Custom Gauntlet',
+      flag: 'arenaCustom8',
+      claim: 'Clear a Custom Gauntlet of 8+ bosses to claim it',
+      desc: 'Hits on a coil-anchored enemy force an immediate coil pulse',
+      trigger: 'anchored' },
 ];
 
 export { RELIC_KEYS };

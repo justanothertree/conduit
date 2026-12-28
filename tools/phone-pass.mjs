@@ -387,8 +387,8 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     await page.waitForTimeout(300);
     const bestiaryRows = await page.evaluate(() =>
       document.querySelectorAll('#bestiary-panel [data-bestiary-key]').length);
-    if (bestiaryRows !== 63) {
-      fail(D, 'bestiary', `expected 63 entries, saw ${bestiaryRows}`);
+    if (bestiaryRows !== 70) {
+      fail(D, 'bestiary', `expected 70 entries, saw ${bestiaryRows}`);
     }
     // Search input >=16px or iOS Safari auto-zooms on focus.
     const bestSearchFont = await page.evaluate(() => {
@@ -815,7 +815,7 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
           && (menu?.textContent ?? '').includes('Mastery:'),
       };
     });
-    if (customMenu.picks !== 21 || !customMenu.seedShown
+    if (customMenu.picks !== 24 || !customMenu.seedShown
         || !customMenu.start || !customMenu.overclocked
         || !customMenu.masteryMods) {
       fail(D, 'boss-arena-custom',
@@ -1102,7 +1102,7 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
         heights: picks.map(
           (b) => b.getBoundingClientRect().height) };
     });
-    if (coopPicks.count !== 4
+    if (coopPicks.count !== 7
         || coopPicks.heights.some((h) => h < 43.5)) {
       fail(D, 'boss-arena-coop-picks',
         `coop picks wrong: ${JSON.stringify(coopPicks)}`);
@@ -1113,7 +1113,7 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
       scene.hideBreakdown();
       scene.player.health = 999;
       scene.player.iFrame = true;
-      scene.startCoopEncounter(1); // Crossfire Plates, scaled
+      scene.startCoopEncounter(4); // Torch Relay, scaled (Milestone D HUD)
     });
     await page.waitForFunction(
       () => document.getElementById('coop-hud'),
@@ -1151,8 +1151,8 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
         pointerEvents: getComputedStyle(el).pointerEvents };
     });
     if (coopHud.missing
-        || !coopHud.text.includes('CROSSFIRE PLATES')
-        || !coopHud.text.includes('WEST PLATE')
+        || !coopHud.text.includes('TORCH RELAY')
+        || !coopHud.text.includes('WEST RUNNER')
         || !coopHud.text.includes('SCALED SOLO')
         || coopHud.left < 0 || coopHud.right > coopHud.vw + 1
         || coopHud.top < 0 || coopHud.bottom > coopHud.vh + 1
@@ -1269,6 +1269,50 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
       await tapText(page, '[data-row="categories"] button', 'Enemies');
       await tapText(page, '.ed-obj-btn', 'Kite');
       await page.waitForTimeout(400);
+      // Milestone A fix 11: short landscape collapses the
+      // templates/telegraph rows behind a toggle (canvas
+      // keeps its space); portrait shows rows, no toggle.
+      // Expand before the row checks below.
+      const collapse = await page.evaluate(() => {
+        const toggle = document.querySelector(
+          '.ed-collapse-toggle');
+        const templates = document.querySelector(
+          '[data-row="templates"]');
+        return {
+          toggleVisible: !!toggle
+            && getComputedStyle(toggle).display !== 'none'
+            && toggle.getBoundingClientRect().height >= 43.5,
+          templatesHidden: getComputedStyle(templates)
+            .display === 'none',
+          expanded: toggle?.getAttribute('aria-expanded'),
+        };
+      });
+      if (device.name === 'pixel-landscape') {
+        if (!collapse.toggleVisible || !collapse.templatesHidden
+          || collapse.expanded !== 'false') {
+          fail(D, 'editor-collapse',
+            `short landscape rows not collapsed: ${JSON.stringify(collapse)}`);
+        }
+        await tapText(page, '.ed-collapse-toggle', 'Templates');
+        await page.waitForTimeout(300);
+        const expanded = await page.evaluate(() => ({
+          templatesHidden: getComputedStyle(document
+            .querySelector('[data-row="templates"]'))
+            .display === 'none',
+          expanded: document.querySelector(
+            '.ed-collapse-toggle')
+            ?.getAttribute('aria-expanded'),
+        }));
+        if (expanded.templatesHidden
+          || expanded.expanded !== 'true') {
+          fail(D, 'editor-collapse',
+            `toggle did not expand rows: ${JSON.stringify(expanded)}`);
+        }
+      } else if (collapse.toggleVisible
+        || collapse.templatesHidden) {
+        fail(D, 'editor-collapse',
+          `portrait must show rows without toggle: ${JSON.stringify(collapse)}`);
+      }
       const studio = await page.evaluate(() => {
         const rects = (sel) => [...document.querySelectorAll(sel)]
           .filter((el) => !el.hidden)
@@ -1339,10 +1383,62 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
       if (!studio.templateControls.some(
           (c) => c.text.includes('Encounter waves'))
         || !studio.templateControls.some(
-          (c) => c.text.includes('Co-op: Twin Bells'))) {
+          (c) => c.text.includes('Co-op: Twin Bells'))
+        || !studio.templateControls.some(
+          (c) => c.text.includes('Boss module: Harrow'))
+        || !studio.templateControls.some(
+          (c) => c.text.includes('Snap squad'))
+        || !studio.templateControls.some(
+          (c) => c.text.includes('Elite yard'))) {
         fail(D, 'editor-templates',
-          'encounter/co-op template buttons missing');
+          'encounter/co-op/boss34-36/snap template buttons missing');
       }
+      // Milestone E: one-row top bar, play controls visible
+      // without scrolling, armed template detail as visible
+      // text inside the viewport (not tooltip-only).
+      const barCheck = await page.evaluate(() => {
+        const rect = (sel) => {
+          const r = document.querySelector(sel)
+            .getBoundingClientRect();
+          return { left: r.left, right: r.right, h: r.height };
+        };
+        return {
+          barH: document.querySelector('.ed-bar')
+            .getBoundingClientRect().height,
+          play: rect('[data-act="play"]'),
+          cursor: rect('[data-act="play-cursor"]'),
+          resume: rect('[data-act="play-resume"]'),
+          vw: window.innerWidth,
+        };
+      });
+      if (barCheck.barH > 64
+        || [barCheck.play, barCheck.cursor, barCheck.resume]
+          .some((r) => r.left < 0 || r.right > barCheck.vw + 1
+            || r.h < 43.5)) {
+        fail(D, 'editor-playbar',
+          `top bar not one-row/one-tap: ${JSON.stringify(barCheck)}`);
+      }
+      await tapText(page, '[data-row="templates"] button',
+        'Boss module: Harrow');
+      await page.waitForTimeout(300);
+      const detail = await page.evaluate(() => {
+        const el = document.querySelector(
+          '[data-row="template-detail"]');
+        const r = el.getBoundingClientRect();
+        return { hidden: el.hidden, text: el.textContent,
+          left: r.left, right: r.right, vw: window.innerWidth,
+          armed: window.__conduitEditor.state().stampArmed };
+      });
+      if (detail.hidden || detail.armed !== 'boss-module-harrow'
+        || !detail.text.includes('Harrow')
+        || !detail.text.includes('wired exit')
+        || detail.left < 0 || detail.right > detail.vw + 1) {
+        fail(D, 'editor-template-detail',
+          `visible template detail bad: ${JSON.stringify(detail).slice(0, 200)}`);
+      }
+      await tapText(page, '[data-row="templates"] button',
+        'Boss module: Harrow');
+      await page.waitForTimeout(200);
       if (studio.teleRow.hidden
         || studio.teleRow.left < 0
         || studio.teleRow.right > studio.vw + 1

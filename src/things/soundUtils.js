@@ -49,14 +49,19 @@ export default class SoundUtil {
         // Resume from stored position only for the same track:
         // leaving a music level for Home (no key) then entering a
         // different level used to start its track mid-way at the
-        // previous track's offset.
+        // previous track's offset. Seek rides the play config
+        // (Milestone A fix 9): setSeek before play() is a no-op
+        // in Phaser, so resume always restarted from 0.
+        let seek = 0;
         if (this.storedTime > 0 && this.storedKey === key) {
-            this.currentMusic.setSeek(this.storedTime);
+            seek = this.storedTime;
+            const dur = this.currentMusic.duration;
+            if (Number.isFinite(dur) && dur > 0) seek %= dur;
         }
         this.storedTime = 0;
         this.storedKey = '';
 
-        this.currentMusic.play();
+        this.currentMusic.play(seek > 0 ? { seek } : undefined);
     }
 
     static savePosition() {
@@ -73,7 +78,10 @@ export default class SoundUtil {
 function playPooledSound(scene, soundKey, options = {}) {
     if (document.visibilityState !== 'visible') return;
 
-    const now = scene.time.now;
+    // Wall clock, not scene time (fix 9): scene.time resets /
+    // pauses across scene restarts, which left lastPlayTimes
+    // in the future and muted pooled sounds after a restart.
+    const now = performance.now();
     const lastTime = lastPlayTimes[soundKey] || 0;
 
     if (now - lastTime > (options.cooldown || MIN_INTERVAL)) {

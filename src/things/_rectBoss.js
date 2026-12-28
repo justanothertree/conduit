@@ -410,11 +410,10 @@ export default class RectBoss extends BaseEnemy {
     }
     applyDamage(x, y, damage = 1) { return super.applyDamage(x, y, damage, 0); }
 
-    playerCollide(player) {
-        if (!player?.body) return;
-        const dir = player.x >= this.x ? 1 : -1;
-        if (Math.abs(player.body.velocity.x) < 40) player.setVelocityX(dir * 120);
-    }
+    // No contact push (Milestone A fix 1): bosses 31-33 must
+    // never set player velocity — movement feel is untouchable
+    // and these bosses deal no contact damage (Boss6 precedent).
+    playerCollide() { }
 
     setRemote(remote) {
         const was = this.isRemote;

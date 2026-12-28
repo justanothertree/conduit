@@ -79,6 +79,25 @@ ok('layer offset/parallax/infinite/orientation rejected', () => {
   assert.ok(!validateMapStructure(blankMap()).error);
 });
 
+ok('flipped tile gids validate stripped, stored preserved', () => {
+  // Milestone A fix 8: Tiled flip flags in the top 3 bits.
+  const m = blankMap();
+  const walls = m.layers.find((l) => l.name === 'walls').data;
+  const flipped = (157 ^ 0x80000000) >>> 0;
+  walls[10 * 40 + 10] = flipped;
+  walls[10 * 40 + 11] = (157 ^ 0xe0000000) >>> 0;
+  const res = validateMapStructure(m);
+  assert.ok(!res.error, res.error);
+  assert.equal(walls[10 * 40 + 10], flipped,
+    'original flipped gid preserved in stored map');
+  // Signed int32 form from older editor flips also validates.
+  walls[10 * 40 + 10] = 157 ^ 0x80000000;
+  assert.ok(!validateMapStructure(m).error);
+  // Base gid past the tilesheet still rejects, flags or not.
+  walls[10 * 40 + 10] = (901 ^ 0x80000000) >>> 0;
+  assert.match(validateMapStructure(m).error, /unknown tile id/);
+});
+
 ok('door wiring: link needs switch/plate, key door needs key', () => {
   let m = blankMap();
   objectsOf(m).push({ name: 'spawnDoor', x: 320, y: 800,

@@ -22,10 +22,24 @@ export function showDraftPanel({ id, ariaLabel, title, sub,
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', ariaLabel);
     panel.style.cssText = [
-        'position:fixed', 'left:50%', 'top:50%',
+        'position:fixed',
+        // Safe-area aware centring (Milestone A fix 11):
+        // shift by half the inset asymmetry (landscape notch
+        // on one side) and size inside the safe viewport.
+        'left:calc(50% + (env(safe-area-inset-left, 0px)'
+            + ' - env(safe-area-inset-right, 0px)) / 2)',
+        'top:calc(50% + (env(safe-area-inset-top, 0px)'
+            + ' - env(safe-area-inset-bottom, 0px)) / 2)',
         'transform:translate(-50%,-50%)', 'z-index:20',
-        'width:min(94vw,640px)', 'max-height:90vh',
-        'max-height:90dvh',
+        'width:min(calc(100vw'
+            + ' - env(safe-area-inset-left, 0px)'
+            + ' - env(safe-area-inset-right, 0px) - 16px),640px)',
+        'max-height:calc(100vh'
+            + ' - env(safe-area-inset-top, 0px)'
+            + ' - env(safe-area-inset-bottom, 0px) - 16px)',
+        'max-height:calc(100dvh'
+            + ' - env(safe-area-inset-top, 0px)'
+            + ' - env(safe-area-inset-bottom, 0px) - 16px)',
         'overflow-y:auto', 'box-sizing:border-box',
         'padding:16px', 'background:rgba(16,16,28,.96)',
         'border:2px solid #67e8f9', 'border-radius:14px',

@@ -117,6 +117,23 @@ let ghostPoints = [];
 let ghostLastSample = 0;
 let ghostLastPersist = 0;
 export function flushEditorGhost() { persistGhost(); }
+// Milestone E: snap-back records where the test was left, so
+// the editor's ▶ Resume re-enters at that spot after an edit
+// (not only after a death). Editor mode only — community
+// runs never write the resume spot. Called by main.js while
+// the scene is still active, before it stops the scene.
+export function flushEditorResumeSpot() {
+    const scene = document.activeGameScene;
+    if (!scene || scene.communityMap || !scene.editorPlaytest
+        || !scene.player?.active) return;
+    try {
+        localStorage.setItem(RESUME_KEY, JSON.stringify({
+            x: Math.round(scene.player.x),
+            y: Math.round(scene.player.y),
+            at: Date.now(),
+        }));
+    } catch { /* resume is a nicety */ }
+}
 function persistGhost() {
     try {
         localStorage.setItem(GHOST_KEY, JSON.stringify(ghostPoints));

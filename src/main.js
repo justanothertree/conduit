@@ -27,7 +27,7 @@ import World10 from './scenes/World10.js';
 import BossArena from './scenes/BossArena.js';
 import Level7 from './scenes/Level7.js';
 import Level8 from './scenes/Level8.js';
-import EditorLevel, { installBackToEditorButton, removeBackToEditorButton, flushEditorGhost, installCommunityMapButtons } from './scenes/EditorLevel.js';
+import EditorLevel, { installBackToEditorButton, removeBackToEditorButton, flushEditorGhost, flushEditorResumeSpot, installCommunityMapButtons } from './scenes/EditorLevel.js';
 import GameManager from './things/GameManager.js';
 import ProceduralLevel, { installDailyMapButtons } from './scenes/ProceduralLevel.js';
 import { dailyDateFromSeed } from './things/procgen.js';
@@ -214,6 +214,7 @@ function stopEditorPlaytest() {
   // Scene stop is queued; flush the ghost now so the editor's
   // snap-back read sees the whole run, not the 1s-throttled copy.
   flushEditorGhost();
+  flushEditorResumeSpot();
   if (game) {
     for (const key of ['EditorLevel', 'PlayerUI', 'EscMenu', 'Inventory']) {
       if (game.scene.isActive(key) || game.scene.isPaused(key)) {

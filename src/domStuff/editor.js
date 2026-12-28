@@ -36,6 +36,7 @@ import {
     WIRE_SOURCES, WIRE_TARGETS, STUDIO_RACE_BANNED, listWires,
     wireObjects, unwireObject, wireColor, parseEncounterWaves,
     isWireEnemyType, isWireBossType, BIOMES, mapBiome, applyBiome,
+    MODULE_KEYS, MODULE_CAPS,
     autoTrimDecor, computeFlowStats,
 } from './editorTools.js';
 
@@ -122,6 +123,10 @@ const OBJECT_TYPES = [
     ['spawnMetronome', 'Metronome', '#a78bfa', 'ME', '🎼', 'Metronome enemy (tick-tock imp — dashed column alternates sides; hold the centre)'],
     ['spawnPrism', 'Prism', '#f0abfc', 'PR', '🔺', 'Prism enemy (crystal shard — dashed head-height beam; jump over it or stand behind)'],
     ['spawnUrchin', 'Urchin', '#2dd4bf', 'UR', '🦔', 'Urchin enemy (spiny imp — dashed spike beds both sides; hug the centre or stay beyond)'],
+    ['spawnGimbal', 'Gimbal', '#facc15', 'GI', '◎', 'Gimbal enemy (gyro rings — dashed corner brackets lock around you; hold the centre)'],
+    ['spawnPlumb', 'Plumb', '#e2e8f0', 'PL', '▼', 'Plumb enemy (plumb bob — dashed column hangs overhead; stay grounded)'],
+    ['spawnTrestle', 'Trestle', '#fb923c', 'TR', '🪜', 'Trestle elite (A-frame — dashed legs + top bar; hug the centre grounded)'],
+    ['spawnAbacus', 'Abacus', '#4ade80', 'AB', '🧮', 'Abacus enemy (counting frame — three dashed bead columns ahead; stay behind or thread gaps)'],
     ['spawnSunman', 'Sunman', '#fde047', 'SU', '☀', 'Sunman enemy (homing sun sprite)'],
     ['spawnBoss', 'Boss', '#ef4444', 'B1', '👑', 'Flowline boss'],
     ['spawnBoss2', 'Warden', '#ef4444', 'B2', '🤖', 'Iron Warden boss'],
@@ -157,6 +162,9 @@ const OBJECT_TYPES = [
     ['spawnBoss31', 'Cartographer', '#2dd4bf', 'CG', '🧭', 'Cartographer boss — meridian columns ignite — stand in the safe column, hit the compass core'],
     ['spawnBoss32', 'Archivist', '#f59e0b', 'AR', '📚', 'Archivist boss — shelf bands by height tier — jump low, stay under high, hit the stack core'],
     ['spawnBoss33', 'Prismarch', '#e879f9', 'PM', '🔮', 'Prismarch boss — diamond blast zones — stand in the gaps, hit the prism core'],
+    ['spawnBoss34', 'Harrow', '#a3e635', 'HR', '🚜', 'Harrow boss — diagonal furrows plough the field — stand between them, hit the ploughshare core'],
+    ['spawnBoss35', 'Sievewright', '#818cf8', 'SI', '⛏', 'Sievewright boss — lattice mesh ignites — stay in a cell grounded, hit the sieve core'],
+    ['spawnBoss36', 'Anchorwright', '#38bdf8', 'AW', '⚓', 'Anchorwright boss — anchor discs bloom low/high — centre when low, grounded when high, hit the anchor core'],
     ['spawnSourceBlock', 'Source block', '#cbd5e1', 'SB', '▦', 'Source block'],
     ['spawnSwitch', 'Switch', '#facc15', 'LV', '🕹', 'Lever switch — link id matches its door; duration>0 = timed'],
     ['spawnPressurePlate', 'Pressure plate', '#fb923c', 'PP', '▬', 'Plate: on while stood on — link id matches its door'],
@@ -168,6 +176,7 @@ const OBJECT_TYPES = [
     ['spawnSpawner', 'Spawner', '#4ade80', 'EM', '▣', 'Enemy spawner — wire a switch/plate/ambush/encounter to it (Wire tool); emits on the rising edge'],
     ['spawnAmbushTrigger', 'Ambush trigger', '#f472b6', 'AM', '◎', 'Clear-the-zone trigger — drives its wire ON when every enemy inside its zone is dead'],
     ['spawnEncounterZone', 'Encounter zone', '#f59e0b', 'EZ', '⚔', 'Lockable arena — entering locks the gates, waves spawn in order, clearing unlocks (and drives its wire)'],
+    ['spawnCoopModule', 'Encounter module', '#67e8f9', 'CM', '🤝', 'Co-op/boss module — Twin Bells, Crossfire Plates, Lantern Escort, Divided Choir, Torch Relay, Ward Siege, Mirror Hunt or a boss fight; entering starts it (solo-scaled alone, split roles with a partner), clearing unlocks and drives its wire'],
     ['spawnText', 'Sign text', '#e2e8f0', 'TX', 'T', 'Text sign'],
 ];
 const OBJECT_STYLE = Object.fromEntries(
@@ -186,13 +195,14 @@ const OBJECT_CATEGORIES = [
         'spawnMovingPlatform']],
     ['Puzzle', ['spawnSwitch', 'spawnPressurePlate', 'spawnDoor',
         'spawnKey', 'spawnSpikes', 'spawnCrumbleFloor',
-        'spawnSpawner', 'spawnAmbushTrigger', 'spawnEncounterZone']],
+        'spawnSpawner', 'spawnAmbushTrigger', 'spawnEncounterZone',
+        'spawnCoopModule']],
     ['Enemies', ['spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
         'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
-        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin', 'spawnSunman']],
+        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin', 'spawnGimbal', 'spawnPlumb', 'spawnTrestle', 'spawnAbacus', 'spawnSunman']],
     ['Bosses', ['spawnBoss', 'spawnBoss2', 'spawnMiniboss', 'spawnBoss3', 'spawnBoss4',
         'spawnBoss5', 'spawnBoss6', 'spawnBoss7', 'spawnBoss8',
-        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33']],
+        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36']],
 ];
 
 // Race mode (map property mode='race'): no enemies/bosses — the
@@ -206,10 +216,11 @@ const ENEMY_SPAWN_NAMES = new Set([
     'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder',
     'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch',
     'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin',
+    'spawnGimbal', 'spawnPlumb', 'spawnTrestle', 'spawnAbacus',
     'spawnSunman', 'spawnMiniboss',
     'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
     'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
-    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33',
+    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36',
 ]);
 
 // Studio pieces that spawn/track enemies are race-banned too
@@ -506,6 +517,32 @@ export function validateEditorMap(map, clearance = new Map()) {
             warn('Encounter zone is short — the player may flap over the locked gates');
         }
     }
+    const modules = byName('spawnCoopModule');
+    if (modules.length > MODULE_CAPS.modules) {
+        warn(`${modules.length} encounter modules exceeds publish `
+            + `cap (${MODULE_CAPS.modules})`);
+    }
+    for (const o of modules) {
+        const moduleKey = prop(o, 'module');
+        if (!MODULE_KEYS.includes(moduleKey)) {
+            warn(`Encounter module "${String(moduleKey ?? '?').slice(0, 24)}" `
+                + 'is not a known module (inert in game)');
+        }
+        if (moduleKey === 'boss' && prop(o, 'boss')
+            && !isWireBossType(prop(o, 'boss'))) {
+            warn(`Module boss "${String(prop(o, 'boss')).slice(0, 24)}" `
+                + 'is not a known boss type');
+        }
+        const wTiles = Number(prop(o, 'width')) || 28;
+        const hTiles = Number(prop(o, 'height')) || 12;
+        if (wTiles < 12 || wTiles > 40 || hTiles < 6 || hTiles > 20) {
+            warn('Encounter module size must be 12-40 x 6-20 tiles '
+                + 'to publish');
+        } else if (hTiles < 8) {
+            warn('Encounter module is short — the player may flap '
+                + 'over the locked gates');
+        }
+    }
     const biomeProp = (Array.isArray(map.properties) ? map.properties : [])
         .find((pr) => pr?.name === 'biome');
     if (biomeProp && !BIOMES[biomeProp.value]) {
@@ -553,8 +590,8 @@ export function initEditor() {
         <span class="ed-title">Level editor</span>
         <span data-mode-badge hidden style="flex:none;font-size:11px;font-weight:800;letter-spacing:1px;color:#66ffee;border:1px solid #66ffee;border-radius:999px;padding:2px 8px;"></span>
         <button class="ed-play" data-act="play" title="Play-test from spawn (P)">▶ Play</button>
-        <button class="ed-play" data-act="play-cursor" title="Play-test from cursor / view centre (Shift+P)">▶ Cursor</button>
-        <button class="ed-play" data-act="play-resume" title="Play-test resuming where you last died (Alt+P)" disabled>▶ Resume</button>
+        <button class="ed-play" data-act="play-cursor" title="Play-test from selected object / region / cursor / view centre (Shift+P)">▶ Cursor</button>
+        <button class="ed-play" data-act="play-resume" title="Play-test resuming where you last left the test / died (Alt+P)" disabled>▶ Resume</button>
         <button data-act="undo" title="Undo (Ctrl+Z)" aria-label="Undo">↩</button>
         <button data-act="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↪</button>
         <span class="ed-spacer"></span>
@@ -575,7 +612,13 @@ export function initEditor() {
         <div class="ed-row ed-objects-row" data-row="objects"></div>
         <div class="ed-row ed-dir-row" data-row="direction" hidden></div>
         <div class="ed-row ed-maker-row" data-row="maker"></div>
+        <div class="ed-row ed-collapse-row" data-row="collapse">
+          <button type="button" class="ed-collapse-toggle"
+            aria-expanded="false">▸ Templates / Telegraph</button>
+        </div>
         <div class="ed-row ed-templates-row" data-row="templates"></div>
+        <div class="ed-template-detail" data-row="template-detail"
+          hidden aria-live="polite"></div>
         <div class="ed-row ed-telegraph-row" data-row="telegraph" hidden></div>
         <div class="ed-row ed-studio-row" data-row="studio"></div>
         <div class="ed-row ed-flow" data-row="flow" hidden aria-live="polite"></div>
@@ -1185,16 +1228,21 @@ export function initEditor() {
         // line to the hover tile.
         for (const obj of objects()) {
             if (obj.name !== 'spawnAmbushTrigger'
-                && obj.name !== 'spawnEncounterZone') continue;
+                && obj.name !== 'spawnEncounterZone'
+                && obj.name !== 'spawnCoopModule') continue;
             const prop = (n) => (obj.properties || [])
                 .find((pr) => pr.name === n)?.value;
             const zw = (Number(prop('width'))
-                || (obj.name === 'spawnEncounterZone' ? 20 : 12)) * TILE;
+                || (obj.name === 'spawnEncounterZone' ? 20
+                    : obj.name === 'spawnCoopModule' ? 28 : 12)) * TILE;
             const zh = (Number(prop('height'))
-                || (obj.name === 'spawnEncounterZone' ? 10 : 8)) * TILE;
+                || (obj.name === 'spawnEncounterZone' ? 10
+                    : obj.name === 'spawnCoopModule' ? 12 : 8)) * TILE;
             const link = prop('link');
             ctx.strokeStyle = link ? wireColor(link)
-                : (obj.name === 'spawnEncounterZone' ? '#f59e0b' : '#f472b6');
+                : (obj.name === 'spawnEncounterZone' ? '#f59e0b'
+                    : obj.name === 'spawnCoopModule' ? '#67e8f9'
+                        : '#f472b6');
             ctx.fillStyle = 'rgba(245,158,11,0.07)';
             ctx.lineWidth = 2.5 / cam.zoom;
             ctx.setLineDash([10 / cam.zoom, 7 / cam.zoom]);
@@ -1206,7 +1254,12 @@ export function initEditor() {
             ctx.textAlign = 'center';
             ctx.fillText(obj.name === 'spawnEncounterZone'
                 ? `ENCOUNTER ${String(prop('waves') || '').slice(0, 28)}`
-                : `AMBUSH ${link || ''}`,
+                : obj.name === 'spawnCoopModule'
+                    ? `MODULE ${String(prop('module') || '?')}`
+                        + `${prop('module') === 'boss'
+                            ? ` ${String(prop('boss') || '')}` : ''}`
+                        + `${link ? ` ${link}` : ''}`
+                    : `AMBUSH ${link || ''}`,
             obj.x, obj.y - zh / 2 + 16);
         }
         for (const wire of listWires(map)) {
@@ -1524,6 +1577,55 @@ export function initEditor() {
                 ...(isEncounter
                     ? [{ name: 'waves', type: 'string', value: waves }] : []),
             ];
+        } else if (name === 'spawnCoopModule') {
+            const moduleAnswer = prompt(
+                'Module (twinBells, crossfirePlates, lanternEscort, '
+                + 'dividedChoir, torchRelay, wardSiege, '
+                + 'mirrorHunt, boss):', 'twinBells');
+            if (moduleAnswer === null) return null;
+            const moduleKey = moduleAnswer.trim();
+            if (!MODULE_KEYS.includes(moduleKey)) {
+                setStatus(`unknown module "${moduleKey.slice(0, 24)}" `
+                    + '— module not placed');
+                return null;
+            }
+            let boss = null;
+            if (moduleKey === 'boss') {
+                const bossAnswer = prompt(
+                    'Boss type (boss9, boss14…boss36, miniboss, …):',
+                    'boss31');
+                if (bossAnswer === null) return null;
+                boss = bossAnswer.trim().toLowerCase();
+                if (!isWireBossType(boss)) {
+                    setStatus(`unknown boss type "${boss.slice(0, 24)}" `
+                        + '— module not placed');
+                    return null;
+                }
+            }
+            const sizeAnswer = prompt(
+                'Module size in tiles (widthxheight):', '28x12');
+            if (sizeAnswer === null) return null;
+            const sizeMatch = sizeAnswer.toLowerCase()
+                .match(/(\d+)\s*x\s*(\d+)/);
+            const zw = Math.max(12, Math.min(40,
+                sizeMatch ? Number(sizeMatch[1]) : 28));
+            const zh = Math.max(6, Math.min(20,
+                sizeMatch ? Number(sizeMatch[2]) : 12));
+            const linkAnswer = prompt(
+                'Wire link id driven on clear (blank = no wire out):',
+                '');
+            if (linkAnswer === null) return null;
+            const link = linkAnswer.replace(/[^A-Za-z0-9_-]/g, '')
+                .slice(0, 32);
+            obj.properties = [
+                { name: 'module', type: 'string', value: moduleKey },
+                ...(boss
+                    ? [{ name: 'boss', type: 'string', value: boss }]
+                    : []),
+                { name: 'link', type: 'string', value: link },
+                { name: 'width', type: 'int', value: zw },
+                { name: 'height', type: 'int', value: zh },
+            ];
         } else if (name === 'spawnText') {
             const text = prompt('Sign text:', 'HELLO');
             if (text === null) return null;
@@ -1535,7 +1637,8 @@ export function initEditor() {
     function placeObject(name, tx, ty) {
         if (mapMode(map) === 'race' && RACE_BANNED_NAMES.has(name)) {
             setStatus('race maps cannot contain enemies, bosses, '
-                + 'spawners, ambush triggers or encounter zones');
+                + 'spawners, ambush triggers, encounter zones '
+                + 'or modules');
             return;
         }
         const objs = objects();
@@ -1713,8 +1816,9 @@ export function initEditor() {
         if (!hit || (!WIRE_SOURCES.has(hit.name)
             && !WIRE_TARGETS.has(hit.name))) {
             wirePending = null;
-            setStatus('wire: tap a switch, plate, ambush trigger or '
-                + 'encounter zone, then a door, spawner, spikes or laser');
+            setStatus('wire: tap a switch, plate, ambush trigger, '
+                + 'encounter zone or module, then a door, spawner, '
+                + 'spikes or laser');
             refreshButtons();
             requestRender();
             return;
@@ -1725,7 +1829,7 @@ export function initEditor() {
             setStatus(`wire: ${OBJECT_LABEL[hit.name] || hit.name} picked `
                 + `— now tap ${WIRE_SOURCES.has(hit.name)
                     ? 'a door, spawner, spikes or laser'
-                    : 'a switch, plate, ambush trigger or encounter zone'} `
+                    : 'a switch, plate, ambush, encounter or module'} `
                 + '(Esc cancels)');
             refreshButtons();
             refreshDirRow();
@@ -1837,20 +1941,25 @@ export function initEditor() {
     // Play-test an encounter immediately: start just inside its
     // left gate (selected zone, else nearest to view centre).
     function playEncounter() {
-        const zones = objects().filter((o) => o.name === 'spawnEncounterZone');
+        const zones = objects().filter((o) =>
+            o.name === 'spawnEncounterZone'
+            || o.name === 'spawnCoopModule');
         if (!zones.length) {
-            setStatus('place an encounter zone first (Puzzle palette)');
+            setStatus('place an encounter zone or module first '
+                + '(Puzzle palette)');
             return;
         }
-        const zone = (selected && selected.name === 'spawnEncounterZone')
+        const zone = (selected && zones.includes(selected))
             ? selected
             : zones.reduce((best, o) =>
                 Math.hypot(o.x - cam.x, o.y - cam.y)
                     < Math.hypot(best.x - cam.x, best.y - cam.y) ? o : best);
         const prop = (n) => (zone.properties || [])
             .find((pr) => pr.name === n)?.value;
-        const zw = (Number(prop('width')) || 20) * TILE;
-        const zh = (Number(prop('height')) || 10) * TILE;
+        const zw = (Number(prop('width'))
+            || (zone.name === 'spawnCoopModule' ? 28 : 20)) * TILE;
+        const zh = (Number(prop('height'))
+            || (zone.name === 'spawnCoopModule' ? 12 : 10)) * TILE;
         play(true, {
             x: zone.x - zw / 2 + 80,
             y: zone.y + zh / 2 - 64,
@@ -1987,6 +2096,17 @@ export function initEditor() {
                     key: `zone-${selected.id}-${name}` };
             }
         }
+        if (selected && selected.name === 'spawnCoopModule') {
+            const type = prop(selected, 'module') === 'boss'
+                ? prop(selected, 'boss') || 'miniboss'
+                : prop(selected, 'module') === 'dividedChoir'
+                    ? 'miniboss' : null;
+            const name = type && spawnNameForType(type);
+            if (name && ENEMY_SPAWN_NAMES.has(name)) {
+                return { name, x: selected.x, y: selected.y,
+                    key: `module-${selected.id}-${name}` };
+            }
+        }
         if (tool === 'object' && ENEMY_SPAWN_NAMES.has(objectType)) {
             const at = hoverTile && inBounds(hoverTile.x, hoverTile.y)
                 ? { x: hoverTile.x * TILE + TILE / 2,
@@ -2021,6 +2141,12 @@ export function initEditor() {
                     ctx.arc(sh.cx, sh.cy, sh.rOut, 0, Math.PI * 2);
                     ctx.moveTo(sh.cx + sh.rIn, sh.cy);
                     ctx.arc(sh.cx, sh.cy, sh.rIn, 0, Math.PI * 2, true);
+                } else if (sh.kind === 'polygon') {
+                    sh.pts.forEach((pt, i) => {
+                        if (i === 0) ctx.moveTo(pt.x, pt.y);
+                        else ctx.lineTo(pt.x, pt.y);
+                    });
+                    ctx.closePath();
                 } else if (sh.kind === 'diamond') {
                     ctx.moveTo(sh.cx, sh.cy - sh.r);
                     ctx.lineTo(sh.cx + sh.r, sh.cy);
@@ -2090,7 +2216,17 @@ export function initEditor() {
             scrub.setAttribute('aria-label', 'Scrub telegraph preview');
             scrub.min = '0';
             scrub.step = '10';
+            // Scrubbing pauses playback (fix 11): the loop
+            // used to keep advancing tMs under the user's
+            // thumb, fighting the scrub position.
+            const pauseForScrub = () => {
+                if (!telegraph.playing) return;
+                telegraph.playing = false;
+                playBtn.textContent = '▶ Play';
+            };
+            scrub.addEventListener('pointerdown', pauseForScrub);
             scrub.addEventListener('input', () => {
+                pauseForScrub();
                 telegraph.tMs = Number(scrub.value) || 0;
                 updateTelegraphLabel();
                 requestRender();
@@ -2411,7 +2547,7 @@ export function initEditor() {
         ['erase', '⌫ Erase', 'Erase tiles / tap object to remove (E)'],
         ['select', '✥ Move', 'Select + drag objects (V)'],
         ['region', '⬚ Region', 'Drag-select a region to copy / flip (M)'],
-        ['wire', '🔌 Wire', 'Wire a switch/plate/ambush/encounter to a door/spawner/hazard: tap both ends (W)'],
+        ['wire', '🔌 Wire', 'Wire a switch/plate/ambush/encounter/module to a door/spawner/hazard: tap both ends (W)'],
         ['pan', '✋ Pan', 'Drag to pan (H, or two fingers)'],
     ]) {
         toolButtons[name] = addButton(toolsRow, label, title,
@@ -2489,6 +2625,23 @@ export function initEditor() {
     // selections (localStorage only). Scrollable, 44px targets.
     const templatesRow = root.querySelector('[data-row="templates"]');
     rowLabel(templatesRow, 'Templates');
+    // Short-landscape collapse (Milestone A fix 11): the
+    // templates + telegraph rows are hidden behind this
+    // toggle at <=520px height (editor.css), so the canvas
+    // keeps its space; portrait/desktop never see the toggle.
+    const collapseToggle = root.querySelector(
+        '.ed-collapse-toggle');
+    collapseToggle?.addEventListener('click', () => {
+        const open = root.classList.toggle('ed-rows-open');
+        collapseToggle.setAttribute('aria-expanded',
+            String(open));
+        collapseToggle.textContent = open
+            ? '▾ Templates / Telegraph'
+            : '▸ Templates / Telegraph';
+        requestRender();
+    });
+    const templateDetail = root.querySelector(
+        '[data-row="template-detail"]');
     const stampButtons = {};
     for (const stamp of STAMPS) {
         const spec = stampSpec(stamp.id);
@@ -2579,7 +2732,7 @@ export function initEditor() {
         'Live flow/difficulty HUD: est clear time, enemy density, '
         + 'blind drops + reachability (plain-jump model)', toggleFlow);
     const encounterBtn = addButton(studioRow, '▶ Encounter',
-        'Play-test the selected/nearest encounter zone from inside '
+        'Play-test the selected/nearest encounter zone/module from inside '
         + 'its gate', playEncounter);
 
     function zoomStep(factor) {
@@ -2793,7 +2946,8 @@ export function initEditor() {
             || !(selected.properties || []).some((pr) => pr.name === 'link');
         setActive(flowBtn, showFlow);
         encounterBtn.disabled = !objects()
-            .some((o) => o.name === 'spawnEncounterZone');
+            .some((o) => o.name === 'spawnEncounterZone'
+                || o.name === 'spawnCoopModule');
         const currentBiome = mapBiome(map);
         if (currentBiome && biomeSelect.value !== currentBiome
             && document.activeElement !== biomeSelect) {
@@ -2801,6 +2955,56 @@ export function initEditor() {
         }
         for (const [id, btn] of Object.entries(stampButtons)) {
             setActive(btn, stampArmed === id);
+        }
+        // Visible template detail (fix 11 + Milestone E):
+        // co-op solo/co-op terms were tooltip-only (title
+        // attr) — unreachable on touch. The armed stamp's,
+        // user template's or paste clipboard's full detail
+        // (size after flip/rotate, contents, controls) is
+        // plain visible text under the templates row; the
+        // status line alone truncates at 360px.
+        if (templateDetail) {
+            const stamp = STAMPS.find((s) => s.id === stampArmed);
+            const userT = userTemplates
+                .find((u) => u.id === userTemplateArmed);
+            let detail = '';
+            if (stamp) {
+                const spec = transformSpec(stampSpec(stamp.id),
+                    stampTransform);
+                const coop = COOP_EDITOR_TEMPLATES
+                    .find((t) => t.encounter === stamp.encounter);
+                detail =
+                    `${stamp.label} (${spec.w}×${spec.h} tiles`
+                    + `${transformLabel()}): `
+                    + `${stamp.blurb}. Tap the map to place; `
+                    + 'Flip ↔/↕ and Rotate buttons (or F/R) '
+                    + 'transform it, tap the template again '
+                    + 'or Esc cancels.'
+                    + (coop
+                        ? ` Solo: ${coop.soloFallback}`
+                            + ` Co-op: ${coop.coop}`
+                        : '');
+            } else if (userT) {
+                const spec = transformSpec(userT, stampTransform);
+                detail =
+                    `Your template "${userT.label}" `
+                    + `(${spec.w}×${spec.h} tiles`
+                    + `${transformLabel()}, `
+                    + `${userT.objects.length} objects): `
+                    + 'tap the map to place; Flip ↔/↕ and '
+                    + 'Rotate buttons (or F/R) transform it, '
+                    + 'tap the template again or Esc cancels. '
+                    + 'Stored on this device only.';
+            } else if (pasteArmed && clipboard) {
+                detail =
+                    `Paste clipboard (${clipboard.w}×`
+                    + `${clipboard.h} tiles, `
+                    + `${clipboard.objects.length} objects): `
+                    + 'tap the map to paste over that spot; '
+                    + 'Flip ↔/↕ mirrors it, Esc cancels.';
+            }
+            templateDetail.hidden = !detail;
+            templateDetail.textContent = detail;
         }
         root.querySelector('[data-act="undo"]').disabled = !undoStack.length;
         root.querySelector('[data-act="redo"]').disabled = !redoStack.length;
@@ -3142,10 +3346,23 @@ export function initEditor() {
         if (!fromCursor && !objects().some((o) => o.name === 'spawnPlayer')) {
             if (!confirm('No spawn placed — play anyway from the top-left?')) return;
         }
+        // Cursor start (Milestone E, touch-first): touch has
+        // no hover, so prefer what the maker last pointed at
+        // deliberately — the selected object, then the
+        // selected region's centre (e.g. a just-placed
+        // template's footprint) — then the hover tile
+        // (mouse), then the view centre. One tap on
+        // ▶ Cursor tests exactly the thing being edited.
         const start = startOverride ?? (fromCursor
-            ? (hoverTile && inBounds(hoverTile.x, hoverTile.y)
-                ? { x: hoverTile.x * TILE + TILE / 2, y: hoverTile.y * TILE + TILE / 2 }
-                : { x: cam.x, y: cam.y })
+            ? (selected
+                ? { x: selected.x, y: selected.y }
+                : region
+                    ? { x: (region.x + region.w / 2) * TILE,
+                        y: (region.y + region.h / 2) * TILE }
+                    : hoverTile && inBounds(hoverTile.x, hoverTile.y)
+                        ? { x: hoverTile.x * TILE + TILE / 2,
+                            y: hoverTile.y * TILE + TILE / 2 }
+                        : { x: cam.x, y: cam.y })
             : null);
         try {
             localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(map));
@@ -3299,6 +3516,8 @@ export function initEditor() {
                 ? { w: clipboard.w, h: clipboard.h,
                     objects: clipboard.objects.length } : null,
             pasteArmed, stampArmed, userTemplateArmed,
+            templateDetail: templateDetail && !templateDetail.hidden
+                ? templateDetail.textContent : '',
             stampTransform: { ...stampTransform },
             userTemplates: userTemplates.map((t) => t.label),
             resumePoint,
@@ -3314,6 +3533,7 @@ export function initEditor() {
                     shapes: pv.shapes.length,
                     phase: telegraphPhaseAt(pv, telegraph.tMs).phase,
                     rowHidden: telegraphRow.hidden,
+                    playing: telegraph.playing,
                     rowText: teleEls?.label.textContent ?? '',
                 } : null;
             })(),

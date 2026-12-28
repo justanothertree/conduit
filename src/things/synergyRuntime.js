@@ -24,7 +24,7 @@ import { sanitizeRunRelics } from "./runDraft.js";
 import { equippedRelics } from "./relics.js";
 import { hasLineOfSight, spawnHitSpark } from "./combatFeel.js";
 import { playSound } from "./soundUtils.js";
-import { pulseAnchorsOnHit, drawArcLine }
+import { pulseAnchorsOnHit, drawArcLine, isDummyTarget }
     from "../weapons/voltaicAnchor.js";
 
 function leaderboardScene(scene) {
@@ -156,8 +156,14 @@ function executeProc(scene, proc, enemy) {
             spawnHitSpark(scene, ex, ey, 0xa5f3fc, true);
             break;
         case 'heal':
-            if (player?.alive) player.adjustHealth?.(1);
-            spawnHitSpark(scene, player.x, player.y - 30, 0x7dff9a);
+            // No heal farming off the training dummy (fix 7):
+            // dummy hits still exercise damage procs for the
+            // DPS meter, but never restore HP.
+            if (!isDummyTarget(scene, enemy)) {
+                if (player?.alive) player.adjustHealth?.(1);
+                spawnHitSpark(scene, player.x, player.y - 30,
+                    0x7dff9a);
+            }
             break;
         case 'refund': {
             // Refund the OTHER slot's cooldown (the one that did

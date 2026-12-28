@@ -9,6 +9,8 @@ import WeaponVoltaicCoil from './WeaponVoltaicCoil.js'
 import WeaponEchoMortar from './WeaponEchoMortar.js'
 import WeaponCinderScatter from './WeaponCinderScatter.js'
 import WeaponSnareBloom from './WeaponSnareBloom.js'
+import WeaponGaleFan from './WeaponGaleFan.js'
+import WeaponMoonHalo from './WeaponMoonHalo.js'
 import GameManager from '../things/GameManager.js'
 
 const weaponTypes = {
@@ -23,6 +25,8 @@ const weaponTypes = {
     echomortar: WeaponEchoMortar,
     cinderscatter: WeaponCinderScatter,
     snarebloom: WeaponSnareBloom,
+    galefan: WeaponGaleFan,
+    moonhalo: WeaponMoonHalo,
 };
 
 export { WEAPON_DEFS, weaponLabel } from './weaponDefs.js';
@@ -479,6 +483,102 @@ export const weaponUpgrades = [
         },
         reset: () => {
             GameManager.upgrades.snareUpgradeC = 0;
+        }
+    },
+    {
+        id: 'galeUpgradeA',
+        x: -500,
+        y: 200,
+        icon: 'auraicondesat',
+        tint: '0x7dd3fc',
+        cost: 300,
+        maxRank: 1,
+        tooltip: `Gale Fan cone is wider and longer`,
+        apply: () => {
+            GameManager.upgrades.galeUpgradeA = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.galeUpgradeA = 0;
+        }
+    },
+    {
+        id: 'galeUpgradeB',
+        x: -500,
+        y: 300,
+        icon: 'auraicondesat',
+        tint: '0x38bdf8',
+        cost: 500,
+        maxRank: 1,
+        tooltip: `Gale Fan heats slower and ticks faster`,
+        apply: () => {
+            GameManager.upgrades.galeUpgradeB = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.galeUpgradeB = 0;
+        }
+    },
+    {
+        id: 'galeUpgradeC',
+        x: -500,
+        y: 400,
+        icon: 'auraicondesat',
+        tint: '0xfca5a5',
+        cost: 1000,
+        maxRank: 1,
+        tooltip: `Gale Fan ticks above 60 heat deal +1`,
+        apply: () => {
+            GameManager.upgrades.galeUpgradeC = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.galeUpgradeC = 0;
+        }
+    },
+    {
+        id: 'haloUpgradeA',
+        x: -700,
+        y: 200,
+        icon: 'auraicondesat',
+        tint: '0xfde68a',
+        cost: 300,
+        maxRank: 1,
+        tooltip: `Moon Halo orbits longer, rings wider`,
+        apply: () => {
+            GameManager.upgrades.haloUpgradeA = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.haloUpgradeA = 0;
+        }
+    },
+    {
+        id: 'haloUpgradeB',
+        x: -700,
+        y: 300,
+        icon: 'auraicondesat',
+        tint: '0xf59e0b',
+        cost: 500,
+        maxRank: 1,
+        tooltip: `Moon Halo launches a third moon`,
+        apply: () => {
+            GameManager.upgrades.haloUpgradeB = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.haloUpgradeB = 0;
+        }
+    },
+    {
+        id: 'haloUpgradeC',
+        x: -700,
+        y: 400,
+        icon: 'auraicondesat',
+        tint: '0xfef3c7',
+        cost: 1000,
+        maxRank: 1,
+        tooltip: `Moon Halo contacts deal +2, refresh faster`,
+        apply: () => {
+            GameManager.upgrades.haloUpgradeC = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.haloUpgradeC = 0;
         }
     },
 ]
