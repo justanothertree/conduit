@@ -388,6 +388,14 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
     if (this._haloFx) {
       this.ghostMoonHaloExpire({ haloId: this._haloFx.id });
     }
+    if (this._sentryFx) {
+      this.ghostLanternSentryExpire(
+        { sentryId: this._sentryFx.id });
+    }
+    if (this._starlingFx) {
+      this._destroyGhostFx(this._starlingFx.gfx);
+      this._starlingFx = null;
+    }
     super.destroy();
   }
 
@@ -1058,6 +1066,156 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
     this._haloExpireSeen = { id,
       at: this.scene?.time?.now ?? 0 };
   }
+
+  // Lantern Sentry: placed-lantern mirror. One lantern per
+  // ghost (a relocate packet replaces it); local expiry at
+  // durMs if the expire packet is lost. Display-only.
+  ghostLanternSentry({ sentryId: id, x, y, radius, durMs }) {
+    const scene = this.scene;
+    if (!scene?.add) return;
+    if (this._sentryFx && this._sentryFx.id !== id) {
+      this.ghostLanternSentryExpire(
+        { sentryId: this._sentryFx.id });
+    }
+    if (!this._sentryFx) {
+      const gfx = scene.add.graphics().setDepth(854)
+        .setAlpha(0.8);
+      this._trackGhostFx(gfx);
+      const fx = { gfx, id, x, y, radius, durMs,
+        expiresAt: 0, lastShot: null };
+      const tick = () => {
+        if (!fx.gfx?.active) return;
+        const now = scene.time.now;
+        const frac = Math.max(0, Math.min(1,
+          (fx.expiresAt - now) / fx.durMs));
+        fx.gfx.clear();
+        fx.gfx.lineStyle(2, 0xfbbf24, 0.4);
+        fx.gfx.strokeCircle(fx.x, fx.y, fx.radius);
+        fx.gfx.lineStyle(4, 0xfbbf24, 0.9);
+        fx.gfx.beginPath();
+        fx.gfx.arc(fx.x, fx.y, fx.radius, -Math.PI / 2,
+          -Math.PI / 2 + frac * Math.PI * 2, false);
+        fx.gfx.strokePath();
+        if (fx.lastShot && now - fx.lastShot.at < 140) {
+          fx.gfx.lineStyle(3, 0xfde68a, 0.9);
+          fx.gfx.lineBetween(fx.x, fx.y - 18,
+            fx.lastShot.x, fx.lastShot.y);
+        }
+        fx.gfx.fillStyle(0x44403c, 1);
+        fx.gfx.fillRect(fx.x - 4, fx.y - 6, 8, 34);
+        fx.gfx.fillStyle(0x78350f, 1);
+        fx.gfx.fillRect(fx.x - 13, fx.y - 34, 26, 30);
+        fx.gfx.fillStyle(0xfde68a, 1);
+        fx.gfx.fillCircle(fx.x, fx.y - 19, 9);
+        fx.gfx.fillStyle(0xf59e0b, 1);
+        fx.gfx.fillTriangle(fx.x - 16, fx.y - 34,
+          fx.x + 16, fx.y - 34, fx.x, fx.y - 48);
+      };
+      fx.tick = tick;
+      fx.cleanup = () => scene.events.off('update', tick);
+      scene.events.on('update', tick);
+      this._sentryFx = fx;
+    }
+    const fx = this._sentryFx;
+    fx.x = x; fx.y = y; fx.radius = radius; fx.durMs = durMs;
+    fx.expiresAt = scene.time.now + durMs;
+    scene.time.removeEvent(fx.expiry);
+    fx.expiry = scene.time.delayedCall(durMs, () =>
+      this.ghostLanternSentryExpire({ sentryId: id }));
+    fx.tick();
+    this._sentrySeen = { id, radius, at: scene.time.now };
+  }
+
+  ghostLanternSentryShot({ from, to }) {
+    const scene = this.scene;
+    if (!scene?.add) return;
+    if (this._sentryFx) {
+      this._sentryFx.lastShot = { x: to.x, y: to.y,
+        at: scene.time.now };
+      this._sentryFx.tick();
+    }
+    this._sentryShotSeen = { at: scene.time.now };
+  }
+
+  ghostLanternSentryExpire({ sentryId: id }) {
+    const fx = this._sentryFx;
+    if (!fx || fx.id !== id) return;
+    this._sentryFx = null;
+    this.scene?.time?.removeEvent(fx.expiry);
+    fx.cleanup?.();
+    this._destroyGhostFx(fx.gfx);
+    this._sentryExpireSeen = { id,
+      at: this.scene?.time?.now ?? 0 };
+  }
+
+  // Starling Volley marks: streamed lock rings (350ms local
+  // expiry per packet, gale precedent) + volley shards
+  // tweened to their mark points. Display-only.
+  ghostStarlingLock({ marks }) {
+    const scene = this.scene;
+    if (!scene?.add) return;
+    if (!this._starlingFx) {
+      const gfx = scene.add.graphics().setDepth(856)
+        .setAlpha(0.8);
+      this._trackGhostFx(gfx);
+      this._starlingFx = { gfx };
+    }
+    const fx = this._starlingFx;
+    fx.gfx.clear();
+    for (const m of marks) {
+      fx.gfx.lineStyle(3, 0xa5b4fc, 0.95);
+      fx.gfx.strokeCircle(m.x, m.y, 30);
+      fx.gfx.fillStyle(0xa5b4fc, 1);
+      fx.gfx.fillCircle(m.x, m.y - 30, 5);
+      fx.gfx.lineStyle(1, 0xa5b4fc, 0.35);
+      fx.gfx.lineBetween(this.x, this.y - 24, m.x, m.y);
+    }
+    scene.time.removeEvent(fx.expiry);
+    fx.expiry = scene.time.delayedCall(350, () => {
+      fx.gfx?.clear();
+    });
+    this._starlingSeen = { marks: marks.length,
+      at: scene.time.now };
+  }
+
+  ghostStarlingVolley({ shards }) {
+    const scene = this.scene;
+    if (!scene?.add) return;
+    if (this._starlingFx) this._starlingFx.gfx?.clear();
+    for (const sh of shards) {
+      const g = scene.add.graphics().setDepth(856)
+        .setAlpha(0.8);
+      this._trackGhostFx(g);
+      const obj = { x: sh.from.x, y: sh.from.y };
+      const draw = () => {
+        if (!g.active) return;
+        const a = Math.atan2(sh.to.y - obj.y,
+          sh.to.x - obj.x);
+        g.clear();
+        g.fillStyle(0xa5b4fc, 0.35);
+        g.fillCircle(obj.x, obj.y, 13);
+        g.fillStyle(0xe0e7ff, 1);
+        g.fillTriangle(
+          obj.x + Math.cos(a) * 16, obj.y + Math.sin(a) * 16,
+          obj.x + Math.cos(a + 2.5) * 10,
+          obj.y + Math.sin(a + 2.5) * 10,
+          obj.x + Math.cos(a - 2.5) * 10,
+          obj.y + Math.sin(a - 2.5) * 10);
+      };
+      draw();
+      const dist = Math.hypot(sh.to.x - sh.from.x,
+        sh.to.y - sh.from.y);
+      scene.tweens.add({
+        targets: obj, x: sh.to.x, y: sh.to.y,
+        duration: Math.max(120, dist / 620 * 1000),
+        ease: 'Cubic.easeIn', onUpdate: draw,
+        onComplete: () => this._destroyGhostFx(g),
+      });
+    }
+    this._starlingVolleySeen = { shards: shards.length,
+      at: scene.time.now };
+  }
+
 
   makeChatBubble(message) {
     if (!this.chatBubble) {

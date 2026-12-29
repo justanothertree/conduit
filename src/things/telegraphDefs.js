@@ -6,14 +6,20 @@
 // (which boots without the game) and node tests can import it.
 //
 // Exact coverage: the snap enemies (kite/anvil/metronome/
-// prism/urchin + Milestone-C gimbal/plumb/trestle/abacus, via
-// _snapEnemy.js) and the rect bosses (boss31/32/33 +
-// Milestone-C boss34/35/36, via _rectBoss.js). Their classes
-// delegate rectsFor()/timing
-// statics to the tables below — edit a number here and the
-// game and the preview move together.
+// prism/urchin + Milestone-C gimbal/plumb/trestle/abacus +
+// Milestone-B pennant/sluice/trowel/kiln, via
+// _snapEnemy.js), the rect bosses (boss31/32/33 +
+// Milestone-C boss34/35/36 + Milestone-B boss37/38/39,
+// via _rectBoss.js) and, since Milestone C, three older
+// bespoke bosses whose geometry is exact rects/cylinders:
+// Lamplighter (boss21 pool), Gatewright (boss24 gate bands)
+// and Examiner (boss30 answer zones) — OLDER_BOSS_TELEGRAPHS
+// below, with enemyBoss21/24/30 delegating their pattern,
+// geometry and timing statics to the shared tables. Edit a
+// number here and the game and the preview move together.
 //
-// Everything else (classic enemies, boss1-30, miniboss) is an
+// Everything else (classic enemies, remaining bosses,
+// miniboss) is an
 // APPROXIMATE preview shape in APPROX_TELEGRAPHS: a readable
 // stand-in for the verb (lane / ring / column / band), clearly
 // flagged exact:false so the editor labels it "approximate —
@@ -117,6 +123,61 @@ export const SNAP_TELEGRAPHS = {
             return rect(cx - 32, cx + 32, h.y - 202, h.y + 48);
         }),
     },
+    // Milestone B snap enemies. Pennant/trowel lock on the
+    // player (stay grounded / jump off-centre); sluice/kiln
+    // lock on themselves + facing (doorway gap / stay behind).
+    pennant: {
+        label: 'Pennant', color: '#f472b6', colorNum: 0xf472b6,
+        verb: 'Streamer bar overhead — stay grounded or leave',
+        windupMs: 900, snapMs: 450, recoilMs: 1500,
+        lockOn: 'player',
+        rects: (h) => [
+            rect(h.x - 190, h.x + 190, h.y - 118, h.y - 74),
+            rect(h.dir > 0 ? h.x + 128 : h.x - 190,
+                h.dir > 0 ? h.x + 190 : h.x - 128,
+                h.y - 74, h.y - 8),
+        ],
+    },
+    sluice: {
+        label: 'Sluice', color: '#60a5fa', colorNum: 0x60a5fa,
+        verb: 'Gate frame ahead — stand in the doorway or behind',
+        windupMs: 950, snapMs: 500, recoilMs: 1600,
+        lockOn: 'self',
+        rects: (h) => {
+            const cx = h.x + h.dir * 215;
+            return [
+                rect(cx - 152, cx - 72, h.y - 232, h.y + 48),
+                rect(cx + 72, cx + 152, h.y - 232, h.y + 48),
+                rect(cx - 152, cx + 152, h.y - 232, h.y - 172),
+            ];
+        },
+    },
+    trowel: {
+        label: 'Trowel', color: '#84cc16', colorNum: 0x84cc16,
+        verb: 'Blade at your feet, handle centre — jump off-centre',
+        windupMs: 900, snapMs: 450, recoilMs: 1500,
+        lockOn: 'player',
+        rects: (h) => [
+            rect(h.x - 188, h.x + 188, h.y + 4, h.y + 48),
+            rect(h.x - 28, h.x + 28, h.y - 192, h.y + 4),
+        ],
+    },
+    kiln: {
+        label: 'Kiln', color: '#ef4444', colorNum: 0xef4444,
+        verb: 'Three fired shelves ahead — stay behind or beyond',
+        windupMs: 1000, snapMs: 500, recoilMs: 1800,
+        lockOn: 'self',
+        rects: (h) => {
+            const span = (a, b, y0, y1) => rect(
+                h.dir > 0 ? h.x + a : h.x - b,
+                h.dir > 0 ? h.x + b : h.x - a, y0, y1);
+            return [
+                span(58, 332, h.y + 6, h.y + 48),
+                span(92, 302, h.y - 112, h.y - 68),
+                span(58, 272, h.y - 230, h.y - 186),
+            ];
+        },
+    },
 };
 
 // ---------- rect bosses 31-36 (exact) ----------
@@ -211,6 +272,52 @@ export function anchorDiscs(arena, code) {
     return discs;
 }
 
+// Milestone B rect bosses. Turnstile corner blocks leave a
+// safe cross (vertical lane + horizontal band); Combwright
+// teeth alternate long/short; Aureole is an annulus ring
+// (safe inside or outside). Phase-3 codes 3+ narrow the
+// turnstile lane / widen comb teeth; aureole codes 2+ add a
+// second, inner ring.
+export function turnstileBlocks(arena, code) {
+    const w = arena.right - arena.left;
+    const gt = arena.groundTop;
+    const cx = arena.left + w * [0.32, 0.5, 0.68][code % 3];
+    const half = code >= 3 ? 96 : 128;
+    const bandTop = gt - 302, bandBot = gt - 192;
+    const top = arena.ceilingY + 40;
+    return [
+        rect(arena.left + 16, cx - half, top, bandTop),
+        rect(cx + half, arena.right - 16, top, bandTop),
+        rect(arena.left + 16, cx - half, bandBot, gt),
+        rect(cx + half, arena.right - 16, bandBot, gt),
+        { ...rect(cx - half, cx + half, top, gt), kind: 'safeRect' },
+    ];
+}
+export function combTeeth(arena, code) {
+    const w = arena.right - arena.left;
+    const gt = arena.groundTop;
+    const top = arena.ceilingY + 40;
+    const shift = ((code % 3) - 1) * 52;
+    const half = code >= 3 ? 56 : 46;
+    return [0.14, 0.32, 0.5, 0.68, 0.86].map((f, i) => {
+        const cx = arena.left + w * f + shift;
+        const long = (i + code) % 2 === 0;
+        return rect(cx - half, cx + half, top,
+            long ? gt : gt - 152);
+    });
+}
+export function aureoleRings(arena, code) {
+    const cx = (arena.left + arena.right) / 2;
+    const cy = arena.groundTop - 176;
+    const wide = code % 2 === 1;
+    const rings = [{ kind: 'ring', cx, cy,
+        rIn: wide ? 272 : 212, rOut: wide ? 392 : 332 }];
+    if (code >= 2) {
+        rings.push({ kind: 'ring', cx, cy, rIn: 96, rOut: 150 });
+    }
+    return rings;
+}
+
 export const RECT_BOSS_TELEGRAPHS = {
     boss31: {
         label: 'Cartographer', color: '#2dd4bf', colorNum: 0x2dd4bf,
@@ -253,7 +360,167 @@ export const RECT_BOSS_TELEGRAPHS = {
         teleMs: [1450, 1300, 1150], liveMs: 700, codes: 4,
         shapes: (arena, code) => anchorDiscs(arena, code),
     },
+    boss37: {
+        label: 'Turnstile', color: '#f97316', colorNum: 0xf97316,
+        verb: 'Corner blocks ignite — stand in the safe cross lane',
+        teleMs: [1500, 1350, 1200], liveMs: 650, codes: 6,
+        shapes: (arena, code) => turnstileBlocks(arena, code),
+    },
+    boss38: {
+        label: 'Combwright', color: '#22d3ee', colorNum: 0x22d3ee,
+        verb: 'Comb teeth drop long/short — stand under a short tooth',
+        teleMs: [1450, 1300, 1150], liveMs: 650, codes: 6,
+        shapes: (arena, code) => combTeeth(arena, code),
+    },
+    boss39: {
+        label: 'Aureole', color: '#fde047', colorNum: 0xfde047,
+        verb: 'Halo ring ignites — stand inside it or outside it',
+        teleMs: [1500, 1350, 1200], liveMs: 700, codes: 4,
+        shapes: (arena, code) => aureoleRings(arena, code),
+    },
 };
+
+// ---------- older bosses 21/24/30 (exact, Milestone C) ----------
+// arena = {left, right, ceilingY, groundTop} world px, same
+// contract as the rect bosses. The boss classes delegate to
+// these tables/functions; the editor preview reads them too.
+export const GATEWRIGHT = {
+    gapHalf: 130, bandHalfH: 55, liveMs: 600,
+    teleMs: [1150, 1150, 980], // by phase 1/2/3
+    slotFracs: [0.22, 0.5, 0.78],
+    // [tier, slot] sets: P1 one band, P2/P3 two bands.
+    setsP1: [[[0, 1]], [[1, 0]], [[2, 2]]],
+    setsP23: [[[0, 0], [2, 2]], [[0, 2], [2, 0]],
+        [[1, 1], [0, 0]]],
+};
+export function gatewrightTierY(arena, tier) {
+    return tier === 0 ? arena.groundTop - 120
+        : tier === 1 ? (arena.ceilingY + arena.groundTop) / 2
+        : arena.ceilingY + 220;
+}
+export function gatewrightSlotX(arena, slot) {
+    const w = arena.right - arena.left;
+    return arena.left + w * GATEWRIGHT.slotFracs[slot];
+}
+export function gatewrightBands(arena, phase, code) {
+    const sets = phase === 1
+        ? GATEWRIGHT.setsP1 : GATEWRIGHT.setsP23;
+    return sets[((code % sets.length) + sets.length)
+        % sets.length].map(([tier, slot]) => ({
+            gapX: gatewrightSlotX(arena, slot),
+            bandY: gatewrightTierY(arena, tier),
+            gapHalf: GATEWRIGHT.gapHalf,
+        }));
+}
+export function gatewrightSegments(arena, band) {
+    const y0 = band.bandY - GATEWRIGHT.bandHalfH;
+    const y1 = band.bandY + GATEWRIGHT.bandHalfH;
+    return [
+        rect(arena.left, band.gapX - band.gapHalf, y0, y1),
+        rect(band.gapX + band.gapHalf, arena.right, y0, y1),
+    ].filter((seg) => seg.x1 > seg.x0);
+}
+
+export const LAMPLIGHTER = {
+    liveMs: 550, poolH: 190,
+    teleMs: [1700, 1500, 1350],       // by phase 1/2/3
+    poolRadius: [150, 132, 118],      // by phase 1/2/3
+    thirdSeq: [1, 2, 1, 0],
+};
+export function lamplighterThirdX(arena, third) {
+    const w = arena.right - arena.left;
+    return arena.left + w * (third + 0.5) / 3;
+}
+export function lamplighterPools(arena, phase, code) {
+    const seq = LAMPLIGHTER.thirdSeq;
+    const third = seq[((code % seq.length) + seq.length)
+        % seq.length];
+    const r = LAMPLIGHTER.poolRadius[phase - 1];
+    const pools = [{ x: lamplighterThirdX(arena, third), r }];
+    if (phase === 3) {
+        const other = (third + 1 + (code % 2)) % 3;
+        pools.push({ x: lamplighterThirdX(arena, other), r });
+    }
+    return pools;
+}
+
+export const EXAMINER = {
+    liveMs: 750,
+    teleMs: [2600, 2200, 2000],       // by phase 1/2/3
+    // PERMS[p][zone] = symbol in that zone.
+    perms: [[0, 1, 2], [1, 2, 0], [2, 0, 1],
+        [0, 2, 1], [2, 1, 0], [1, 0, 2]],
+    correctSeq: [0, 2, 1, 1, 0, 2],
+};
+export function examinerZoneRect(arena, i) {
+    const w = (arena.right - arena.left) / 3;
+    const y0 = Math.max(arena.ceilingY + 40,
+        arena.groundTop - 250);
+    return rect(arena.left + i * w + 18,
+        arena.left + (i + 1) * w - 18, y0, arena.groundTop);
+}
+export function examinerPattern(code) {
+    const n = ((code % 6) + 6) % 6;
+    return { perm: n % EXAMINER.perms.length,
+        correct: EXAMINER.correctSeq[n] };
+}
+
+export const OLDER_BOSS_TELEGRAPHS = {
+    boss21: {
+        label: 'Lamplighter', color: '#fde68a',
+        colorNum: 0xfde68a,
+        verb: 'Get in the pool of light before the dark flashes',
+        teleMs: LAMPLIGHTER.teleMs, liveMs: LAMPLIGHTER.liveMs,
+        codes: 4,
+        // Safe pool cylinder (exact rim/height) + the dark
+        // everywhere else, drawn as the arena rect behind it.
+        shapes: (arena, code) => [
+            rect(arena.left, arena.right,
+                arena.ceilingY + 40, arena.groundTop),
+            ...lamplighterPools(arena, 1, code).map((pool) => ({
+                ...rect(pool.x - pool.r, pool.x + pool.r,
+                    arena.groundTop - LAMPLIGHTER.poolH,
+                    arena.groundTop),
+                kind: 'safeRect',
+            })),
+        ],
+    },
+    boss24: {
+        label: 'Gatewright', color: '#fb7185',
+        colorNum: 0xfb7185,
+        verb: 'Gate bands with a moving opening — stand in the opening',
+        teleMs: GATEWRIGHT.teleMs, liveMs: GATEWRIGHT.liveMs,
+        codes: 6,
+        // Codes 0-2: phase-1 single bands; 3-5: phase-2/3
+        // double bands (same sets the runtime cycles).
+        shapes: (arena, code) => gatewrightBands(
+            arena, code < 3 ? 1 : 2, code % 3)
+            .flatMap((band) => [
+                ...gatewrightSegments(arena, band),
+                { ...rect(band.gapX - band.gapHalf,
+                    band.gapX + band.gapHalf,
+                    band.bandY - GATEWRIGHT.bandHalfH,
+                    band.bandY + GATEWRIGHT.bandHalfH),
+                    kind: 'safeRect' },
+            ]),
+    },
+    boss30: {
+        label: 'Examiner', color: '#a78bfa',
+        colorNum: 0xa78bfa,
+        verb: 'Answer the prompt — stand in the matching symbol zone',
+        teleMs: EXAMINER.teleMs, liveMs: EXAMINER.liveMs,
+        codes: 6,
+        shapes: (arena, code) => {
+            const { perm, correct } = examinerPattern(code);
+            const safe = EXAMINER.perms[perm].indexOf(correct);
+            return [0, 1, 2].map((i) => ({
+                ...examinerZoneRect(arena, i),
+                kind: i === safe ? 'safeRect' : 'rect',
+            }));
+        },
+    },
+};
+
 
 // ---------- approximate previews (classic + boss1-30) ----------
 // Shape vocabulary, all relative to the spawner (x, y) with the
@@ -406,20 +673,12 @@ export const APPROX_TELEGRAPHS = {
     boss20: approx('Clockwright', '#38bdf8',
         'One hand sweeps the room — do not be where it points',
         lane(520, 34, -30), 1300, 650, 2200),
-    boss21: approx('Lamplighter', '#fde68a',
-        'Get in the pool of light before the dark flashes',
-        (x, y) => [{ kind: 'safeCircle', cx: x + 200, cy: y + 20, r: 130 },
-            rect(x - 460, x + 60, y - 420, y + 48)],
-        1400, 600, 2200),
     boss22: approx('Tollkeeper', '#d97706',
         'Arc bands toll with a moving gap — stand in the gap',
         ring(200, 320), 1300, 650, 2200),
     boss23: approx('Mirrorwright', '#e879f9',
         'Diagonal slash, then its mirrored echo',
         lane(520, 60, -20), 1250, 600, 2200),
-    boss24: approx('Gatewright', '#fb7185',
-        'Gate bands with a moving opening — stand in the opening',
-        bands, 1300, 650, 2200),
     // Bosses 25-30: bespoke engines; shapes are stand-ins for
     // the verb, labelled approximate in the editor.
     boss25: approx('Checkerboard King', '#f8fafc',
@@ -442,12 +701,6 @@ export const APPROX_TELEGRAPHS = {
         (x, y) => [lane(560, 20, -120)(x - 280, y, 1)[0],
             lane(560, 20, 10)(x - 280, y, 1)[0]],
         1350, 650, 2200),
-    boss30: approx('Examiner', '#a78bfa',
-        'Answer the prompt — stand in the matching symbol zone',
-        (x, y) => [-300, 0, 300].map((dx, i) => ({
-            ...rect(x + dx - 120, x + dx + 120, y - 420, y + 48),
-            kind: i === 1 ? 'safeRect' : 'rect',
-        })), 1500, 750, 2200),
 };
 
 // Spawn-name -> short type key ('spawnBoss31' -> 'boss31',
@@ -513,6 +766,25 @@ export function telegraphPreviewFor(name, x, y,
                 + 'phases are faster); room bounds estimated '
                 + 'around the spawner',
             codes: boss.codes,
+        };
+    }
+    const older = OLDER_BOSS_TELEGRAPHS[type];
+    if (older) {
+        const room = arena ?? {
+            left: x - 480, right: x + 480,
+            ceilingY: y - 560, groundTop: y + 96,
+        };
+        return {
+            type, label: older.label, color: older.color,
+            verb: older.verb, exact: true,
+            windupMs: older.teleMs[0], liveMs: older.liveMs,
+            recoilMs: 2200,
+            totalMs: older.teleMs[0] + older.liveMs + 2200,
+            shapes: older.shapes(room, code),
+            note: 'exact shapes/timing (phase-1 telegraph; '
+                + 'later phases are faster); room bounds '
+                + 'estimated around the spawner',
+            codes: older.codes,
         };
     }
     const ap = APPROX_TELEGRAPHS[type];

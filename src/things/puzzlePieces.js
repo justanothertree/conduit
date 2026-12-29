@@ -33,7 +33,8 @@
 //                      clearing unlocks and drives the link ON
 //   spawnCoopModule    module:twinBells|crossfirePlates|
 //                      lanternEscort|dividedChoir|torchRelay|
-//                      wardSiege|mirrorHunt|boss, boss:wire
+//                      wardSiege|mirrorHunt|signalPlates|
+//                      vaultRelay|boss, boss:wire
 //                      boss type (module=boss), link:str (may be
 //                      empty), width/height:tiles — a real co-op
 //                      / boss encounter module (Milestone B):
@@ -1039,10 +1040,11 @@ export const WIRE_ENEMY_TYPES = new Set([
     'tick', 'gloam', 'clapper', 'mirrorling', 'latch', 'sunman',
     'kite', 'anvil', 'metronome', 'prism', 'urchin',
     'gimbal', 'plumb', 'trestle', 'abacus',
+  'pennant', 'sluice', 'trowel', 'kiln',
 ]);
 export const WIRE_BOSS_TYPES = new Set([
     'boss', 'miniboss',
-    ...Array.from({ length: 35 }, (_, i) => `boss${i + 2}`),
+    ...Array.from({ length: 38 }, (_, i) => `boss${i + 2}`),
 ]);
 
 // Runtime waves parser: same grammar + caps as
@@ -1275,20 +1277,26 @@ export class AmbushTrigger {
                     && t.netId === enemy.netId)) return;
             this.tracked.push({ enemy, netId: enemy.netId });
         };
-        // Placed enemies inside the zone (first tick: every
-        // placed enemy exists now, dispatch order aside) plus
-        // any enemy that later appears inside (spawner batches
-        // landing in the zone) — intended enemies are tracked
-        // whenever they arrive, not only in a first-tick
-        // snapshot (Milestone A fix 6).
-        const enemies = this.scene.spawnManager?.netEnemies;
+        // Initially-placed enemies inside the zone only
+        // (first tick: every placed enemy exists now, dispatch
+        // order aside). Later arrivals are NOT adopted: a
+        // stray that wanders in (or is knocked in) must not
+        // hold the trigger hostage — only this zone's own
+        // spawners below add intended enemies after the
+        // snapshot.
+        const enemies = this._initialSnapshotDone
+            ? null : this.scene.spawnManager?.netEnemies;
+        this._initialSnapshotDone = true;
         if (enemies) {
             for (const enemy of enemies.values()) {
+                // Inclusive bounds: a placed enemy standing
+                // on the zone's floor edge (centre exactly on
+                // y1) is intended, not a stray.
                 if (enemy.active && !enemy.dead
-                    && enemy.x > this.rect.x0
-                    && enemy.x < this.rect.x1
-                    && enemy.y > this.rect.y0
-                    && enemy.y < this.rect.y1) {
+                    && enemy.x >= this.rect.x0
+                    && enemy.x <= this.rect.x1
+                    && enemy.y >= this.rect.y0
+                    && enemy.y <= this.rect.y1) {
                     adopt(enemy);
                 }
             }
@@ -1306,8 +1314,8 @@ export class AmbushTrigger {
             }
         }
         // No intended enemies at all: never fires (editor
-        // warns). Keep checking — a spawner outside the zone
-        // may still deliver enemies into it.
+        // warns). A spawner inside the zone may still add
+        // intended enemies; strays never count.
         if (!this.tracked.length) return;
         if (spawners.some((sp) => sp.fireSeq === 0
             || sp.pendingSpawns > 0)) return;
@@ -1709,6 +1717,10 @@ export class CoopModule {
             one.updateHealthBar?.();
         }
         if (type === 'duck') one.off?.('die');
+        // Module-owned: no boss rematch trigger on death
+        // (the module owns respawn/retry; _baseEnemy checks
+        // this stamp, cleared on pooled re-activate).
+        one._moduleOwned = true;
         return one;
     }
 
@@ -1725,8 +1737,13 @@ export class CoopModule {
         return boss;
     }
 
-    // Divided Choir boss: miniboss under a shield wrapper,
-    // re-wrapped on every spawn (Milestone A fix 2 pattern).
+    // Divided Choir boss: miniboss under a shield wrapper.
+    // The miniboss is pooled: store its original TakeDamage
+    // once and always wrap THAT, never the previous spawn's
+    // wrapper (stacked wrappers kept stale shield closures
+    // alive). cleanupEntities/_baseEnemy.activate restore
+    // the original, so a pooled reuse outside the module is
+    // never shield-gated (BossArena store+restore pattern).
     spawnChoirBoss(hpFrac = 1) {
         const boss = this.spawnModuleEnemy('miniboss',
             this.anchor.boss.x, this.anchor.boss.y, 'boss');
@@ -1737,7 +1754,8 @@ export class CoopModule {
                 Math.floor((boss.maxHealth ?? boss.health) * hpFrac));
             boss.updateHealthBar?.();
         }
-        const orig = boss.TakeDamage;
+        boss._moduleOrigTakeDamage ??= boss.TakeDamage;
+        const orig = boss._moduleOrigTakeDamage;
         boss.TakeDamage = (...args) => {
             if (this.coopState?.shielded && !boss.dead) {
                 const now = this.scene.time.now;
@@ -1786,7 +1804,7 @@ export class CoopModule {
                         Math.min(this.rect.x1 - 64,
                             ev.x ? baseX + (i === 0 ? -280 : 280)
                                 : baseX));
-                    const y = type === 'kite'
+                    const y = type === 'kite' || type === 'pennant'
                         ? Math.max(this.rect.y0 + 64,
                             this.rect.y1 - 320)
                         : this.rect.y1 - 72;
@@ -1806,13 +1824,23 @@ export class CoopModule {
     }
 
     cleanupEntities() {
-        const player = this.scene.player;
+        // Leftover entities despawn WITHOUT die(): die()
+        // pays the kill bounty and, for bosses, first-kill
+        // loot/relic/rematch — a failed (or cleared) module
+        // must not pay rewards for enemies nobody killed.
+        // deactivate() is the pooled no-reward removal.
         for (const e of [...Object.values(this.targetEnemies),
             ...this.adds]) {
-            if (e?.active && !e.dead) e.die?.(player);
+            if (e?.active && !e.dead) e.deactivate?.();
         }
-        if (this.bossEnemy?.active && !this.bossEnemy.dead) {
-            this.bossEnemy.die?.(player);
+        if (this.bossEnemy) {
+            const boss = this.bossEnemy;
+            if (boss.active && !boss.dead) boss.deactivate?.();
+            // Restore the unwrapped TakeDamage for pooled
+            // reuse (see spawnChoirBoss).
+            if (boss._moduleOrigTakeDamage) {
+                boss.TakeDamage = boss._moduleOrigTakeDamage;
+            }
         }
         this.targetEnemies = {};
         this.adds = new Set();
@@ -1886,6 +1914,7 @@ export class CoopModule {
         state.timerMs = snap.timerMs;
         state.windowMs = snap.windowMs;
         state.shielded = snap.shielded;
+        if (snap.lit) state.lit = snap.lit; // Signal Plates adoption
         state.bossAlive = snap.bossAlive;
         state.bossHpFrac = snap.bossHpFrac;
         state.charge = snap.charge;

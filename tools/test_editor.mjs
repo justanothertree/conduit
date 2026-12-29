@@ -23,15 +23,18 @@ import {
   listWires, wireColor, parseEncounterWaves, formatEncounterWaves,
   BIOMES, mapBiome, applyBiome, autoTrimDecor, computeFlowStats,
   stampSpec, transformSpec, applyTemplateSpec, clipboardToSpec,
+  moduleRotationBlock,
   sanitizeUserTemplate, parseUserTemplates, serializeUserTemplates,
   USER_TEMPLATE_CAPS, STUDIO_RACE_BANNED,
   MODULE_KEYS, MODULE_BOSS_BEARING, MODULE_CAPS,
 } from '../src/domStuff/editorTools.js';
 import {
-  SNAP_TELEGRAPHS, RECT_BOSS_TELEGRAPHS, telegraphPreviewFor,
+  SNAP_TELEGRAPHS, RECT_BOSS_TELEGRAPHS, OLDER_BOSS_TELEGRAPHS,
+  GATEWRIGHT, LAMPLIGHTER, EXAMINER, gatewrightBands,
+  lamplighterPools, examinerPattern, telegraphPreviewFor,
   telegraphPhaseAt,
 } from '../src/things/telegraphDefs.js';
-import { COOP_EDITOR_TEMPLATES,
+import { COOP_EDITOR_TEMPLATES, coopAnchorForRect,
   MODULE_KEYS as RUNTIME_MODULE_KEYS,
   MODULE_BOSS_BEARING as RUNTIME_BOSS_BEARING,
 } from '../src/things/coopEncounters.js';
@@ -352,7 +355,7 @@ console.log('editor studio (wiring/encounter/biome/flow):');
   passed++; console.log('  ok wire boss types mirror editorTools<->server');
   for (const b of ['boss25', 'boss26', 'boss27', 'boss28',
       'boss29', 'boss30', 'boss31', 'boss32', 'boss33',
-      'boss34', 'boss35', 'boss36']) {
+      'boss34', 'boss35', 'boss36', 'boss37', 'boss38', 'boss39']) {
     ok(WIRE_BOSS_TYPES.includes(b) && serverWireBosses.has(b),
       `wire boss types include ${b} (editor + server)`);
     ok(!parseEncounterWaves(b).error
@@ -360,7 +363,8 @@ console.log('editor studio (wiring/encounter/biome/flow):');
       `encounter waves accept ${b} (editor + server)`);
   }
   for (const e of ['kite', 'anvil', 'metronome', 'prism', 'urchin',
-      'gimbal', 'plumb', 'trestle', 'abacus']) {
+      'gimbal', 'plumb', 'trestle', 'abacus', 'pennant', 'sluice',
+      'trowel', 'kiln']) {
     ok(WIRE_ENEMY_TYPES.includes(e) && serverWireEnemies.has(e),
       `wire enemy types include ${e} (editor + server)`);
     ok(!parseEncounterWaves(e).error
@@ -670,6 +674,47 @@ console.log('milestone A puzzle encounter/ambush:');
     ok(ambush.cleared,
       'ambush clears once every intended enemy is dead');
   }
+  // Ambush strays: only initially-placed + own-spawner
+  // enemies count. A stray wandering in after the first
+  // tick must not hold (or arm) the trigger.
+  {
+    const scene = mockScene();
+    const placed = { x: 500, y: 500, netId: 'placed2',
+      active: true, dead: false };
+    scene.spawnManager.netEnemies.set('placed2', placed);
+    const ambush = new AmbushTrigger(scene, 500, 500, {
+      properties: [P('link', 'string', 'amb2'),
+        P('width', 'int', 12), P('height', 'int', 8)] });
+    ambush.step();
+    const stray = { x: 510, y: 500, netId: 'stray',
+      active: true, dead: false };
+    scene.spawnManager.netEnemies.set('stray', stray);
+    placed.dead = true;
+    ambush.step();
+    ok(ambush.cleared && ambush.tracked.length === 1,
+      'ambush ignores stray that wandered in after snapshot');
+  }
+  {
+    const scene = mockScene();
+    const ambush = new AmbushTrigger(scene, 500, 500, {
+      properties: [P('link', 'string', 'amb3'),
+        P('width', 'int', 12), P('height', 'int', 8)] });
+    ambush.step(); // empty snapshot
+    const stray = { x: 500, y: 500, netId: 'stray2',
+      active: true, dead: false };
+    scene.spawnManager.netEnemies.set('stray2', stray);
+    // Spawner OUTSIDE the zone delivering into it: also not
+    // intended (only in-zone spawners are the zone's own).
+    scene.puzzleBus.pieces.push({ netKind: 'spawner',
+      link: 'wake', cx: 100, cy: 100, fireSeq: 1,
+      pendingSpawns: 0,
+      spawned: [{ enemy: stray, netId: 'stray2' }] });
+    ambush.step();
+    stray.dead = true;
+    ambush.step();
+    ok(!ambush.cleared && ambush.tracked.length === 0,
+      'ambush never arms on strays / outside spawner');
+  }
   // Encounter: host outside, guest ghost inside -> host
   // starts and locks; both out -> unlocks (no soft-lock).
   {
@@ -732,6 +777,8 @@ console.log('milestone B encounter modules:');
     ['coop-torch-relay', 'torchRelay'],
     ['coop-ward-siege', 'wardSiege'],
     ['coop-mirror-hunt', 'mirrorHunt'],
+    ['coop-signal-plates', 'signalPlates'],
+    ['coop-vault-relay', 'vaultRelay'],
     ['boss-module', 'boss'],
   ]) {
     const m = blankMap(100, 50);
@@ -749,14 +796,74 @@ console.log('milestone B encounter modules:');
     ok(links.length === 2 && new Set(links).size === 2,
       `${stampId} second placement gets a fresh module link`);
   }
-  // Rotate swaps module width/height.
+  // Rotate 90° is BLOCKED for module templates: 28x12 would
+  // become 12x28, outside the server's 12-40 x 6-20 module
+  // dims. Dims/footprint stay, reason is player-facing;
+  // 180° and flips stay allowed.
   {
-    const rot = transformSpec(stampSpec('coop-twin-bells'),
-      { rot: 1 });
+    const spec = stampSpec('coop-twin-bells');
+    const rot = transformSpec(spec, { rot: 1 });
     const mod = rot.objects.find((o) => o.name === 'spawnCoopModule');
-    ok(propVal({ properties: mod.props }, 'width') === 12
-      && propVal({ properties: mod.props }, 'height') === 28,
-    'rotated module template swaps width/height');
+    ok(propVal({ properties: mod.props }, 'width') === 28
+      && propVal({ properties: mod.props }, 'height') === 12
+      && rot.w === spec.w && rot.h === spec.h,
+    '90° rotation blocked: module dims/footprint unchanged');
+    ok(/can't rotate 90°/.test(rot.rotationBlocked ?? '')
+      && /12–40 wide × 6–20 tall/.test(rot.rotationBlocked)
+      && moduleRotationBlock(spec) === rot.rotationBlocked,
+    'module rotation block carries the player-facing reason');
+    const rot2 = transformSpec(spec, { rot: 2 });
+    const mod2 = rot2.objects.find(
+      (o) => o.name === 'spawnCoopModule');
+    ok(!rot2.rotationBlocked
+      && propVal({ properties: mod2.props }, 'width') === 28
+      && propVal({ properties: mod2.props }, 'height') === 12,
+    '180° rotation still allowed for module templates');
+    const m = blankMap(100, 50);
+    objsOf(m).push(
+      { height: 32, id: 900, name: 'spawnPlayer', rotation: 0,
+        type: '', visible: true, width: 32, x: 64, y: 64 },
+      { height: 32, id: 901, name: 'spawnFinishLine', rotation: 0,
+        type: '', visible: true, width: 32, x: 96, y: 64 });
+    m.nextobjectid = 902;
+    applyTemplateSpec(m, spec, 5, 5,
+      { enemyNames: new Set(), transform: { rot: 1 } });
+    const placed = objsOf(m).find(
+      (o) => o.name === 'spawnCoopModule');
+    ok(propVal(placed, 'width') === 28
+      && propVal(placed, 'height') === 12
+      && !validateMapStructure(m).error,
+    'placing a 90°-rotated module template stays publishable');
+  }
+  // Fix 5: boss/conduit anchors clamp inside a minimum-height
+  // (6-tile = 192px) module; tall modules keep arena offsets.
+  {
+    const short = coopAnchorForRect(
+      { x0: 0, x1: 28 * 32, y0: 0, y1: 192 });
+    ok(short.boss.y >= 32 && short.boss.y < 192
+      && short.westConduit.y > 0 && short.eastConduit.y > 0
+      && short.west.y < 192 && short.lanternY < 192,
+    `short module anchors inside rect (boss y=${short.boss.y})`);
+    const tall = coopAnchorForRect(
+      { x0: 0, x1: 28 * 32, y0: 0, y1: 384 });
+    ok(tall.boss.y === 384 - 256
+      && tall.westConduit.y === 384 - 192,
+    'tall module keeps original boss/conduit offsets');
+  }
+  // Fix 8 (static half; browser half below): flipped gids
+  // survive normalizeMap via >>> 0, never | 0.
+  ok(editorSrc.includes('data[i] >>> 0')
+    && !editorSrc.includes('data[i] | 0'),
+  'editor load/import keeps Tiled flip flags (>>> 0)');
+  // Fix 3 (static half): rematch arming refuses module-owned
+  // bosses and pooled re-activate clears the stamp/wrapper.
+  {
+    const baseSrc2 = readFileSync(
+      join(REPO, 'src/things/_baseEnemy.js'), 'utf8');
+    ok(baseSrc2.includes('this._moduleOwned')
+      && baseSrc2.includes("startsWith('module:')")
+      && baseSrc2.includes('this._moduleOwned = false'),
+    'module-owned bosses get no rematch trigger');
   }
   // Wire tool: module is a source.
   {
@@ -1145,6 +1252,124 @@ console.log('milestone B encounter modules:');
             .find((t) => t.slot === 'west').pending,
       'mirror hunt swap despawns lit, wakes other');
     }
+    // Milestone B modules solo: signal charge/swap, vault
+    // relay deliveries (solo needs no receiver).
+    {
+      const scene = mockScene();
+      const mod = new CoopModule(scene, 500, 500,
+        modProps('signalPlates'));
+      scene.player.x = mod.anchor.westPlate.x;
+      scene.player.y = mod.anchor.westPlate.y;
+      mod.step(0, 16);
+      for (let i = 1; i <= 8; i++) mod.step(i * 100, 250);
+      ok(mod.coopState.charge > 0
+        && mod.coopState.lit === 'west'
+        && mod.view().lit === 'west',
+      'signal plates module lit plate charges solo');
+      mod.coopState.windowMs = 10;
+      mod.step(1000, 50);
+      ok(mod.coopState.lit === 'east'
+        && mod.coopState.plates.find((pl) => pl.role === 'east')
+            .label.includes('LIT'),
+      'signal plates swap moves the lit label east');
+    }
+    {
+      const scene = mockScene();
+      const mod = new CoopModule(scene, 500, 500,
+        modProps('vaultRelay'));
+      scene.player.x = mod.anchor.westPlate.x;
+      scene.player.y = mod.anchor.westPlate.y;
+      mod.step(0, 16);
+      mod.step(100, 16);
+      ok(mod.coopState.relay.carrying
+        && mod.coopState.relay.needed === 3,
+      'vault relay module solo pickup (3 deliveries)');
+      scene.player.x = mod.anchor.eastPlate.x;
+      scene.player.y = mod.anchor.eastPlate.y;
+      mod.step(200, 16);
+      ok(mod.coopState.relay.deliveries === 1,
+        'vault relay solo delivery needs no receiver');
+    }
+    // Fix 1: failed module leftovers deactivate (no die(),
+    // so no bounty/loot for unkilled enemies).
+    {
+      const scene = mockScene();
+      scene.player.x = 500; scene.player.y = 620;
+      const mod = new CoopModule(scene, 500, 500,
+        modProps('twinBells'));
+      mod.step(0, 16);
+      const spies = [];
+      const spyOn = (e) => {
+        const rec = { die: 0, deactivate: 0 };
+        e.die = () => { rec.die++; e.dead = true; };
+        e.deactivate = () => { rec.deactivate++; e.active = false; };
+        spies.push(rec);
+      };
+      spyOn(mod.targetEnemies.west);
+      const add = { x: 500, y: 600, netId: 'add1',
+        active: true, dead: false };
+      spyOn(add);
+      mod.adds.add(add);
+      mod.coopState.timerMs = 10;
+      mod.step(100, 50); // timeout -> failed
+      ok(mod.state === 'cooldown'
+        && spies.every((r) => r.deactivate === 1 && r.die === 0),
+      'failed module deactivates leftovers (no bounty die)');
+    }
+    {
+      const scene = mockScene();
+      scene.player.x = 500; scene.player.y = 620;
+      const mod = new CoopModule(scene, 500, 500,
+        modProps('boss', [P('boss', 'string', 'boss31')]));
+      mod.step(0, 16);
+      let die = 0; let deactivate = 0;
+      mod.bossEnemy.die = () => { die++; };
+      mod.bossEnemy.deactivate = () => {
+        deactivate++; mod.bossEnemy.active = false;
+      };
+      ok(mod.bossEnemy._moduleOwned === true,
+        'module boss stamped module-owned (no rematch)');
+      mod.setFailed('time');
+      ok(deactivate === 1 && die === 0,
+        'failed boss module deactivates boss (no loot die)');
+    }
+    // Fix 2: pooled choir miniboss — wrapper never stacks,
+    // original TakeDamage restored on cleanup.
+    {
+      const scene = mockScene();
+      scene.player.x = 500; scene.player.y = 620;
+      let origCalls = 0;
+      const pooled = { x: 500, y: 400, netId: 'pool',
+        active: true, dead: false, health: 100, maxHealth: 100,
+        TakeDamage: () => { origCalls++; return 'hit'; },
+        die() { this.dead = true; this.active = false; },
+        deactivate() { this.active = false; } };
+      const orig = pooled.TakeDamage;
+      scene.spawnManager.spawnWired = (type, x, y, netId) => {
+        pooled.x = x; pooled.y = y; pooled.netId = netId;
+        pooled.active = true; pooled.dead = false;
+        return pooled;
+      };
+      const mod = new CoopModule(scene, 500, 500,
+        modProps('dividedChoir'));
+      mod.step(0, 16);
+      ok(mod.bossEnemy === pooled
+        && pooled.TakeDamage(10) === false && origCalls === 0,
+      'choir shield wraps pooled miniboss');
+      mod.cleanupEntities();
+      ok(pooled.TakeDamage === orig,
+        'cleanup restores original TakeDamage');
+      // Respawn + re-wrap without cleanup in between: still
+      // exactly one wrapper over the original.
+      mod.spawnChoirBoss();
+      mod.spawnChoirBoss();
+      mod.coopState.shielded = false;
+      ok(pooled.TakeDamage(10) === 'hit' && origCalls === 1,
+        'choir wrapper never stacks on pooled reuse');
+      mod.coopState.shielded = true;
+      ok(pooled.TakeDamage(10) === false && origCalls === 1,
+        're-wrapped choir shield still blocks');
+    }
   }
 }
 
@@ -1161,7 +1386,12 @@ console.log('milestone 4 templates/telegraph/user templates:');
       'boss-arena-harrow', 'boss-arena-sievewright',
       'boss-arena-anchorwright', 'boss-module-harrow',
       'boss-module-sievewright', 'boss-module-anchorwright',
-      'snap-squad', 'elite-yard']) {
+      'snap-squad', 'elite-yard', 'coop-signal-plates',
+      'coop-vault-relay', 'boss-arena-turnstile',
+      'boss-arena-combwright', 'boss-arena-aureole',
+      'boss-module-turnstile', 'boss-module-combwright',
+      'boss-module-aureole', 'kiln-yard', 'kiln-squad',
+      'mixed-elite-yard', 'coop-signal-vault-duo']) {
     ok(ids.includes(id), `template ${id} offered`);
   }
   // Co-op templates cover every M3 encounter template export.
@@ -1250,7 +1480,10 @@ console.log('milestone 4 templates/telegraph/user templates:');
   for (const [stampId, spawn, bossKey] of [
       ['boss-arena-harrow', 'spawnBoss34', 'boss34'],
       ['boss-arena-sievewright', 'spawnBoss35', 'boss35'],
-      ['boss-arena-anchorwright', 'spawnBoss36', 'boss36']]) {
+      ['boss-arena-anchorwright', 'spawnBoss36', 'boss36'],
+      ['boss-arena-turnstile', 'spawnBoss37', 'boss37'],
+      ['boss-arena-combwright', 'spawnBoss38', 'boss38'],
+      ['boss-arena-aureole', 'spawnBoss39', 'boss39']]) {
     const m = blankMap();
     applyStamp(m, stampId, 5, 5, { enemyNames: RACE_BANNED });
     ok(objsOf(m).some((o) => o.name === spawn),
@@ -1285,6 +1518,56 @@ console.log('milestone 4 templates/telegraph/user templates:');
     const door = objsOf(m2).find((o) => o.name === 'spawnDoor');
     ok(propVal(amb, 'link') === propVal(door, 'link'),
       'elite-yard ambush drives its exit door');
+    const m3 = blankMap();
+    applyStamp(m3, 'kiln-yard', 5, 5, { enemyNames: RACE_BANNED });
+    const names3 = objsOf(m3).map((o) => o.name);
+    ok(['spawnPennant', 'spawnSluice', 'spawnTrowel',
+        'spawnKiln'].every((n) => names3.includes(n)),
+    'kiln-yard fields pennant+sluice+trowel+kiln');
+    // Milestone C templates.
+    const m4 = blankMap();
+    applyStamp(m4, 'kiln-squad', 5, 5, { enemyNames: RACE_BANNED });
+    const zone4 = objsOf(m4).find((o) => o.name === 'spawnEncounterZone');
+    const waves4 = propVal(zone4, 'waves');
+    ok(!parseEncounterWaves(waves4).error
+      && !serverParseWaves(waves4).error
+      && ['pennant', 'sluice', 'trowel', 'kiln']
+        .every((k) => waves4.includes(k)),
+    `kiln-squad waves cover pennant/sluice/trowel/kiln (${waves4})`);
+    const door4 = objsOf(m4).find((o) => o.name === 'spawnDoor');
+    ok(propVal(zone4, 'link') === propVal(door4, 'link'),
+      'kiln-squad zone drives its exit door');
+    const m5 = blankMap();
+    applyStamp(m5, 'mixed-elite-yard', 5, 5,
+      { enemyNames: RACE_BANNED });
+    const names5 = objsOf(m5).map((o) => o.name);
+    ok(['spawnGimbal', 'spawnPennant', 'spawnPlumb',
+        'spawnTrowel', 'spawnTrestle', 'spawnKiln']
+        .every((n) => names5.includes(n)),
+    'mixed-elite-yard fields snap + kiln enemies together');
+    const amb5 = objsOf(m5).find((o) => o.name === 'spawnAmbushTrigger');
+    const door5 = objsOf(m5).find((o) => o.name === 'spawnDoor');
+    ok(propVal(amb5, 'link') === propVal(door5, 'link'),
+      'mixed-elite-yard ambush drives its exit door');
+    const m6 = blankMap(100, 40);
+    applyStamp(m6, 'coop-signal-vault-duo', 5, 5,
+      { enemyNames: RACE_BANNED });
+    const mods6 = objsOf(m6).filter((o) => o.name === 'spawnCoopModule');
+    const doors6 = objsOf(m6).filter((o) => o.name === 'spawnDoor');
+    ok(mods6.length === 2 && doors6.length === 2
+      && propVal(mods6[0], 'module') === 'signalPlates'
+      && propVal(mods6[1], 'module') === 'vaultRelay'
+      && propVal(mods6[0], 'link') === propVal(doors6[0], 'link')
+      && propVal(mods6[1], 'link') === propVal(doors6[1], 'link')
+      && propVal(mods6[0], 'link') !== propVal(mods6[1], 'link'),
+    'signal-vault duo: two modules, each wired to its own door');
+    applyStamp(m6, 'coop-signal-vault-duo', 5, 22,
+      { enemyNames: RACE_BANNED });
+    const links6 = objsOf(m6)
+      .filter((o) => o.name === 'spawnCoopModule')
+      .map((o) => propVal(o, 'link'));
+    ok(links6.length === 4 && new Set(links6).size === 4,
+      'second signal-vault duo relinks all four module wires');
   }
   // Race mode strips every template's enemies/bosses/studio
   // pieces (incl. boss31-33 + new enemies).
@@ -1390,7 +1673,8 @@ console.log('milestone 4 templates/telegraph/user templates:');
     ok(anvilR.shapes[0].x0 > 1000 && anvilL.shapes[0].x1 < 1000,
       'anvil drop square follows facing');
     for (const type of ['kite', 'anvil', 'metronome', 'prism', 'urchin',
-        'gimbal', 'plumb', 'trestle', 'abacus']) {
+        'gimbal', 'plumb', 'trestle', 'abacus', 'pennant', 'sluice',
+        'trowel', 'kiln']) {
       const name = `spawn${type[0].toUpperCase()}${type.slice(1)}`;
       const pv = telegraphPreviewFor(name, 500, 500);
       ok(pv?.exact && pv.shapes.length >= 1
@@ -1443,6 +1727,81 @@ console.log('milestone 4 templates/telegraph/user templates:');
       && anchorHigh.shapes[0].cy < anchor.shapes[0].cy
       && anchorP3.shapes.length === 3,
     'boss36 preview: exact discs low/high, phase-3 centre disc');
+    const turn = telegraphPreviewFor('spawnBoss37', 1000, 1000,
+      { code: 0 });
+    const turnP3 = telegraphPreviewFor('spawnBoss37', 1000, 1000,
+      { code: 4 });
+    const turnSafe = turn.shapes.find((sh) => sh.kind === 'safeRect');
+    const turnSafeP3 = turnP3.shapes.find(
+      (sh) => sh.kind === 'safeRect');
+    ok(turn.exact && turn.shapes.length === 5 && turnSafe
+      && (turnSafeP3.x1 - turnSafeP3.x0)
+        < (turnSafe.x1 - turnSafe.x0),
+    'boss37 preview: corner blocks + safe lane, phase-3 narrows');
+    const comb = telegraphPreviewFor('spawnBoss38', 1000, 1000,
+      { code: 0 });
+    const combP3 = telegraphPreviewFor('spawnBoss38', 1000, 1000,
+      { code: 3 });
+    ok(comb.exact && comb.shapes.length === 5
+      && new Set(comb.shapes.map((sh) => sh.y1)).size === 2
+      && (combP3.shapes[0].x1 - combP3.shapes[0].x0)
+        > (comb.shapes[0].x1 - comb.shapes[0].x0),
+    'boss38 preview: long/short teeth, phase-3 widens');
+    const aur = telegraphPreviewFor('spawnBoss39', 1000, 1000,
+      { code: 0 });
+    const aurP3 = telegraphPreviewFor('spawnBoss39', 1000, 1000,
+      { code: 2 });
+    ok(aur.exact && aur.shapes.length === 1
+      && aur.shapes[0].kind === 'ring'
+      && aurP3.shapes.length === 2,
+    'boss39 preview: exact halo ring, phase-3 second ring');
+    // Milestone C: older bosses 21/24/30 exact from shared
+    // definitions (runtime delegates; drift audit below).
+    const lamp = telegraphPreviewFor('spawnBoss21', 1000, 1000,
+      { code: 0 });
+    const lampSafe = lamp.shapes.find((sh) => sh.kind === 'safeRect');
+    ok(lamp.exact && lamp.codes === 4
+      && lamp.windupMs === LAMPLIGHTER.teleMs[0]
+      && lamp.liveMs === LAMPLIGHTER.liveMs && lampSafe
+      && lampSafe.x1 - lampSafe.x0 === LAMPLIGHTER.poolRadius[0] * 2
+      && lampSafe.y1 - lampSafe.y0 === LAMPLIGHTER.poolH,
+    'boss21 preview: exact pool cylinder + dark, shared timing');
+    const lampPools = lamplighterPools(
+      { left: 520, right: 1480, ceilingY: 440, groundTop: 1096 },
+      3, 1);
+    ok(lampPools.length === 2
+      && lampPools[0].r === LAMPLIGHTER.poolRadius[2],
+    'boss21 phase-3 second pool from shared definition');
+    const gate1 = telegraphPreviewFor('spawnBoss24', 1000, 1000,
+      { code: 0 });
+    const gate2 = telegraphPreviewFor('spawnBoss24', 1000, 1000,
+      { code: 3 });
+    ok(gate1.exact && gate1.codes === 6
+      && gate1.windupMs === GATEWRIGHT.teleMs[0]
+      && gate1.liveMs === GATEWRIGHT.liveMs
+      && gate1.shapes.filter((sh) => sh.kind === 'safeRect').length === 1
+      && gate2.shapes.filter((sh) => sh.kind === 'safeRect').length === 2,
+    'boss24 preview: exact gate bands, P1 single / P2 double');
+    const bands = gatewrightBands(
+      { left: 0, right: 960, ceilingY: 0, groundTop: 640 }, 2, 0);
+    ok(bands.length === 2
+      && bands.every((b) => b.gapHalf === GATEWRIGHT.gapHalf),
+    'boss24 runtime bands come from the shared table');
+    const exam = telegraphPreviewFor('spawnBoss30', 1000, 1000,
+      { code: 0 });
+    const examSafe = exam.shapes.findIndex(
+      (sh) => sh.kind === 'safeRect');
+    const pat = examinerPattern(0);
+    ok(exam.exact && exam.codes === 6
+      && exam.windupMs === EXAMINER.teleMs[0]
+      && exam.liveMs === EXAMINER.liveMs
+      && exam.shapes.length === 3
+      && examSafe === EXAMINER.perms[pat.perm].indexOf(pat.correct),
+    'boss30 preview: exact answer zones, safe zone matches prompt');
+    ok(OLDER_BOSS_TELEGRAPHS.boss21
+      && OLDER_BOSS_TELEGRAPHS.boss24
+      && OLDER_BOSS_TELEGRAPHS.boss30,
+    'older-boss exact table covers boss21/24/30');
     // Phase boundaries.
     ok(telegraphPhaseAt(kite, 0).phase === 'telegraph'
       && telegraphPhaseAt(kite, kite.windupMs).phase === 'live'
@@ -1451,7 +1810,7 @@ console.log('milestone 4 templates/telegraph/user templates:');
       && telegraphPhaseAt(kite, kite.totalMs).phase === 'telegraph',
     'telegraph phases loop telegraph -> live -> punish');
     // Approximate coverage is labelled, never exact.
-    for (const name of ['spawnDuck', 'spawnBoss25', 'spawnBoss30',
+    for (const name of ['spawnDuck', 'spawnBoss25', 'spawnBoss22',
         'spawnBoss9', 'spawnMiniboss', 'spawnTick']) {
       const pv = telegraphPreviewFor(name, 500, 500);
       ok(pv && !pv.exact && pv.note.includes('approximate')
@@ -1483,6 +1842,16 @@ console.log('milestone 4 templates/telegraph/user templates:');
       ['enemyBoss34.js', 'RECT_BOSS_TELEGRAPHS.boss34'],
       ['enemyBoss35.js', 'RECT_BOSS_TELEGRAPHS.boss35'],
       ['enemyBoss36.js', 'RECT_BOSS_TELEGRAPHS.boss36'],
+      ['enemyPennant.js', 'SNAP_TELEGRAPHS.pennant'],
+      ['enemySluice.js', 'SNAP_TELEGRAPHS.sluice'],
+      ['enemyTrowel.js', 'SNAP_TELEGRAPHS.trowel'],
+      ['enemyKiln.js', 'SNAP_TELEGRAPHS.kiln'],
+      ['enemyBoss37.js', 'RECT_BOSS_TELEGRAPHS.boss37'],
+      ['enemyBoss38.js', 'RECT_BOSS_TELEGRAPHS.boss38'],
+      ['enemyBoss39.js', 'RECT_BOSS_TELEGRAPHS.boss39'],
+      ['enemyBoss21.js', 'LAMPLIGHTER'],
+      ['enemyBoss24.js', 'GATEWRIGHT'],
+      ['enemyBoss30.js', 'EXAMINER'],
     ]) {
       const src = readFileSync(join(REPO, 'src/things', file), 'utf8');
       ok(src.includes(needle) && src.includes('telegraphDefs.js'),
@@ -2106,11 +2475,10 @@ try {
         .some((id) => id.startsWith('spawner:'));
     }, null, { timeout: 15000 });
     ok(true, 'switch touch fires the wired spawner');
-    // Kill the placed duck AND any spawner ducks that chased
-    // the player into the zone and got adopted as intended
-    // enemies (Milestone A tracking) — killing only the
-    // placed duck races their arrival (observed timeout
-    // twice in Milestone D runs).
+    // Kill the placed duck (the ambush's intended enemy;
+    // spawner ducks chasing in are strays and no longer
+    // adopted). Killing everything alive in the zone too
+    // keeps the poll robust under load.
     let ambushCleared = false;
     for (let i = 0; i < 60 && !ambushCleared; i++) {
       ambushCleared = await page.evaluate(() => {
@@ -2208,6 +2576,167 @@ try {
   await page.keyboard.press('b');
   st = await state();
   ok(st.tool === 'paint', 'hotkeys live again after overlays close');
+
+  // Module placement dialog (one touch sheet, no prompt()):
+  // palette -> canvas tap opens it, selects are 44px+, boss
+  // select enables only for the boss module, Place inserts
+  // an undoable module with the chosen props; Cancel and
+  // Escape place nothing and hotkeys stay gated behind it.
+  console.log('module placement dialog:');
+  await openEditor(seedMap([SPAWN, FINISH]));
+  await page.evaluate(() => {
+    window.__promptCalls = 0;
+    window.prompt = () => { window.__promptCalls++; return null; };
+  });
+  await page.locator('[data-row="categories"] button',
+    { hasText: 'Puzzle' }).click();
+  await page.locator('.ed-obj-btn',
+    { hasText: 'Encounter module' }).click();
+  await page.locator('canvas.ed-map').scrollIntoViewIfNeeded();
+  {
+    const box = await page.locator('canvas.ed-map').boundingBox();
+    await page.mouse.click(box.x + box.width * 0.6,
+      box.y + box.height * 0.45);
+  }
+  const dialog = await page.evaluate(() => {
+    const modal = document.querySelector('.ed-module-modal');
+    const rects = [...modal.querySelectorAll(
+      'select, input, button')]
+      .filter((el) => !el.disabled)
+      .map((el) => el.getBoundingClientRect().height);
+    return {
+      open: !modal.hidden,
+      minTarget: Math.min(...rects),
+      bossDisabled: document.querySelector('[data-mod="boss"]')
+        .disabled,
+      module: document.querySelector('[data-mod="module"]').value,
+      width: document.querySelector('[data-mod="width"]').value,
+      height: document.querySelector('[data-mod="height"]').value,
+      promptCalls: window.__promptCalls,
+    };
+  });
+  ok(dialog.open && dialog.minTarget >= 44
+    && dialog.bossDisabled && dialog.module === 'twinBells'
+    && dialog.width === '28' && dialog.height === '12'
+    && dialog.promptCalls === 0,
+  `module dialog opens, 44px+ selects, no prompt (${JSON.stringify(dialog)})`);
+  await page.keyboard.press('p');
+  st = await state();
+  ok(!st.playing, 'hotkeys gated behind module dialog');
+  await page.selectOption('[data-mod="module"]', 'boss');
+  ok(await page.evaluate(() =>
+    !document.querySelector('[data-mod="boss"]').disabled),
+  'boss select enables for boss module');
+  await page.selectOption('[data-mod="boss"]', 'boss34');
+  await page.selectOption('[data-mod="width"]', '20');
+  await page.selectOption('[data-mod="height"]', '8');
+  await page.locator('[data-mod="link"]').fill('mod1');
+  await page.locator('[data-act="module-place"]').click();
+  st = await state();
+  const placedMod = st.map.layers.find((l) => l.name === 'objects')
+    .objects.find((o) => o.name === 'spawnCoopModule');
+  const prop = (o, n) => o?.properties?.find((q) => q.name === n)?.value;
+  ok(placedMod && prop(placedMod, 'module') === 'boss'
+    && prop(placedMod, 'boss') === 'boss34'
+    && prop(placedMod, 'width') === 20
+    && prop(placedMod, 'height') === 8
+    && prop(placedMod, 'link') === 'mod1' && st.undo === 1,
+  'module dialog places chosen boss module (undoable)');
+  // Milestone C touch module editing: the placed module is
+  // selected, its edit row shows 44px controls, W+ resizes,
+  // arrows nudge, Edit reopens the dialog prefilled and
+  // saves back onto the same object.
+  {
+    const row = await page.evaluate(() => {
+      const el = document.querySelector('[data-row="module-edit"]');
+      const btns = [...el.querySelectorAll('button')];
+      return { hidden: el.hidden, labels: btns.map((b) => b.textContent),
+        minTarget: Math.min(...btns.map(
+          (b) => b.getBoundingClientRect().height)) };
+    });
+    ok(!row.hidden && row.minTarget >= 44
+      && row.labels.some((l) => l.includes('Edit module')),
+    `module edit row shows 44px controls (${JSON.stringify(row)})`);
+    const modNow = async () => (await state()).map.layers
+      .find((l) => l.name === 'objects').objects
+      .find((o) => o.name === 'spawnCoopModule');
+    await page.locator('[data-row="module-edit"] button',
+      { hasText: 'W+' }).click();
+    ok(prop(await modNow(), 'width') === 21,
+      'module W+ widens by one tile');
+    const xBefore = (await modNow()).x;
+    await page.locator('[data-row="module-edit"] button',
+      { hasText: '→' }).click();
+    ok((await modNow()).x === xBefore + 32,
+      'module nudge moves one tile right');
+    await page.locator('[data-row="module-edit"] button',
+      { hasText: 'Edit module' }).click();
+    const editDlg = await page.evaluate(() => ({
+      open: !document.querySelector('.ed-module-modal').hidden,
+      title: document.querySelector('[data-mod="title"]').textContent,
+      width: document.querySelector('[data-mod="width"]').value,
+      link: document.querySelector('[data-mod="link"]').value,
+      save: document.querySelector('[data-act="module-place"]')
+        .textContent,
+    }));
+    ok(editDlg.open && editDlg.title.includes('Edit')
+      && editDlg.width === '21' && editDlg.link === 'mod1'
+      && editDlg.save.includes('Save'),
+    `edit dialog prefilled from module (${JSON.stringify(editDlg)})`);
+    await page.locator('[data-mod="link"]').fill('mod2');
+    await page.locator('[data-act="module-place"]').click();
+    st = await state();
+    ok(prop(await modNow(), 'link') === 'mod2'
+      && st.map.layers.find((l) => l.name === 'objects').objects
+        .filter((o) => o.name === 'spawnCoopModule').length === 1,
+    'edit dialog saves onto the same module object');
+  }
+  // Cancel path places nothing.
+  {
+    const box = await page.locator('canvas.ed-map').boundingBox();
+    await page.mouse.click(box.x + box.width * 0.4,
+      box.y + box.height * 0.45);
+  }
+  await page.locator('[data-act="module-cancel"]').click();
+  st = await state();
+  ok(st.map.layers.find((l) => l.name === 'objects').objects
+    .filter((o) => o.name === 'spawnCoopModule').length === 1,
+  'module dialog cancel places nothing');
+  // Rotate block in the UI: armed co-op template + R keeps
+  // rot 0 and the status line explains why.
+  await page.locator('[data-row="templates"] button',
+    { hasText: 'Co-op: Twin Bells' }).click();
+  // The autosave status refresh can wipe the blocked
+  // message between the keypress and the read (observed
+  // flake); re-pressing R while rot stays 0 re-blocks, so
+  // poll briefly instead of reading once.
+  let statusText = '';
+  for (let i = 0; i < 10; i++) {
+    await page.keyboard.press('r');
+    statusText = await page.evaluate(() =>
+      document.querySelector('.ed-status').textContent);
+    if (statusText.includes("can't rotate 90°")) break;
+    await page.waitForTimeout(200);
+  }
+  st = await state();
+  ok(st.stampTransform.rot === 0
+    && statusText.includes("can't rotate 90°"),
+  `rotate blocked with reason in status (${statusText.slice(0, 60)})`);
+  await page.keyboard.press('Escape');
+  // Flipped tiles survive load: seed a map whose walls carry
+  // H/V flip flags, reload, read the editor state back.
+  {
+    const flipped = seedMap([SPAWN, FINISH]);
+    const walls = flipped.layers.find((l) => l.name === 'walls').data;
+    walls[5 * 60 + 5] = (0x80000000 | 157) >>> 0;
+    walls[5 * 60 + 6] = (0x40000000 | 157) >>> 0;
+    await openEditor(flipped);
+    st = await state();
+    const back = st.map.layers.find((l) => l.name === 'walls').data;
+    ok(back[5 * 60 + 5] === ((0x80000000 | 157) >>> 0)
+      && back[5 * 60 + 6] === ((0x40000000 | 157) >>> 0),
+    'flipped tile gids survive editor load/import');
+  }
 
   // Cursor/spawn starts inside solid tiles: nudged to the nearest
   // clear spot (here: up onto the block), never spawned embedded.

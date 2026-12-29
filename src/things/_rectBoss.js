@@ -2,7 +2,7 @@ import BaseEnemy from "./_baseEnemy.js";
 import { playSound } from "./soundUtils.js";
 import * as K from "./_bossKit.js";
 
-// Shared engine for the Milestone-1 rect bosses (31-33). One
+// Shared engine for the rect bosses (31-39). One
 // readable verb each, Sniper-style: dashed telegraph rects are
 // EXACTLY the live hit rects, no contact damage, no
 // projectiles, shielded except during a long gold punish
@@ -151,8 +151,16 @@ export default class RectBoss extends BaseEnemy {
     drawHazardShape(g, r, telegraph) {
         const C = this.constructor;
         if (telegraph) {
-            g.fillStyle(C.COLOR, 0.14).fillRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
-            g.lineStyle(4, C.COLOR, 0.95);
+            // Milestone B readability polish (bosses31-39): a
+            // dark backing stroke under a thicker dashed
+            // outline + brighter fill, so telegraphs read at
+            // 360px portrait/landscape on any biome palette.
+            // Shape is unchanged — outline sits on the exact
+            // hit rect edge.
+            g.fillStyle(C.COLOR, 0.2).fillRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+            g.lineStyle(9, 0x111827, 0.85)
+                .strokeRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+            g.lineStyle(6, C.COLOR, 0.98);
             const dash = (x0, y0, x1, y1) => {
                 const d = Math.hypot(x1 - x0, y1 - y0);
                 const steps = Math.max(1, Math.floor(d / 44));
@@ -244,7 +252,7 @@ export default class RectBoss extends BaseEnemy {
             K.driftTo(this, this.centreX(), this.groundTop - 92, 340);
             if (Math.hypot(this.x - this.centreX(), this.y - (this.groundTop - 92)) < 26) {
                 this.mode = 'open';
-                const dur = this.phase === 1 ? 2600 : this.phase === 2 ? 2300 : 2000;
+                const dur = this.phase === 1 ? 2700 : this.phase === 2 ? 2400 : 2200; // B polish: longer punish
                 this.modeUntil = now + dur;
                 this.stats.windows++;
                 this.setTexture(C.OPEN_TEXTURE);
@@ -410,7 +418,7 @@ export default class RectBoss extends BaseEnemy {
     }
     applyDamage(x, y, damage = 1) { return super.applyDamage(x, y, damage, 0); }
 
-    // No contact push (Milestone A fix 1): bosses 31-33 must
+    // No contact push (Milestone A fix 1): bosses 31-39 must
     // never set player velocity — movement feel is untouchable
     // and these bosses deal no contact damage (Boss6 precedent).
     playerCollide() { }

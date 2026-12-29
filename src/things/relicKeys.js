@@ -18,4 +18,5 @@ export const RELIC_KEYS = Object.freeze([
     'forkedtongue',
     'crosswindvane', 'haloreliquary', 'counterbell',
     'groundingknot',
+    'lanternwick', 'starchart', 'patientfuse', 'twinledger',
 ]);

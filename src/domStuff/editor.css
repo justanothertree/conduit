@@ -186,8 +186,14 @@
   touch-action: manipulation;
 }
 
-/* Publish modal: title/author form + share code/link result. */
-#conduit-editor .ed-publish-modal {
+/* Publish modal: title/author form + share code/link result.
+   The encounter-module placement dialog shares the sheet:
+   one touch form (selects, >=44px targets) instead of a
+   prompt() chain. Safe-area padding keeps the card clear
+   of notch/home bar; the card scrolls internally when the
+   viewport is short (landscape phones). */
+#conduit-editor .ed-publish-modal,
+#conduit-editor .ed-module-modal {
   position: absolute;
   inset: 0;
   z-index: 6;
@@ -195,14 +201,26 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px;
+  padding: calc(12px + env(safe-area-inset-top, 0px))
+    calc(12px + env(safe-area-inset-right, 0px))
+    calc(12px + env(safe-area-inset-bottom, 0px))
+    calc(12px + env(safe-area-inset-left, 0px));
   box-sizing: border-box;
 }
 
-#conduit-editor .ed-publish-modal[hidden] { display: none; }
+#conduit-editor .ed-publish-modal[hidden],
+#conduit-editor .ed-module-modal[hidden] { display: none; }
 
-#conduit-editor .ed-publish-card {
+#conduit-editor .ed-publish-card,
+#conduit-editor .ed-module-card {
   width: min(420px, 94vw);
+  max-height: 100%;
+  max-height: calc(100dvh - 24px
+    - env(safe-area-inset-top, 0px)
+    - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   background: #1a1a28;
   border: 2px solid #66ffee;
   border-radius: 14px;
@@ -213,7 +231,8 @@
   box-sizing: border-box;
 }
 
-#conduit-editor .ed-publish-card label {
+#conduit-editor .ed-publish-card label,
+#conduit-editor .ed-module-card label {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -221,7 +240,9 @@
   color: #bbb;
 }
 
-#conduit-editor .ed-publish-card input {
+#conduit-editor .ed-publish-card input,
+#conduit-editor .ed-module-card input,
+#conduit-editor .ed-module-card select {
   min-height: 48px;
   padding: 8px 12px;
   font-size: 16px;
@@ -232,6 +253,13 @@
   box-sizing: border-box;
   width: 100%;
 }
+
+#conduit-editor .ed-module-card select { min-height: 48px; }
+#conduit-editor .ed-module-size {
+  display: flex;
+  gap: 8px;
+}
+#conduit-editor .ed-module-size label { flex: 1 1 0; min-width: 0; }
 
 #conduit-editor .ed-publish-status {
   font-size: 14px;
@@ -469,5 +497,15 @@
   }
   #conduit-editor.ed-rows-open .ed-telegraph-row:not([hidden]) {
     display: flex;
+  }
+  /* Armed-template detail can run long (co-op solo/co-op
+     terms): cap it and scroll internally in short
+     landscape so expanding the rows never starves the
+     canvas. */
+  #conduit-editor .ed-template-detail {
+    max-height: min(28dvh, 120px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
   }
 }

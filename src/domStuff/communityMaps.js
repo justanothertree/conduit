@@ -160,10 +160,16 @@ async function api(path, options = {}) {
         if (data && typeof data.code === 'string') err.code = data.code;
         throw err;
     }
-    // Every endpoint answers with a JSON object. A 200 that isn't
-    // one (captive-portal/proxy HTML, truncated body) would otherwise
-    // reach destructuring callers as null and surface as a raw
-    // TypeError instead of a message they know how to show.
+    // DELETE /api/maps/:code answers a bare 204 (soft-hide, no
+    // body) — that IS success. Without this, deleting your own map
+    // hid it server-side, then threw "unexpected response" here:
+    // the row stayed, the token stayed, and a retry 404'd because
+    // the map was already hidden.
+    if (res.status === 204) return {};
+    // Every other endpoint answers with a JSON object. A 200 that
+    // isn't one (captive-portal/proxy HTML, truncated body) would
+    // otherwise reach destructuring callers as null and surface as
+    // a raw TypeError instead of a message they know how to show.
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
         throw new Error('The map server sent an unexpected response. '
             + 'Try again in a bit.');
@@ -665,8 +671,13 @@ export function openCommunityMaps(openerOverride) {
             titleLine.textContent = 'Loading…';
             try {
                 const data = await fetchMap(entry.code);
+                // Panel closed while loading = intent withdrawn;
+                // don't yank the player into the map anyway (same
+                // isConnected guard load()/search() already use).
+                if (!root.isConnected) return;
                 playCommunityMap(entry.code, data);
             } catch (err) {
+                if (!root.isConnected) return;
                 main.disabled = false;
                 titleLine.textContent = String(entry?.title ?? 'Untitled');
                 showError(err.message);
@@ -690,8 +701,10 @@ export function openCommunityMaps(openerOverride) {
             timesBox.replaceChildren(note('Loading times…'));
             try {
                 const { times } = await fetchTimes(entry.code);
+                if (!root.isConnected) return;
                 timesBox.replaceChildren(timesList(times));
             } catch (err) {
+                if (!root.isConnected) return;
                 timesBox.replaceChildren(note(err.message, true));
             }
         });
@@ -700,6 +713,7 @@ export function openCommunityMaps(openerOverride) {
             const delBtn = el('button', 'cm-row-delete', 'Delete');
             delBtn.type = 'button';
             let armed = false;
+            let delError = null;
             delBtn.addEventListener('click', async () => {
                 if (!armed) {
                     armed = true;
@@ -709,12 +723,18 @@ export function openCommunityMaps(openerOverride) {
                 delBtn.disabled = true;
                 try {
                     await deleteMap(entry.code);
+                    if (!root.isConnected) return;
                     row.replaceChildren(note('Map removed.'));
                 } catch (err) {
+                    if (!root.isConnected) return;
                     delBtn.disabled = false;
                     armed = false;
                     delBtn.textContent = 'Delete';
-                    row.appendChild(note(err.message, true));
+                    // Replace, never stack: each retry used to append
+                    // another error note under the row.
+                    delError?.remove();
+                    delError = note(err.message, true);
+                    row.appendChild(delError);
                 }
             });
             row.appendChild(delBtn);

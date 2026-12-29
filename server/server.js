@@ -535,11 +535,16 @@ io.on('connection', (socket) => {
     moonhalo: ['haloId', 'angle', 'radius', 'moons',
       'durMs'],
     moonhaloExpire: ['haloId', 'reason'],
+    lanternsentry: ['sentryId', 'x', 'y', 'radius', 'durMs'],
+    lanternsentryShot: ['from', 'to'],
+    lanternsentryExpire: ['sentryId', 'reason'],
+    starlingLock: ['marks'],
+    starlingVolley: ['shards'],
   };
 
   // Milestone A fix 10: the newer weapon payloads (Voltaic
   // Coil, Echo Mortar, Cinder Scatter, Snare Bloom, Gale
-  // Fan, Moon Halo) are
+  // Fan, Moon Halo, Lantern Sentry, Starling Volley) are
   // validated + clamped server-side, mirroring the receiving
   // client's caps in NetworkManager.js, instead of relaying
   // unbounded arrays/strings/numbers to every guest. Returns
@@ -679,6 +684,48 @@ io.on('connection', (socket) => {
               reason: p.reason }
           : null;
       }
+      case 'lanternsentry': {
+        if (!atkId(p.sentryId) || !Number.isFinite(p.x)
+          || !Number.isFinite(p.y)
+          || !Number.isFinite(p.radius)
+          || !Number.isFinite(p.durMs)) return null;
+        return { kind: p.kind, sentryId: p.sentryId,
+          x: clampNum(p.x, -20000, 20000),
+          y: clampNum(p.y, -20000, 20000),
+          radius: clampNum(p.radius, 80, 520),
+          durMs: clampNum(p.durMs, 100, 20000) };
+      }
+      case 'lanternsentryShot': {
+        const from = atkPoint(p.from);
+        const to = atkPoint(p.to);
+        return from && to
+          ? { kind: p.kind, from, to } : null;
+      }
+      case 'lanternsentryExpire': {
+        const reasons = ['expired', 'unequip'];
+        return atkId(p.sentryId) && reasons.includes(p.reason)
+          ? { kind: p.kind, sentryId: p.sentryId,
+              reason: p.reason }
+          : null;
+      }
+      case 'starlingLock': {
+        if (!Array.isArray(p.marks)) return null;
+        const marks = p.marks.slice(0, 5)
+          .map((m) => atkPoint(m));
+        if (marks.some((m) => !m)) return null;
+        return { kind: p.kind, marks };
+      }
+      case 'starlingVolley': {
+        if (!Array.isArray(p.shards)
+          || p.shards.length < 1) return null;
+        const shards = p.shards.slice(0, 5).map((sh) => {
+          const from = sh && atkPoint(sh.from);
+          const to = sh && atkPoint(sh.to);
+          return from && to ? { from, to } : null;
+        });
+        if (shards.some((sh) => !sh)) return null;
+        return { kind: p.kind, shards };
+      }
       default:
         return undefined; // not a new kind: field-pick path
     }
@@ -730,9 +777,9 @@ io.on('connection', (socket) => {
   // Enemy types allowed to carry constructs rows (see below).
   const CONSTRUCT_TYPES = new Set(['boss4', 'boss5', 'boss6', 'boss7', 'boss8',
     'boss9', 'boss10', 'boss11', 'boss12', 'boss13', 'boss14', 'percher',
-    'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam', 'boss22', 'clapper', 'boss23', 'mirrorling', 'boss24', 'latch', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'boss31', 'boss32', 'boss33', 'boss34', 'boss35', 'boss36', 'kite', 'anvil', 'metronome', 'prism', 'urchin', 'gimbal', 'plumb', 'trestle', 'abacus']);
+    'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam', 'boss22', 'clapper', 'boss23', 'mirrorling', 'boss24', 'latch', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'boss31', 'boss32', 'boss33', 'boss34', 'boss35', 'boss36', 'boss37', 'boss38', 'boss39', 'kite', 'anvil', 'metronome', 'prism', 'urchin', 'gimbal', 'plumb', 'trestle', 'abacus', 'pennant', 'sluice', 'trowel', 'kiln']);
   // Highest row state per type (default 0-2); mirrors NetworkManager.
-  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2, boss22: 1, clapper: 4, boss23: 1, mirrorling: 2, boss24: 1, latch: 2, boss25: 1, boss26: 1, boss27: 1, boss28: 1, boss29: 1, boss30: 1, boss31: 1, boss32: 1, boss33: 1, boss34: 1, boss35: 1, boss36: 1, kite: 2, anvil: 2, metronome: 2, prism: 2, urchin: 2, gimbal: 2, plumb: 2, trestle: 2, abacus: 2 };
+  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2, boss22: 1, clapper: 4, boss23: 1, mirrorling: 2, boss24: 1, latch: 2, boss25: 1, boss26: 1, boss27: 1, boss28: 1, boss29: 1, boss30: 1, boss31: 1, boss32: 1, boss33: 1, boss34: 1, boss35: 1, boss36: 1, boss37: 1, boss38: 1, boss39: 1, kite: 2, anvil: 2, metronome: 2, prism: 2, urchin: 2, gimbal: 2, plumb: 2, trestle: 2, abacus: 2, pennant: 2, sluice: 2, trowel: 2, kiln: 2 };
   const ENEMY_STATE_FIELDS = ['netId', 'type', 'x', 'y', 'vx', 'vy', 'hp', 'alive',
     'dir', 'flip', 'solid', 'shieldDown', 'tele', 'constructs', 'surge'];
   // Encounter-module snapshot (puzzle row field m, Milestone B):
@@ -743,7 +790,8 @@ io.on('connection', (socket) => {
   // stripped, malformed snapshots dropped (the row still flows).
   const MODULE_KEYS = new Set(['twinBells', 'crossfirePlates',
     'lanternEscort', 'dividedChoir', 'torchRelay',
-    'wardSiege', 'mirrorHunt', 'boss']);
+    'wardSiege', 'mirrorHunt', 'signalPlates', 'vaultRelay',
+    'boss']);
   const MODULE_ROLE_KEYS = new Set(['west', 'east', 'escort',
     'guard', 'warden', 'hunter']);
   const clampModuleNum = (v, max) => (Number.isFinite(v)
@@ -777,6 +825,7 @@ io.on('connection', (socket) => {
     out.windowMs = m.windowMs == null
       ? null : clampModuleNum(m.windowMs, 3600000);
     out.shielded = m.shielded === true;
+    out.lit = ['west', 'east'].includes(m.lit) ? m.lit : null;
     out.charge = clampModuleNum(m.charge, 100);
     out.progress = clampModuleNum(m.progress, 1);
     out.seq = Math.floor(clampModuleNum(m.seq, 1e9));
@@ -943,12 +992,19 @@ io.on('connection', (socket) => {
     // crumble floors): capped, id/kind/state checked, junk dropped.
     const puzzle = [];
     if (Array.isArray(payload.puzzle)) {
+      // Module rows carry the rich snapshot (m) and a legal
+      // map holds at most 4 modules: cap module rows at
+      // 4/packet so a forged host cannot stuff 128 rich
+      // snapshots into every ~12Hz packet. Other puzzle
+      // rows keep their existing 128-row packet limit.
+      let moduleRows = 0;
       for (const row of payload.puzzle.slice(0, 128)) {
         if (!row || typeof row !== 'object') continue;
         if (typeof row.id !== 'string' || row.id.length > 48
           || !/^(switch|plate|door|key|crumble|spawner|ambush|encounter|module):-?\d+:-?\d+$/.test(row.id)) continue;
         if (!row.id.startsWith(row.kind + ':')) continue;
         if (!Number.isInteger(row.state) || row.state < 0 || row.state > 2) continue;
+        if (row.kind === 'module' && ++moduleRows > 4) continue;
         const out = { id: row.id, kind: row.kind, state: row.state };
         // Timed-switch remaining ms (guests mirror the countdown);
         // encounter wave index rides in t too.
@@ -1273,10 +1329,10 @@ io.on('connection', (socket) => {
   const arenaNum = (v, max) => (Number.isFinite(v)
     ? Math.max(0, Math.min(Math.round(v), max)) : null);
   const arenaOrder = (v) => {
-    if (!Array.isArray(v) || v.length < 1 || v.length > 24) return null;
+    if (!Array.isArray(v) || v.length < 1 || v.length > 27) return null; // roster 27
     const out = [];
     for (const n of v) {
-      if (!Number.isInteger(n) || n < 0 || n > 23) return null;
+      if (!Number.isInteger(n) || n < 0 || n > 26) return null;
       if (out.includes(n)) return null;
       out.push(n);
     }
@@ -1318,7 +1374,7 @@ io.on('connection', (socket) => {
       coopScaled: v.coopScaled === true };
   };
   const arenaSplits = (v) => {
-    if (!Array.isArray(v) || v.length > 24) return null;
+    if (!Array.isArray(v) || v.length > 27) return null; // roster 27 splits
     const out = [];
     for (const sp of v) {
       const label = arenaStr(sp?.label ?? '', 48);
@@ -1330,7 +1386,8 @@ io.on('connection', (socket) => {
   };
   const ARENA_COOP_KEYS = new Set(['twinBells',
     'crossfirePlates', 'lanternEscort', 'dividedChoir',
-    'torchRelay', 'wardSiege', 'mirrorHunt']);
+    'torchRelay', 'wardSiege', 'mirrorHunt',
+    'signalPlates', 'vaultRelay']);
   const ARENA_COOP_ROLES = new Set(['west', 'east',
     'escort', 'guard', 'warden', 'hunter']);
   const arenaCoopSnapshot = (v) => {
@@ -1431,6 +1488,7 @@ io.on('connection', (socket) => {
       windowMs: windowMs === null
         ? null : Math.round(windowMs),
       shielded: v.shielded === true,
+      lit: ['west', 'east'].includes(v.lit) ? v.lit : null,
       charge: Math.round(charge), progress,
       seq: Math.floor(num(v.seq, 1e9) ?? 0),
       roles: { host: v.roles.host, guest: v.roles.guest },

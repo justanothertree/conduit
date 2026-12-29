@@ -72,7 +72,7 @@ export default class Boss31 extends RectBoss {
     }
     drawSafeMarks(g, h, telegraph) {
         const r = this.columnRect(h.code % 5);
-        g.lineStyle(5, 0x4ade80, telegraph ? 0.95 : 0.7).strokeRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+        g.lineStyle(7, 0x4ade80, telegraph ? 0.98 : 0.75) // B polish: safe lane reads at 360px.strokeRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
         const cx = (r.x0 + r.x1) / 2, cy = this.groundTop - 90;
         g.lineStyle(6, 0x4ade80, 0.95);
         g.lineBetween(cx, cy - 34, cx, cy + 34);

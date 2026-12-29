@@ -1,7 +1,8 @@
 // weaponTextures.js — generated silhouettes for the Pillar 1/2
 // weapons (Prism Lance, Returning Chakram, Voltaic Coil, Echo
 // Mortar), Milestone 2 (Cinder Scatter, Snare Bloom) and
-// Milestone D (Gale Fan, Moon Halo).
+// Milestone D (Gale Fan, Moon Halo) and Milestone C
+// (Lantern Sentry, Starling Volley).
 // Same pattern as the
 // boss textures (enemyCinder.ensureTextures): drawn once with
 // Graphics, no new asset files. playerUI.setWeaponIcon reads
@@ -201,6 +202,44 @@ export function ensureWeaponTextures(scene) {
             g.fillStyle(0x1e293b, 1);
             g.fillCircle(x - Math.cos(a) * 6,
                 y - Math.sin(a) * 6, 10);
+        }
+    });
+
+    // Lantern Sentry icon: a lit lantern on a post inside its
+    // range ring — a placed firing position, not a held weapon.
+    make('lanternsentryicon', 96, (g, c) => {
+        g.lineStyle(3, 0xfbbf24, 0.55);
+        g.strokeCircle(c, c, 40);
+        g.fillStyle(0x44403c, 1);
+        g.fillRect(c - 3, 52, 6, 30);
+        g.fillTriangle(c - 15, 86, c + 15, 86, c, 68);
+        g.fillStyle(0x78350f, 1);
+        g.fillRect(c - 14, 28, 28, 30);
+        g.fillStyle(0xfde68a, 1);
+        g.fillCircle(c, 43, 10);
+        g.fillStyle(0xffffff, 1);
+        g.fillCircle(c, 43, 4);
+        g.fillStyle(0xf59e0b, 1);
+        g.fillTriangle(c - 17, 28, c + 17, 28, c, 12);
+    });
+    // Starling Volley icon: three shard-birds converging on a
+    // lock ring — painted marks, then the flock.
+    make('starlingvolleyicon', 96, (g, c) => {
+        g.lineStyle(3, 0xa5b4fc, 0.9);
+        g.strokeCircle(68, 48, 17);
+        g.fillStyle(0xa5b4fc, 1);
+        g.fillCircle(68, 48, 4);
+        for (const [x, y, a] of [[18, 24, 0.45], [12, 48, 0],
+            [18, 72, -0.45]]) {
+            g.fillStyle(0xe0e7ff, 1);
+            g.fillTriangle(
+                x + Math.cos(a) * 15, y + Math.sin(a) * 15,
+                x + Math.cos(a + 2.5) * 10,
+                y + Math.sin(a + 2.5) * 10,
+                x + Math.cos(a - 2.5) * 10,
+                y + Math.sin(a - 2.5) * 10);
+            g.lineStyle(2, 0xa5b4fc, 0.5);
+            g.lineBetween(x + 14, y, 54, 48);
         }
     });
 }

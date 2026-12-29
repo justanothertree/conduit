@@ -210,7 +210,7 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         if (lvl <= 0) return;
         if (this.name !== 'boss' && this.name !== 'boss2' && this.name !== 'boss3' && this.name !== 'boss4'
             && this.name !== 'boss5' && this.name !== 'boss6' && this.name !== 'boss7' && this.name !== 'boss8'
-            && this.name !== 'boss9' && this.name !== 'boss10' && this.name !== 'boss11' && this.name !== 'boss12' && this.name !== 'boss13' && this.name !== 'boss14' && this.name !== 'boss15' && this.name !== 'boss16' && this.name !== 'boss17' && this.name !== 'boss18' && this.name !== 'boss19' && this.name !== 'boss20' && this.name !== 'boss21' && this.name !== 'boss22' && this.name !== 'boss23' && this.name !== 'boss24' && this.name !== 'boss25' && this.name !== 'boss26' && this.name !== 'boss27' && this.name !== 'boss28' && this.name !== 'boss29' && this.name !== 'boss30' && this.name !== 'boss31' && this.name !== 'boss32' && this.name !== 'boss33' && this.name !== 'boss34' && this.name !== 'boss35' && this.name !== 'boss36'
+            && this.name !== 'boss9' && this.name !== 'boss10' && this.name !== 'boss11' && this.name !== 'boss12' && this.name !== 'boss13' && this.name !== 'boss14' && this.name !== 'boss15' && this.name !== 'boss16' && this.name !== 'boss17' && this.name !== 'boss18' && this.name !== 'boss19' && this.name !== 'boss20' && this.name !== 'boss21' && this.name !== 'boss22' && this.name !== 'boss23' && this.name !== 'boss24' && this.name !== 'boss25' && this.name !== 'boss26' && this.name !== 'boss27' && this.name !== 'boss28' && this.name !== 'boss29' && this.name !== 'boss30' && this.name !== 'boss31' && this.name !== 'boss32' && this.name !== 'boss33' && this.name !== 'boss34' && this.name !== 'boss35' && this.name !== 'boss36' && this.name !== 'boss37' && this.name !== 'boss38' && this.name !== 'boss39'
             && this.name !== 'miniboss') return;
         const player = this.player;
         const now = this.scene?.time?.now ?? 0;
@@ -568,6 +568,15 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
         // wherever the previous life ended.
         this._netDeathSent = false;
         this._rematchArmed = false;
+        // Pooled reuse starts un-owned; a module spawn stamps
+        // _moduleOwned after activate (puzzlePieces). Also
+        // restore any module shield wrapper (Divided Choir)
+        // so this life is never gated by a stale closure.
+        this._moduleOwned = false;
+        if (this._moduleOrigTakeDamage) {
+            this.TakeDamage = this._moduleOrigTakeDamage;
+            this._moduleOrigTakeDamage = null;
+        }
         // Bestiary per-life tracking (Pillar 5): a pooled reuse
         // is a new life — kill not yet counted, no fight clock,
         // no hit taken. The Arena may stamp the fight clock at
@@ -1333,6 +1342,12 @@ export default class BaseEnemy extends Phaser.Physics.Arcade.Sprite {
     armBossRematch(spawnFn) {
         // Arena scene sequences its own spawns; no rematch trigger.
         if (this.scene.bossArena) return;
+        // Module-owned bosses (spawnCoopModule): the module
+        // owns retry/respawn — a rematch trigger would
+        // respawn the boss outside the module's lock/state.
+        if (this._moduleOwned
+            || (typeof this.netId === 'string'
+                && this.netId.startsWith('module:'))) return;
         if (this.scene.network?.isHost() !== false) {
             this.armRematchTrigger(this.homeX, this.homeY, spawnFn);
         }

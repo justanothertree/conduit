@@ -121,10 +121,10 @@ check('no scene: active (boss-card roll path)', R.relicCardLuck() === 0
 // --- every relic def is movement-free by construction ---
 check('no relic carries movement fields', R.RELICS.every((r) =>
     !('speed' in r) && !('jump' in r) && !('dash' in r) && !('gravity' in r)));
-check('22 relics, unique keys/flags',
-    R.RELICS.length === 22
-    && new Set(R.RELICS.map((r) => r.key)).size === 22
-    && new Set(R.RELICS.map((r) => r.flag)).size === 22);
+check('26 relics, unique keys/flags',
+    R.RELICS.length === 26
+    && new Set(R.RELICS.map((r) => r.key)).size === 26
+    && new Set(R.RELICS.map((r) => r.flag)).size === 26);
 // Pillar 2 trigger relics: Arena/Wave milestone grants, no
 // passive multipliers (cap untouched), claim text for the panel.
 loadSave(base());
@@ -234,17 +234,31 @@ check('campaign scene still active after daily check',
     check('synergy: no relics, no cap claim',
         !synergyCallouts({ left: 'sword', right: 'whip' })
             .some((l) => l.includes('x1.21')));
-    // Weapon count verdict (Milestone D): 12 equippable
-    // left/right weapons; the Aura Zap is a separate aura
-    // slot, never in WEAPON_DEFS — 13 weapon systems total.
-    // The old 10-vs-11 ambiguity was 10 equippable + zap.
-    check('weapon defs include gale + halo (12 weapons)',
-        WEAPON_DEFS.length === 12
+    // Weapon count: 14 equippable left/right weapons since
+    // Milestone C (Lantern Sentry + Starling Volley); the
+    // Aura Zap is a separate aura slot, never in
+    // WEAPON_DEFS — 15 weapon systems total.
+    check('weapon defs include sentry + starling (14 weapons)',
+        WEAPON_DEFS.length === 14
         && WEAPON_DEFS.some((w) => w.key === 'galefan')
         && WEAPON_DEFS.some((w) => w.key === 'moonhalo')
+        && WEAPON_DEFS.some((w) => w.key === 'lanternsentry')
+        && WEAPON_DEFS.some((w) => w.key === 'starlingvolley')
         && !WEAPON_DEFS.some((w) => w.key === 'zap'));
-    check('curated pair synergies cover new weapons (41)',
-        SY.PAIR_SYNERGIES.length === 41
+    check('curated pair synergies cover new weapons (53)',
+        SY.PAIR_SYNERGIES.length === 53
+        && SY.pairSynergyFor('lanternsentry', 'starlingvolley').id
+            === 'lanternflock'
+        && SY.pairSynergyFor('voltaiccoil', 'lanternsentry').id
+            === 'wiredlantern'
+        && SY.pairSynergyFor('snarebloom', 'lanternsentry').id
+            === 'lanterngarden'
+        && SY.pairSynergyFor('galefan', 'starlingvolley').id
+            === 'galeflock'
+        && SY.pairSynergyFor('moonhalo', 'starlingvolley').id
+            === 'moonflock'
+        && SY.pairSynergyFor('chakram', 'starlingvolley').id
+            === 'returningflock'
         && SY.pairSynergyFor('cinderscatter', 'snarebloom').id
             === 'kindledsnare'
         && SY.pairSynergyFor('voltaiccoil', 'snarebloom').id
@@ -429,16 +443,24 @@ check('wave perks inert outside wave runs (relic cap intact)',
             && p.effect === 'heal'));
     const bell = SY.evaluatePlayerHit(SY.createProcEngine(),
         { now: 0, relicKeys: ['counterbell'] });
-    check('engine: counterbell stun-novas on player hit, 0 dmg',
-        bell.length === 1 && bell[0].effect === 'novaSelf'
+    // Milestone C rebalance: Counterbell was a strictly
+    // weaker Thornplate (same novaSelf shape, 0 dmg); it is
+    // now the defensive playerHit heal.
+    check('engine: counterbell heals on player hit (rebalanced)',
+        bell.length === 1 && bell[0].effect === 'heal'
         && bell[0].damage === 0);
     const anchored = SY.evaluateHit(SY.createProcEngine(), {
-        now: 0, source: 'sword', enemy: 'd', anchored: true,
-        left: 'voltaiccoil', right: 'sword',
-        relicKeys: ['groundingknot'] });
-    check('engine: grounding knot forces pulse on anchored hit',
+        now: 0, source: 'echomortar', enemy: 'd',
+        anchored: true, left: 'voltaiccoil',
+        right: 'echomortar', relicKeys: ['groundingknot'] });
+    // Milestone C rebalance: Grounding Knot duplicated the
+    // anchored pair synergies' coil pulse; now it refunds,
+    // so pairing it with a pulse/stun synergy pays out
+    // twice over (damage + support budgets).
+    check('engine: grounding knot refunds on anchored hit (rebalanced)',
         anchored.some((p) => p.id === 'groundingknot'
-            && p.effect === 'anchorPulse'));
+            && p.effect === 'refund' && p.damage === 0)
+        && anchored.some((p) => p.effect === 'anchorPulse'));
     check('engine: gale/halo secondary ticks never count/proc',
         SY.evaluateHit(SY.createProcEngine(), {
             now: 0, source: 'galefantick', enemy: 'd',
@@ -460,6 +482,87 @@ check('wave perks inert outside wave runs (relic cap intact)',
                 && def.money === undefined
                 && typeof def.claim === 'string';
         }));
+}
+
+
+// Milestone C relics: grants, flags, engine triggers.
+{
+    loadSave(base());
+    for (const [flag, key] of [['arenaWave30', 'lanternwick'],
+        ['arenaCustom12', 'starchart'],
+        ['arenaDailyClear', 'patientfuse'],
+        ['arenaModifierClear', 'twinledger']]) {
+        const def = R.grantRelicForFlag(flag);
+        check(`milestone C ${flag} grants ${key}`,
+            def?.key === key && R.ownsRelic(key)
+            && typeof def.claim === 'string'
+            && def.dmg === undefined && def.cd === undefined
+            && def.taken === undefined
+            && def.maxHp === undefined
+            && def.money === undefined);
+        check(`milestone C ${flag} re-grant is a no-op`,
+            R.grantRelicForFlag(flag) === null);
+    }
+    loadSave({ ...base(), flags: { arenaWave30: true,
+        arenaCustom12: true, arenaDailyClear: true,
+        arenaModifierClear: true } });
+    check('milestone C flags derive ownership after reload',
+        R.ownsRelic('lanternwick') && R.ownsRelic('starchart')
+        && R.ownsRelic('patientfuse')
+        && R.ownsRelic('twinledger'));
+    const kill = SY.evaluateHit(SY.createProcEngine(), {
+        now: 0, source: 'lanternsentry', enemy: 'd',
+        killed: true, left: 'lanternsentry',
+        right: 'starlingvolley', relicKeys: ['lanternwick'] });
+    check('engine: lantern wick refunds on kill (+ relight)',
+        kill.some((p) => p.id === 'lanternwick'
+            && p.effect === 'refund'));
+    const e = SY.createProcEngine();
+    SY.evaluateHit(e, { now: 0, source: 'starlingvolley',
+        enemy: 'd', left: 'starlingvolley', right: 'moonhalo',
+        relicKeys: ['starchart'] });
+    const alt = SY.evaluateHit(e, { now: 500,
+        source: 'moonhalo', enemy: 'd', left: 'starlingvolley',
+        right: 'moonhalo', relicKeys: ['starchart'] });
+    check('engine: star chart heals on alternating slots',
+        alt.some((p) => p.id === 'starchart'
+            && p.effect === 'heal'));
+    const fuse = SY.evaluatePlayerHit(SY.createProcEngine(),
+        { now: 0, relicKeys: ['patientfuse'] });
+    check('engine: patient fuse arcs on player hit',
+        fuse.length === 1 && fuse[0].effect === 'arc'
+        && fuse[0].damage === 3);
+    const e2 = SY.createProcEngine();
+    let procs = [];
+    for (let i = 0; i < 9; i++) {
+        procs = SY.evaluateHit(e2, {
+            now: i * 100, source: 'sword', enemy: 'd',
+            left: 'sword', right: 'whip',
+            relicKeys: ['twinledger'],
+        });
+    }
+    check('engine: twin ledger novas on 9th direct hit',
+        procs.some((p) => p.id === 'twinledger'
+            && p.effect === 'nova' && p.damage === 2));
+    check('engine: sentry/starling secondary ticks never proc',
+        SY.evaluateHit(SY.createProcEngine(), {
+            now: 0, source: 'lanternsentrytick', enemy: 'd',
+            killed: true, left: 'lanternsentry',
+            right: 'starlingvolley',
+            relicKeys: ['lanternwick'] }).length === 0
+        && SY.evaluateHit(SY.createProcEngine(), {
+            now: 0, source: 'starlingtick', enemy: 'd',
+            killed: true, left: 'lanternsentry',
+            right: 'starlingvolley',
+            relicKeys: ['lanternwick'] }).length === 0);
+    // Weapon+relic synergies for the new relics resolve.
+    const lines = synergyCallouts({ left: 'lanternsentry',
+        right: 'starlingvolley',
+        relicKeys: ['lanternwick', 'twinledger'] });
+    check('synergy: wick relight + ledger balance callouts',
+        lines.some((l) => l.includes('Wick Relight'))
+        && lines.some((l) => l.includes('Ledger Balance')),
+        lines.join(' | '));
 }
 
 // Run draft (Milestone 2): offers, exclusions, wave hand,
@@ -517,7 +620,7 @@ check('wave perks inert outside wave runs (relic cap intact)',
         && JSON.stringify(RD.sanitizeRunRelics('echobell'))
             === '[]');
     check('draft pool is trigger-only (no passive stacking)',
-        RD.TRIGGER_RELIC_KEYS.length === 12
+        RD.TRIGGER_RELIC_KEYS.length === 16
         && RD.TRIGGER_RELIC_KEYS.every((k) => {
             const def = R.RELICS.find((r) => r.key === k);
             return def && def.dmg === undefined

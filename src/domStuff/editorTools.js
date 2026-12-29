@@ -867,6 +867,164 @@ function buildEliteYard() {
     return s;
 }
 
+// Milestone B co-op templates: same clearance-clean geometry
+// as crossfire/torch stamps; signs name the split roles.
+function buildCoopSignalPlates() {
+    const s = stampBuilder(36, 15);
+    s.floor(0, 36);
+    coopLedges(s, 14);
+    s.step(13, 3, 12); s.step(20, 3, 12);
+    s.rect('walls', 34, 3, 1, 6);
+    s.obj('spawnCheckpoint', 2, 13, [s.prop('index', 'int', 0)]);
+    moduleObj(s, 18, 8, 'signalPlates', 'signal', 32, 12);
+    s.obj('spawnText', 6, 4, null, 0, 'WEST SIGNAL');
+    s.obj('spawnText', 29, 4, null, 0, 'EAST SIGNAL');
+    s.obj('spawnText', 18, 2, null, 0, 'ONLY THE LIT PLATE CHARGES');
+    s.obj('spawnDoor', 34, 13, [
+        s.prop('link', 'string', 'signal'), s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 18, 9, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [14, 18, 22]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
+function buildCoopVaultRelay() {
+    const s = stampBuilder(36, 15);
+    s.floor(0, 36);
+    coopLedges(s, 14);
+    s.step(13, 3, 12); s.step(20, 3, 12);
+    s.rect('walls', 34, 3, 1, 6);
+    s.obj('spawnCheckpoint', 2, 13, [s.prop('index', 'int', 0)]);
+    moduleObj(s, 18, 8, 'vaultRelay', 'vault', 32, 12);
+    s.obj('spawnText', 6, 4, null, 0, 'WEST VAULT');
+    s.obj('spawnText', 29, 4, null, 0, 'EAST VAULT');
+    s.obj('spawnText', 18, 2, null, 0,
+        'CARRY THE KEY — PARTNER RECEIVES');
+    s.obj('spawnDoor', 34, 13, [
+        s.prop('link', 'string', 'vault'), s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 18, 9, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [14, 18, 22]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
+// Milestone B enemy yard: pennant/sluice/trowel/kiln ambush,
+// same geometry as elite-yard.
+function buildKilnYard() {
+    const s = stampBuilder(32, 14);
+    s.floor(0, 32);
+    s.rect('walls', 0, 3, 1, 6); s.rect('walls', 31, 3, 1, 6);
+    s.rect('walls', 28, 3, 1, 6);
+    s.step(3, 3, 11);
+    s.slab(11, 7, 7);
+    s.rect('walls', 11, 8, 1, 5);
+    s.step(21, 3, 11);
+    s.obj('spawnCheckpoint', 2, 12, [s.prop('index', 'int', 0)]);
+    s.obj('spawnAmbushTrigger', 15, 9, [
+        s.prop('link', 'string', 'kilnyard'),
+        s.prop('width', 'int', 22), s.prop('height', 'int', 10)]);
+    s.obj('spawnPennant', 9, 10);
+    s.obj('spawnSluice', 14, 12);
+    s.obj('spawnTrowel', 19, 12);
+    s.obj('spawnKiln', 24, 12);
+    s.obj('spawnText', 15, 4, null, 0,
+        'KILN YARD — CLEAR ALL FOUR');
+    s.obj('spawnDoor', 28, 12, [
+        s.prop('link', 'string', 'kilnyard'), s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 14, 5, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [13, 15, 17]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
+// Milestone C templates: kiln-squad waves + mixed elite yard
+// (snap + kiln enemies together), and a two-module co-op
+// relay (Signal Plates into Vault Relay, each module wired
+// to its own exit door — module cap is 4, this uses 2).
+function buildKilnSquad() {
+    const s = stampBuilder(32, 15);
+    s.floor(0, 32);
+    s.rect('walls', 0, 3, 1, 6); s.rect('walls', 31, 3, 1, 6);
+    s.rect('walls', 30, 3, 1, 6);
+    s.step(2, 3, 12); s.step(5, 3, 10);
+    s.slab(8, 6, 8);
+    s.rect('walls', 8, 9, 1, 5);
+    s.slab(18, 6, 8);
+    s.rect('walls', 23, 9, 1, 5);
+    s.step(24, 3, 10); s.step(27, 3, 12);
+    s.obj('spawnCheckpoint', 1, 13, [s.prop('index', 'int', 0)]);
+    s.obj('spawnEncounterZone', 16, 9, [
+        s.prop('link', 'string', 'kilnsquad'),
+        s.prop('width', 'int', 24), s.prop('height', 'int', 10),
+        s.prop('waves', 'string',
+            'pennant:1,sluice:1;trowel:2;kiln:1,pennant:1')]);
+    s.obj('spawnText', 16, 4, null, 0,
+        'STAY GROUNDED — MIND THE SHELVES');
+    s.obj('spawnDoor', 30, 13, [
+        s.prop('link', 'string', 'kilnsquad'),
+        s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 16, 6, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [15, 16, 17]) s.obj('spawnCoin', x, 12);
+    return s;
+}
+
+function buildMixedEliteYard() {
+    // Elite-yard geometry (clearance-clean), snap + kiln
+    // enemies together in one ambush.
+    const s = stampBuilder(32, 14);
+    s.floor(0, 32);
+    s.rect('walls', 0, 3, 1, 6); s.rect('walls', 31, 3, 1, 6);
+    s.rect('walls', 28, 3, 1, 6); // barrier above the exit door
+    s.step(3, 3, 11);
+    s.slab(11, 7, 7);
+    s.rect('walls', 11, 8, 1, 5); // slab support
+    s.step(21, 3, 11);
+    s.obj('spawnCheckpoint', 2, 12, [s.prop('index', 'int', 0)]);
+    s.obj('spawnAmbushTrigger', 15, 9, [
+        s.prop('link', 'string', 'mixedyard'),
+        s.prop('width', 'int', 22), s.prop('height', 'int', 10)]);
+    s.obj('spawnGimbal', 7, 12);
+    s.obj('spawnPennant', 10, 10);
+    s.obj('spawnPlumb', 13, 12);
+    s.obj('spawnTrowel', 16, 12);
+    s.obj('spawnTrestle', 19, 12);
+    s.obj('spawnKiln', 25, 12);
+    s.obj('spawnText', 15, 4, null, 0,
+        'MIXED YARD — SNAP + KILN, CLEAR ALL SIX');
+    s.obj('spawnDoor', 28, 12, [
+        s.prop('link', 'string', 'mixedyard'),
+        s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 14, 5, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [13, 15, 17]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
+function buildCoopSignalVaultDuo() {
+    // Flat relay floor, full-height barriers over both
+    // doors so neither module can be skipped by jumping
+    // the door; each module's clear link drives its door.
+    const s = stampBuilder(72, 15);
+    s.floor(0, 72);
+    s.rect('walls', 33, 0, 1, 10); // barrier above door 1
+    s.rect('walls', 68, 0, 1, 10); // barrier above door 2
+    s.obj('spawnCheckpoint', 2, 13, [s.prop('index', 'int', 0)]);
+    moduleObj(s, 17, 8, 'signalPlates', 'signalduo', 32, 12);
+    moduleObj(s, 52, 8, 'vaultRelay', 'vaultduo', 32, 12);
+    s.obj('spawnText', 17, 2, null, 0,
+        'ONLY THE LIT PLATE CHARGES');
+    s.obj('spawnText', 52, 2, null, 0,
+        'CARRY THE KEY — PARTNER RECEIVES');
+    s.obj('spawnDoor', 33, 13, [
+        s.prop('link', 'string', 'signalduo'),
+        s.prop('height', 'int', 4)]);
+    s.obj('spawnDoor', 68, 13, [
+        s.prop('link', 'string', 'vaultduo'),
+        s.prop('height', 'int', 4)]);
+    s.obj('spawnCheckpoint', 36, 13,
+        [s.prop('index', 'int', 1)]);
+    s.obj('spawnShard', 52, 9, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [15, 19, 50, 54]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
+
 export const STAMPS = [
     { id: 'arena', label: 'Combat arena', kind: 'room',
         blurb: 'fight room with ledges + shard', build: buildArena },
@@ -953,6 +1111,56 @@ export const STAMPS = [
     { id: 'elite-yard', label: 'Elite yard', kind: 'encounter',
         blurb: 'ambush yard: gimbal + plumb + abacus + trestle, wired exit',
         build: buildEliteYard },
+    // Milestone B templates.
+    { id: 'coop-signal-plates', label: 'Co-op: Signal Plates',
+        kind: 'coop', encounter: 'signalPlates',
+        blurb: 'real module: one lit plate swaps sides, wired exit',
+        build: buildCoopSignalPlates },
+    { id: 'coop-vault-relay', label: 'Co-op: Vault Relay',
+        kind: 'coop', encounter: 'vaultRelay',
+        blurb: 'real module: carry the key, partner receives, wired exit',
+        build: buildCoopVaultRelay },
+    { id: 'boss-arena-turnstile', label: 'Boss arena: Turnstile',
+        kind: 'encounter',
+        blurb: 'wide Turnstile arena — corner blocks, safe cross lane',
+        build: () => buildBossArena('spawnBoss37', 'THE TURNSTILE') },
+    { id: 'boss-arena-combwright', label: 'Boss arena: Combwright',
+        kind: 'encounter',
+        blurb: 'wide Combwright arena — long/short teeth, short tooth safe',
+        build: () => buildBossArena('spawnBoss38', 'THE COMBWRIGHT') },
+    { id: 'boss-arena-aureole', label: 'Boss arena: Aureole',
+        kind: 'encounter',
+        blurb: 'wide Aureole arena — halo ring, inside or outside',
+        build: () => buildBossArena('spawnBoss39', 'THE AUREOLE') },
+    { id: 'boss-module-turnstile', label: 'Boss module: Turnstile',
+        kind: 'encounter',
+        blurb: 'real module: Turnstile fight, gates lock, wired exit',
+        build: () => buildBossModule('boss37', 'TURNSTILE MODULE') },
+    { id: 'boss-module-combwright', label: 'Boss module: Combwright',
+        kind: 'encounter',
+        blurb: 'real module: Combwright fight, gates lock, wired exit',
+        build: () => buildBossModule('boss38', 'COMBWRIGHT MODULE') },
+    { id: 'boss-module-aureole', label: 'Boss module: Aureole',
+        kind: 'encounter',
+        blurb: 'real module: Aureole fight, gates lock, wired exit',
+        build: () => buildBossModule('boss39', 'AUREOLE MODULE') },
+    { id: 'kiln-yard', label: 'Kiln yard', kind: 'encounter',
+        blurb: 'ambush yard: pennant + sluice + trowel + kiln, wired exit',
+        build: buildKilnYard },
+    // Milestone C templates.
+    { id: 'kiln-squad', label: 'Kiln squad waves',
+        kind: 'encounter',
+        blurb: 'locked arena, 3 waves of pennant/sluice/trowel/kiln, wired exit',
+        build: buildKilnSquad },
+    { id: 'mixed-elite-yard', label: 'Mixed elite yard',
+        kind: 'encounter',
+        blurb: 'ambush yard: snap + kiln elites together, wired exit',
+        build: buildMixedEliteYard },
+    { id: 'coop-signal-vault-duo',
+        label: 'Co-op: Signal → Vault duo', kind: 'coop',
+        encounter: 'signalPlates',
+        blurb: 'two real modules in sequence: Signal Plates, then Vault Relay, each wired',
+        build: buildCoopSignalVaultDuo },
 ];
 
 export function stampSpec(id) {
@@ -963,6 +1171,28 @@ export function stampSpec(id) {
         id, label: stamp.label, kind: stamp.kind,
         blurb: stamp.blurb, w, h, tiles, objects,
     };
+}
+
+// Why a 90° rotation is refused for this spec, or null.
+// Encounter modules must stay 12-40 tiles wide x 6-20 tall
+// (server mapValidation): rotating a 28x12 module template
+// swaps it to 12x28, which the server rejects at publish —
+// so the editor blocks the rotation up front with the
+// reason instead of placing an unpublishable map. Flips
+// and 180° keep the dims and stay allowed.
+export function moduleRotationBlock(spec) {
+    const mod = spec?.objects?.find(
+        (o) => o.name === 'spawnCoopModule');
+    if (!mod) return null;
+    const wp = mod.props
+        ? propOf({ properties: mod.props }, 'width') : null;
+    const hp = mod.props
+        ? propOf({ properties: mod.props }, 'height') : null;
+    const mw = Number.isFinite(wp?.value) ? wp.value : 28;
+    const mh = Number.isFinite(hp?.value) ? hp.value : 12;
+    return `can't rotate 90°: the encounter module would `
+        + `become ${mh}×${mw} tiles, but modules must be `
+        + '12–40 wide × 6–20 tall — flip it instead';
 }
 
 // Flip/rotate a template spec before placing (preview shows
@@ -977,7 +1207,14 @@ export function transformSpec(spec, transform = {}) {
     if (!spec) return null;
     const flipH = !!transform.flipH;
     const flipV = !!transform.flipV;
-    const rot = ((transform.rot | 0) % 4 + 4) % 4;
+    let rot = ((transform.rot | 0) % 4 + 4) % 4;
+    // Odd (90°/270°) rotation of a module-bearing spec is
+    // blocked (moduleRotationBlock): drop to the nearest
+    // even rotation so no caller can place invalid module
+    // dims, and flag it for the UI reason.
+    const rotationBlocked = rot % 2 === 1
+        ? moduleRotationBlock(spec) : null;
+    if (rotationBlocked) rot -= 1;
     let { w, h } = spec;
     let tiles = spec.tiles.map(([layer, x, y, gid]) => [layer, x, y, gid]);
     let objects = clone(spec.objects);
@@ -1037,7 +1274,8 @@ export function transformSpec(spec, transform = {}) {
         }
         [w, h] = [h, w];
     }
-    return { ...spec, w, h, tiles, objects };
+    return { ...spec, w, h, tiles, objects,
+        ...(rotationBlocked ? { rotationBlocked } : {}) };
 }
 
 // Place a template spec (built-in stamp or user template)
@@ -1536,7 +1774,7 @@ export const STUDIO_RACE_BANNED = new Set([
 export const MODULE_KEYS = [
     'twinBells', 'crossfirePlates', 'lanternEscort',
     'dividedChoir', 'torchRelay', 'wardSiege', 'mirrorHunt',
-    'boss',
+    'signalPlates', 'vaultRelay', 'boss',
 ];
 export const MODULE_BOSS_BEARING = new Set(['dividedChoir', 'boss']);
 export const MODULE_CAPS = { modules: 4, bossBearing: 2 };
@@ -1552,10 +1790,11 @@ export const WIRE_ENEMY_TYPES = [
     'tick', 'gloam', 'clapper', 'mirrorling', 'latch', 'sunman',
     'kite', 'anvil', 'metronome', 'prism', 'urchin',
     'gimbal', 'plumb', 'trestle', 'abacus',
+    'pennant', 'sluice', 'trowel', 'kiln',
 ];
 export const WIRE_BOSS_TYPES = [
     'boss', 'miniboss',
-    ...Array.from({ length: 35 }, (_, i) => `boss${i + 2}`),
+    ...Array.from({ length: 38 }, (_, i) => `boss${i + 2}`),
 ];
 const WIRE_ENEMY_SET = new Set(WIRE_ENEMY_TYPES);
 const WIRE_BOSS_SET = new Set(WIRE_BOSS_TYPES);

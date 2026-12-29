@@ -46,6 +46,9 @@ export const NON_TRIGGER_SOURCES = new Set([
     // nearest cone victim / one moon contact per 300ms is
     // the direct source (WeaponGaleFan/WeaponMoonHalo).
     'galefantick', 'moonhalotick',
+    // Lantern Sentry twin bolt / Starling extra shards:
+    // only the main bolt / first shard is direct.
+    'lanternsentrytick', 'starlingtick',
 ]);
 
 // Pair synergies. trigger 'alternate': hit the same enemy with
@@ -222,6 +225,55 @@ export const PAIR_SYNERGIES = [
       pair: ['shurikan', 'moonhalo'], trigger: 'alternate',
       effect: 'arc', damage: 3,
       desc: 'Alternating shurikan/halo hits drop a star on the nearest other enemy.' },
+    // --- Milestone C pairs (Lantern Sentry / Starling) ---
+    { id: 'lanternflock', name: 'Lantern Flock',
+      pair: ['lanternsentry', 'starlingvolley'],
+      trigger: 'alternate', effect: 'nova', damage: 3,
+      desc: 'Alternating sentry/starling hits burst a nova around the target.' },
+    { id: 'crossfirecross', name: 'Crossfire Cross',
+      pair: ['lanternsentry', 'sword'], trigger: 'alternate',
+      effect: 'damage', damage: 3,
+      desc: 'Alternating sentry/sword hits cross for bonus damage.' },
+    { id: 'wiredlantern', name: 'Wired Lantern',
+      pair: ['voltaiccoil', 'lanternsentry'],
+      trigger: 'anchored', effect: 'anchorPulse', damage: 3,
+      desc: 'Sentry bolts on an anchored enemy force an immediate coil pulse.' },
+    { id: 'lanterngarden', name: 'Lantern Garden',
+      pair: ['snarebloom', 'lanternsentry'],
+      trigger: 'alternate', effect: 'stun', damage: 0,
+      desc: 'Alternating snare/sentry hits still the target.' },
+    { id: 'mortarlantern', name: 'Mortar Lantern',
+      pair: ['echomortar', 'lanternsentry'],
+      trigger: 'alternate', effect: 'arc', damage: 3,
+      desc: 'Alternating mortar/sentry hits fling shrapnel at the nearest other enemy.' },
+    { id: 'halolantern', name: 'Halo Lantern',
+      pair: ['moonhalo', 'lanternsentry'],
+      trigger: 'alternate', effect: 'heal', damage: 0,
+      desc: 'Alternating halo/sentry hits restore 1 HP.' },
+    { id: 'starlingcross', name: 'Starling Cross',
+      pair: ['starlingvolley', 'sword'], trigger: 'alternate',
+      effect: 'damage', damage: 3,
+      desc: 'Alternating starling/sword hits cross for bonus damage.' },
+    { id: 'ionizedflock', name: 'Ionized Flock',
+      pair: ['voltaiccoil', 'starlingvolley'],
+      trigger: 'anchored', effect: 'nova', damage: 3,
+      desc: 'Starling shards on an anchored enemy ionize the air: shock nova.' },
+    { id: 'prismflock', name: 'Prism Flock',
+      pair: ['prismlance', 'starlingvolley'],
+      trigger: 'alternate', effect: 'damage', damage: 3,
+      desc: 'Alternating lance/starling hits refract for bonus damage.' },
+    { id: 'galeflock', name: 'Gale Flock',
+      pair: ['galefan', 'starlingvolley'],
+      trigger: 'alternate', effect: 'refund', damage: 0,
+      desc: "Alternating fan/starling hits refund the other slot's cooldown." },
+    { id: 'moonflock', name: 'Moon Flock',
+      pair: ['moonhalo', 'starlingvolley'],
+      trigger: 'alternate', effect: 'arc', damage: 3,
+      desc: 'Alternating halo/starling hits drop a star on the nearest other enemy.' },
+    { id: 'returningflock', name: 'Returning Flock',
+      pair: ['chakram', 'starlingvolley'],
+      trigger: 'alternate', effect: 'refund', damage: 0,
+      desc: "Alternating chakram/starling hits refund the other slot's cooldown." },
 ];
 
 // Fallback for any other distinct pair, and for double-slotting
@@ -245,15 +297,16 @@ export const DOUBLE_SYNERGY = {
 export const RELIC_SYNERGIES = [
     { id: 'lensfocus', name: 'Lens Focus', relic: 'sniperlens',
       weapons: ['prismlance', 'voltaiccoil', 'echomortar',
-        'galefan', 'moonhalo'],
+        'galefan', 'moonhalo', 'lanternsentry',
+        'starlingvolley'],
       trigger: 'count', count: 4, effect: 'damage', damage: 3,
-      desc: 'Sniper Lens: every 4th Lance/Coil/Mortar/Fan/Halo hit focuses for bonus damage.' },
+      desc: 'Sniper Lens: every 4th Lance/Coil/Mortar/Fan/Halo/Sentry/Starling hit focuses for bonus damage.' },
     { id: 'gearcycle', name: 'Gear Cycle', relic: 'sentinelgear',
       weapons: ['chakram', 'voltaiccoil', 'echomortar',
         'cinderscatter', 'snarebloom', 'galefan',
-        'moonhalo'],
+        'moonhalo', 'lanternsentry', 'starlingvolley'],
       trigger: 'count', count: 5, effect: 'refund', damage: 0,
-      desc: "Sentinel Gear: every 5th Chakram/Coil/Mortar/Scatter/Snare/Fan/Halo hit refunds the other slot's cooldown." },
+      desc: "Sentinel Gear: every 5th Chakram/Coil/Mortar/Scatter/Snare/Fan/Halo/Sentry/Starling hit refunds the other slot's cooldown." },
     { id: 'floodcurrent', name: 'Flood Current',
       relic: 'floodwardenseal',
       weapons: ['voltaiccoil', 'echomortar'],
@@ -318,6 +371,27 @@ export const RELIC_SYNERGIES = [
       weapons: ['voltaiccoil', 'moonhalo'],
       trigger: 'kill', effect: 'arc', damage: 3,
       desc: 'Grounding Knot: coil/halo kills arc to the nearest other enemy.' },
+    // --- Milestone C weapon+relic synergies ---
+    { id: 'wickrelight', name: 'Wick Relight',
+      relic: 'lanternwick',
+      weapons: ['lanternsentry', 'starlingvolley'],
+      trigger: 'count', count: 5, effect: 'refund', damage: 0,
+      desc: "Lantern Wick: every 5th sentry/starling hit refunds the other slot's cooldown." },
+    { id: 'chartedflock', name: 'Charted Flock',
+      relic: 'starchart',
+      weapons: ['starlingvolley', 'moonhalo'],
+      trigger: 'count', count: 5, effect: 'arc', damage: 3,
+      desc: 'Star Chart: every 5th starling/halo hit arcs to the nearest other enemy.' },
+    { id: 'fusewire', name: 'Fuse Wire',
+      relic: 'patientfuse',
+      weapons: ['lanternsentry', 'voltaiccoil'],
+      trigger: 'kill', effect: 'arc', damage: 3,
+      desc: 'Patient Fuse: sentry/coil kills arc to the nearest other enemy.' },
+    { id: 'ledgerbalance', name: 'Ledger Balance',
+      relic: 'twinledger',
+      weapons: ['lanternsentry', 'starlingvolley'],
+      trigger: 'alternate', effect: 'damage', damage: 2,
+      desc: 'Twin Ledger: alternating sentry/starling hits balance the books for bonus damage.' },
 ];
 
 // Trigger relics (defs in relics.js; proc logic here so the
@@ -365,14 +439,42 @@ export const RELIC_TRIGGERS = [
       relic: 'haloreliquary', trigger: 'kill',
       effect: 'nova', damage: 2,
       desc: 'Kills burst a nova around the corpse.' },
+    // Milestone C rebalance (provisional): Counterbell was
+    // a strictly-weaker Thornplate (same playerHit novaSelf,
+    // no damage); it now heals instead — the defensive
+    // playerHit relic, distinct from thorn damage / riposte
+    // refund / patient-fuse arc.
     { id: 'counterbell', name: 'Counterbell',
       relic: 'counterbell', trigger: 'playerHit',
-      effect: 'novaSelf', damage: 0,
-      desc: 'Taking a hit rings a stun nova around you (no damage).' },
+      effect: 'heal', damage: 0,
+      desc: 'Taking a hit restores 1 HP (shared support budget).' },
+    // Milestone C rebalance (provisional): Grounding Knot
+    // duplicated the anchored pair synergies' coil pulse
+    // (Storm Barrage / Wired Garden / Lunar Conduit), and a
+    // stun would duplicate Grounding Rod; it now refunds
+    // the other slot instead, so pairing it with a pulse or
+    // stun synergy stacks two different payoffs.
     { id: 'groundingknot', name: 'Grounding Knot',
       relic: 'groundingknot', trigger: 'anchored',
-      effect: 'anchorPulse', damage: 3,
-      desc: 'Hits on a coil-anchored enemy force an immediate coil pulse.' },
+      effect: 'refund', damage: 0,
+      desc: "Hits on a coil-anchored enemy refund the other slot's cooldown." },
+    // --- Milestone C trigger relics (defs in relics.js) ---
+    { id: 'lanternwick', name: 'Lantern Wick',
+      relic: 'lanternwick', trigger: 'kill',
+      effect: 'refund', damage: 0,
+      desc: "Kills refund the other slot's cooldown." },
+    { id: 'starchart', name: 'Star Chart',
+      relic: 'starchart', trigger: 'alternate',
+      effect: 'heal', damage: 0,
+      desc: 'Alternating weapon slots on one enemy restores 1 HP.' },
+    { id: 'patientfuse', name: 'Patient Fuse',
+      relic: 'patientfuse', trigger: 'playerHit',
+      effect: 'arc', damage: 3,
+      desc: 'Taking a hit arcs lightning to the nearest enemy.' },
+    { id: 'twinledger', name: 'Twin Ledger',
+      relic: 'twinledger', trigger: 'count', count: 9,
+      effect: 'nova', damage: 2,
+      desc: 'Every 9th direct weapon hit balances a nova around the target.' },
 ];
 
 const pairKey = (a, b) => [a, b].sort().join('+');
@@ -553,8 +655,12 @@ const RELIC_GENERIC = {
     forkedtongue: 'Forked Tongue: every 8th direct hit forks to another enemy.',
     crosswindvane: 'Crosswind Vane: alternating slots arcs to another enemy.',
     haloreliquary: 'Halo Reliquary: kills burst a nova around the corpse.',
-    counterbell: 'Counterbell: taking a hit rings a stun nova around you.',
-    groundingknot: 'Grounding Knot: hits on an anchored enemy force a coil pulse.',
+    counterbell: 'Counterbell: taking a hit restores 1 HP.',
+    groundingknot: "Grounding Knot: hits on an anchored enemy refund the other slot.",
+    lanternwick: "Lantern Wick: kills refund the other slot's cooldown.",
+    starchart: 'Star Chart: alternating slots restores 1 HP.',
+    patientfuse: 'Patient Fuse: taking a hit arcs to the nearest enemy.',
+    twinledger: 'Twin Ledger: every 9th direct hit novas around the target.',
 };
 
 // synergyCallouts({ left, right, relicKeys }) -> string[]

@@ -75,7 +75,7 @@ export default class Boss32 extends RectBoss {
     drawHazardShape(g, r, telegraph, h) {
         super.drawHazardShape(g, r, telegraph, h);
         // Book-spine ticks so the band reads as a shelf.
-        g.lineStyle(4, telegraph ? 0xf59e0b : 0xffffff, 0.8);
+        g.lineStyle(6, telegraph ? 0xf59e0b : 0xffffff, 0.9); // B polish
         for (let x = r.x0 + 40; x < r.x1 - 20; x += 72) g.lineBetween(x, r.y0 + 8, x, r.y1 - 8);
     }
 }

@@ -34,6 +34,10 @@ export const WEAPON_DEFS = [
       desc: 'Hold to channel a wind cone; feather the heat' },
     { key: 'moonhalo', label: 'Moon Halo',
       desc: 'Orbiting moons — walk the ring onto the pack, tap to resize it' },
+    { key: 'lanternsentry', label: 'Lantern Sentry',
+      desc: 'Plant a lantern turret; fight from a second angle, recast to move it' },
+    { key: 'starlingvolley', label: 'Starling Volley',
+      desc: 'Hold to paint lock marks, release to loose homing shards' },
 ];
 export const weaponLabel = (key) =>
     WEAPON_DEFS.find((w) => w.key === key)?.label

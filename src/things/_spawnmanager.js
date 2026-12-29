@@ -56,6 +56,13 @@ import Gimbal from "./enemyGimbal.js"
 import Plumb from "./enemyPlumb.js"
 import Trestle from "./enemyTrestle.js"
 import Abacus from "./enemyAbacus.js"
+import Boss37 from "./enemyBoss37.js"
+import Boss38 from "./enemyBoss38.js"
+import Boss39 from "./enemyBoss39.js"
+import Pennant from "./enemyPennant.js"
+import Sluice from "./enemySluice.js"
+import Trowel from "./enemyTrowel.js"
+import Kiln from "./enemyKiln.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
 import Charger from "./enemyCharger.js"
@@ -190,6 +197,13 @@ const GROUP_DEFS = [
     ['plumbGroup', Plumb, {}, 'enemyHit', true, true],
     ['trestleGroup', Trestle, {}, 'enemyHit', true, true],
     ['abacusGroup', Abacus, {}, 'enemyHit', true, true],
+    ['boss37Group', Boss37, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss38Group', Boss38, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss39Group', Boss39, { allowGravity: false }, 'enemyHit', true, false],
+    ['pennantGroup', Pennant, { allowGravity: false }, 'enemyHit', true, true],
+    ['sluiceGroup', Sluice, {}, 'enemyHit', true, true],
+    ['trowelGroup', Trowel, {}, 'enemyHit', true, true],
+    ['kilnGroup', Kiln, {}, 'enemyHit', true, true],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
     ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
@@ -282,6 +296,13 @@ const REMOTE_SPAWNS = [
     ['plumb', 'spawnPlumb', true],
     ['trestle', 'spawnTrestle', true],
     ['abacus', 'spawnAbacus', true],
+    ['boss37', 'spawnBoss37', false],
+    ['boss38', 'spawnBoss38', false],
+    ['boss39', 'spawnBoss39', false],
+    ['pennant', 'spawnPennant', true],
+    ['sluice', 'spawnSluice', true],
+    ['trowel', 'spawnTrowel', true],
+    ['kiln', 'spawnKiln', true],
     ['miniboss', 'spawnMiniboss', false],
 ];
 
@@ -770,6 +791,18 @@ export default class SpawnManager {
     spawnBoss36(x, y, obj, isRemote = false, id = null) {
         return this._spawnBoss(this.boss36Group, 'boss36', x, y, obj, Boss36.MAX_HEALTH, 'boss36RewardPaid', isRemote, id);
     }
+    // The Turnstile (Boss Arena/editor: safe cross lane, no relic).
+    spawnBoss37(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss37Group, 'boss37', x, y, obj, Boss37.MAX_HEALTH, 'boss37RewardPaid', isRemote, id);
+    }
+    // The Combwright (Boss Arena/editor: long/short teeth, no relic).
+    spawnBoss38(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss38Group, 'boss38', x, y, obj, Boss38.MAX_HEALTH, 'boss38RewardPaid', isRemote, id);
+    }
+    // The Aureole (Boss Arena/editor: halo ring, no relic).
+    spawnBoss39(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss39Group, 'boss39', x, y, obj, Boss39.MAX_HEALTH, 'boss39RewardPaid', isRemote, id);
+    }
 
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —
     // bomb spreads, then aimed fans). A per-run set piece guarding the
@@ -1028,6 +1061,18 @@ export default class SpawnManager {
     }
     spawnAbacus(x, y, obj, health = 26, isRemote = false, id = null) {
         return this._spawnPooledFromProps(this.abacusGroup, Abacus, 'abacus', x, y, obj, health, isRemote, id);
+    }
+    spawnPennant(x, y, obj, health = 20, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.pennantGroup, Pennant, 'pennant', x, y, obj, health, isRemote, id);
+    }
+    spawnSluice(x, y, obj, health = 26, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.sluiceGroup, Sluice, 'sluice', x, y, obj, health, isRemote, id);
+    }
+    spawnTrowel(x, y, obj, health = 24, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.trowelGroup, Trowel, 'trowel', x, y, obj, health, isRemote, id);
+    }
+    spawnKiln(x, y, obj, health = 38, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.kilnGroup, Kiln, 'kiln', x, y, obj, health, isRemote, id);
     }
 
     // One swarmer, for the splitter's death split (see Splitter.die):

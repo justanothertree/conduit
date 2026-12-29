@@ -119,16 +119,17 @@ export const BIOMES = [
       'spawnUrchin'] },
   { id: 'rust', name: 'RUST BELT', gid: 212,
     enemies: ['spawnSpitter', 'spawnSplitter', 'spawnBomber',
-      'spawnTurret', 'spawnLatch', 'spawnPrism', 'spawnAbacus'] },
+      'spawnTurret', 'spawnLatch', 'spawnPrism', 'spawnAbacus',
+      'spawnSluice'] },
   { id: 'slate', name: 'SLATE PRESSURE', gid: 282,
     enemies: ['spawnHarrier', 'spawnAegis', 'spawnSpitter',
       'spawnTurret', 'spawnTick', 'spawnClapper',
-      'spawnKite', 'spawnMetronome', 'spawnPlumb'] },
+      'spawnKite', 'spawnMetronome', 'spawnPlumb', 'spawnTrowel'] },
   { id: 'ember', name: 'EMBER CROWN', gid: 186,
     enemies: ['spawnNeedler', 'spawnWisp', 'spawnAegis',
       'spawnHarrier', 'spawnSunman', 'spawnGloam',
       'spawnMirrorling', 'spawnAnvil', 'spawnUrchin',
-      'spawnGimbal', 'spawnTrestle'] },
+      'spawnGimbal', 'spawnTrestle', 'spawnPennant', 'spawnKiln'] },
 ];
 
 // Which biome a chunk row belongs to: rows band evenly across
@@ -154,7 +155,7 @@ export const PROC_ARCHETYPES = [
     biomeBands: [0, 0, 1, 1, 2, 2, 3, 3, 4, 4], accentGid: 282,
     ecosystem: ['spawnBat', 'spawnHarrier', 'spawnWisp',
       'spawnPercher', 'spawnNeedler', 'spawnKite',
-      'spawnPrism', 'spawnGimbal'],
+      'spawnPrism', 'spawnGimbal', 'spawnPennant'],
     ecosystemChance: 0.35, loops: 2, ambushes: 1, gates: 1,
     timed: 1, dualChance: 0.95,
     desc: 'Narrow 2-wide spire, ten short halls and constant '
@@ -163,7 +164,7 @@ export const PROC_ARCHETYPES = [
     biomeBands: [0, 1, 2, 3, 4], accentGid: null,
     ecosystem: ['spawnCharger', 'spawnSpitter', 'spawnTurret',
       'spawnLatch', 'spawnClapper', 'spawnUrchin',
-      'spawnMetronome', 'spawnAbacus'],
+      'spawnMetronome', 'spawnAbacus', 'spawnSluice'],
     ecosystemChance: 0.3, loops: 2, ambushes: 1, gates: 1,
     timed: 2, dualChance: 0.95,
     desc: 'Long serpentine halls, lane-pressure enemies and '
@@ -172,7 +173,7 @@ export const PROC_ARCHETYPES = [
     biomeBands: [1, 2, 3, 4], accentGid: 157,
     ecosystem: ['spawnAegis', 'spawnBellcrab', 'spawnStrider',
       'spawnCharger', 'spawnClapper', 'spawnAnvil',
-      'spawnTrestle'],
+      'spawnTrestle', 'spawnKiln'],
     ecosystemChance: 0.4, loops: 2, ambushes: 2, gates: 1,
     timed: 1, dualChance: 0.95,
     desc: 'Wide arena halls in stone trim, brute ecosystem, '
@@ -181,7 +182,7 @@ export const PROC_ARCHETYPES = [
     rows: 7, biomeBands: [0, 0, 1, 2, 3, 3, 4], accentGid: 212,
     ecosystem: ['spawnSplitter', 'spawnBomber', 'spawnSpool',
       'spawnMirrorling', 'spawnGloam', 'spawnSwarmer',
-      'spawnPrism', 'spawnKite', 'spawnPlumb'],
+      'spawnPrism', 'spawnKite', 'spawnPlumb', 'spawnTrowel'],
     ecosystemChance: 0.35, loops: 'all', ambushes: 1, gates: 2,
     timed: 1, dualChance: 0.95,
     desc: 'Every middle room splits: safe floor line or a '
@@ -332,6 +333,7 @@ export const ELITE_ENEMIES = [
   { spawn: 'spawnAnvil', name: 'Anvil' },
   { spawn: 'spawnTrestle', name: 'Trestle' },
   { spawn: 'spawnPrism', name: 'Prism' },
+  { spawn: 'spawnKiln', name: 'Kiln' },
 ];
 
 // --- Optional boss finale (Milestone 5) ----------------------
@@ -386,6 +388,9 @@ export const FINALE_BOSSES = [
   { spawn: 'spawnBoss34', key: 'boss34', name: 'Harrow' },
   { spawn: 'spawnBoss35', key: 'boss35', name: 'Sievewright' },
   { spawn: 'spawnBoss36', key: 'boss36', name: 'Anchorwright' },
+  { spawn: 'spawnBoss37', key: 'boss37', name: 'Turnstile' },
+  { spawn: 'spawnBoss38', key: 'boss38', name: 'Combwright' },
+  { spawn: 'spawnBoss39', key: 'boss39', name: 'Aureole' },
 ];
 export const FINALE_EXCLUDED = [
   { spawn: 'spawnBoss2', name: 'Iron Warden',
@@ -436,7 +441,8 @@ export const PROC_ENEMY_RANGES = {
   spawnPrism: 420, spawnCharger: 380, spawnAnvil: 340,
   spawnMetronome: 340, spawnUrchin: 340,
   spawnGimbal: 430, spawnPlumb: 400, spawnTrestle: 340,
-  spawnAbacus: 380,
+  spawnAbacus: 380, spawnPennant: 430,
+  spawnSluice: 400, spawnTrowel: 420, spawnKiln: 400,
 };
 // Long-range types kept out of landing/shaft/spawn/finish
 // pockets at spawn-pick time (they would snipe the pocket).
@@ -458,23 +464,23 @@ export const DAILY_ROSTER_THEMES = [
     desc: 'Biome rosters as usual, stone to ember.' },
   { id: 'swarm', name: 'Swarm Day',
     enemies: ['spawnSwarmer', 'spawnBat', 'spawnTick', 'spawnDuck',
-      'spawnKite', 'spawnGimbal'],
+      'spawnKite', 'spawnGimbal', 'spawnPennant'],
     desc: 'Most rooms roll swarmers, bats, ticks and ducks.' },
   { id: 'marksmen', name: 'Marksmen Day',
     enemies: ['spawnTurret', 'spawnSpitter', 'spawnNeedler',
       'spawnPercher', 'spawnLatch', 'spawnPrism',
-      'spawnPlumb', 'spawnAbacus'],
+      'spawnPlumb', 'spawnAbacus', 'spawnSluice'],
     desc: 'Most rooms roll turrets, spitters, needlers, perchers, latches.' },
   { id: 'brutes', name: 'Brutes Day',
     enemies: ['spawnCharger', 'spawnAegis', 'spawnBellcrab',
       'spawnStrider', 'spawnClapper', 'spawnAnvil',
-      'spawnUrchin', 'spawnTrestle'],
+      'spawnUrchin', 'spawnTrestle', 'spawnKiln'],
     desc: 'Most rooms roll chargers, aegis, bellcrabs, striders, clappers.' },
   { id: 'tricksters', name: 'Tricksters Day',
     enemies: ['spawnSplitter', 'spawnBomber', 'spawnWisp',
       'spawnGloam', 'spawnSpool', 'spawnMirrorling',
       'spawnMetronome', 'spawnKite', 'spawnGimbal',
-      'spawnPlumb'],
+      'spawnPlumb', 'spawnTrowel'],
     desc: 'Most rooms roll splitters, bombers, wisps, gloam, spools, mirrorlings.' },
 ];
 
@@ -515,6 +521,10 @@ export const DAILY_FEATURED_RELICS = [
   { key: 'haloreliquary', label: 'Halo Reliquary' },
   { key: 'counterbell', label: 'Counterbell' },
   { key: 'groundingknot', label: 'Grounding Knot' },
+  { key: 'lanternwick', label: 'Lantern Wick' },
+  { key: 'starchart', label: 'Star Chart' },
+  { key: 'patientfuse', label: 'Patient Fuse' },
+  { key: 'twinledger', label: 'Twin Ledger' },
 ];
 
 export function dailyThemeForDateKey(key) {
@@ -611,7 +621,10 @@ export const CHUNKS = [
   C(1, 3, 'rise-a', [[3, 11, 3], [18, 11, 3]], [['E', 6, 14], ['C', 18, 14]]),
   C(1, 3, 'rise-b', [[16, 11, 4]], [['E', 19, 14], ['T', 18, 10]]),
   // ---- rust: spike beds, turret nests ----------------------
-  C(2, 0, 'fill-a', [[4, 9, 4], [16, 9, 4]], [['E', 6, 9], ['H', 11, 14], ['T', 18, 8]]),
+  // Perch guards sit at the far end of their platform
+  // (Milestone C): at u5/u6 the platform hid them until
+  // point-blank first sight (64px, seed 226).
+  C(2, 0, 'fill-a', [[6, 9, 4], [16, 9, 4]], [['E', 9, 9], ['H', 11, 14], ['T', 18, 8]]),
   C(2, 0, 'fill-b', [[10, 7, 5]], [['H', 6, 14], ['H', 16, 14], ['E', 12, 7]]),
   C(2, 0, 'fill-c', [[3, 10, 3], [18, 10, 3]], [['E', 12, 14], ['T', 4, 9]]),
   C(2, 1, 'path-a', [[6, 8, 4], [14, 8, 4]], [['E', 8, 8], ['H', 12, 14]]),
@@ -635,7 +648,7 @@ export const CHUNKS = [
   // ---- ember: lasers + spikes, dense slots -----------------
   C(4, 0, 'fill-a', [[4, 9, 3], [17, 9, 3]], [['L', 12, 10], ['H', 7, 14], ['E', 19, 14]]),
   C(4, 0, 'fill-b', [[10, 7, 4]], [['E', 12, 7], ['H', 6, 14], ['H', 16, 14]]),
-  C(4, 0, 'fill-c', [[3, 10, 3], [18, 10, 3]], [['E', 5, 10], ['E', 12, 14], ['T', 19, 9]]),
+  C(4, 0, 'fill-c', [[4, 10, 3], [18, 10, 3]], [['E', 6, 10], ['E', 12, 14], ['T', 19, 9]]),
   C(4, 1, 'path-a', [[6, 9, 3], [15, 9, 3]], [['L', 12, 10], ['E', 19, 14]]),
   C(4, 1, 'path-b', [[10, 10, 4]], [['E', 5, 14], ['H', 16, 14], ['T', 12, 9]]),
   C(4, 1, 'path-c', [[4, 11, 3], [17, 11, 3]], [['E', 12, 14], ['C', 6, 14]]),
@@ -792,13 +805,16 @@ function authoredRoom(kind, type, n, biomeIdx, shardId) {
     };
     if (type === 2) return { // exit: walkway drops into shaft
       platforms: [...stepAt(2), [6, 11, 13]],
-      slots: [['E', 9, 11], ['E', 10, 14],
+      // Guard at u11, not u9 (Milestone C): at u9 the
+      // walkway hid it until 96px — a point-blank first
+      // sight. u11 gives a 160px+ read from the stair top.
+      slots: [['E', 11, 11], ['E', 10, 14],
         ['H', 12, 10, { width: 3 }], ['T', 7, 9],
         at(reward, 16)],
     };
     return {
       platforms: [...stepAt(2), [6, 11, 13]],
-      slots: [['E', 9, 11], ['E', 10, 14],
+      slots: [['E', 11, 11], ['E', 10, 14],
         ['H', 13, 10, { width: 3 }], ['T', 7, 9],
         at(reward, 17)],
     };
@@ -1672,7 +1688,8 @@ export function generateProcMap(seed) {
       if (sy < 14) {
         const grounded = pool2.filter((n) =>
           !['spawnAnvil', 'spawnMetronome', 'spawnUrchin',
-            'spawnTrestle', 'spawnAbacus'].includes(n));
+            'spawnTrestle', 'spawnAbacus', 'spawnSluice',
+            'spawnKiln'].includes(n));
         if (grounded.length) pool2 = grounded;
       }
       // Variety: prefer a type unused in this room, then unused
@@ -1746,10 +1763,10 @@ export function generateProcMap(seed) {
       } else if (kind === 'L') {
         // Flicker laser firing down to the floor across the
         // route. Milestone 5 fairness, tightened in
-        // Milestone E: the safe (off) window never drops
-        // below 1450ms (was 1350; baseline deep lasers gave
-        // 1000ms), on-time is 2000ms so waiting reads as
-        // timing, and phases stagger deterministically by
+        // Milestones E and C: the safe (off) window never
+        // drops below 1600ms (was 1450; baseline deep lasers
+        // gave 1000ms), on-time is 1850ms so waiting reads
+        // as timing, and phases stagger deterministically by
         // laser index so neighbouring beams never sync into
         // one long wall. Timing it is the test, not tanking it.
         add('spawnLaser', ox + sx, oy + sy, [
@@ -1758,9 +1775,9 @@ export function generateProcMap(seed) {
           prop('doesFlicker', 'bool', true),
           prop('start', 'int', extra?.start
             ?? (laserIdx * 733) % 3450),
-          prop('onTime', 'int', 2000),
+          prop('onTime', 'int', 1850),
           prop('offTime', 'int',
-            Math.round(1700 - 250 * danger.depth)),
+            Math.round(1850 - 250 * danger.depth)),
         ], false, 90);
       } else if (kind === 'C') {
         // Every checkpoint slot spawns, row 0 included
@@ -2760,11 +2777,21 @@ export function auditProcMap(map, seed) {
   let enemiesInCover = 0, crossRowAggro = 0;
   let longRangeInPocket = 0;
   let maxFirstSightPx = 0;
+  // Milestone C true first sight: walking the approach in
+  // route order, the distance at which the enemy first
+  // becomes visible. The nearest-LOS metric above proves a
+  // fight CAN start on screen; this proves it does not
+  // start point-blank around a corner (no LOS until the
+  // player is already inside 160px).
+  let minFirstSightPx = Infinity;
+  let pointBlankSight = 0;
+  const pointBlankList = [];
   const newEnemyCounts = {};
   for (const e of routeEnemies) {
     if (['spawnKite', 'spawnAnvil', 'spawnMetronome',
       'spawnPrism', 'spawnUrchin', 'spawnGimbal', 'spawnPlumb',
-      'spawnTrestle', 'spawnAbacus'].includes(e.o.name)) {
+      'spawnTrestle', 'spawnAbacus', 'spawnPennant',
+      'spawnSluice', 'spawnTrowel', 'spawnKiln'].includes(e.o.name)) {
       newEnemyCounts[e.o.name] =
         (newEnemyCounts[e.o.name] ?? 0) + 1;
     }
@@ -2798,6 +2825,26 @@ export function auditProcMap(map, seed) {
       losClear(pt.x, pt.y, ex, ey));
     if (!sight) enemiesInCover++;
     else maxFirstSightPx = Math.max(maxFirstSightPx, sight.d);
+    const approach = standablePts
+      .filter((pt) => pt.row === e.cell.row
+        && pt.prog < e.prog && pt.prog >= e.prog - 24)
+      .sort((a, b) => a.prog - b.prog);
+    let firstSight = null;
+    for (const pt of approach) {
+      if (losClear(pt.x, pt.y, ex, ey)) {
+        firstSight = Math.hypot(pt.x - ex, pt.y - ey);
+        break;
+      }
+    }
+    if (firstSight !== null) {
+      minFirstSightPx = Math.min(minFirstSightPx, firstSight);
+      if (firstSight < 160) {
+        pointBlankSight++;
+        pointBlankList.push({ name: e.o.name,
+          order: e.cell.order, type: e.cell.type, u: e.u,
+          px: Math.round(firstSight) });
+      }
+    }
     const prevRow = route.filter((c) => c.row === e.cell.row - 1);
     const eyCross = e.o.y + 32;
     const cross = prevRow.length ? routePoints
@@ -2944,6 +2991,10 @@ export function auditProcMap(map, seed) {
       newEnemyCounts,
       enemiesInCover,
       maxFirstSightPx: Math.round(maxFirstSightPx),
+      minFirstSightPx: minFirstSightPx === Infinity
+        ? 999 : Math.round(minFirstSightPx),
+      pointBlankSight,
+      pointBlankList,
       crossRowAggro,
       longRangeInPocket,
       separationViolations: enemySeparationViolations,

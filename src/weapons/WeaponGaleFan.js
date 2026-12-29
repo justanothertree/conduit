@@ -35,15 +35,19 @@ import { playSound } from '../things/soundUtils.js';
 // pushes ENEMIES via ordinary damage knockback only, never
 // the player (no recoil, no slow while channelling).
 //
-// Provisional numbers: 3 damage per 240ms tick (12.5 burst
+// Provisional numbers: 3 damage per 270ms tick (11.1 burst
 // DPS single-target), 260px range, 52-degree cone, heat
-// +34/s channelling / -45/s venting, overheat lock 650ms.
+// +38/s channelling / -45/s venting, overheat lock 650ms.
+// Milestone C rebalance (provisional): tick 240->270ms and
+// heat 34->38/s — the cone hit EVERY victim at scatter-beating
+// sustained DPS with no pump downtime, crowding Cinder
+// Scatter's point-blank niche; feathering still sustains.
 export const GALE = {
     tickDamage: 3,       // provisional
-    tickMs: 240,         // provisional
+    tickMs: 270,         // provisional
     range: 260,          // provisional px
     halfAngleDeg: 26,    // provisional
-    heatPerSec: 34,      // provisional
+    heatPerSec: 38,      // provisional
     ventPerSec: 45,      // provisional
     overheatLockMs: 650, // provisional
     releaseLockMs: 220,  // provisional
@@ -74,8 +78,8 @@ export default class WeaponGaleFan extends WeaponBase {
         this.range = u.galeUpgradeA ? 305 : GALE.range;
         this.halfAngle = (u.galeUpgradeA ? 33
             : GALE.halfAngleDeg) * Math.PI / 180;
-        this.heatPerSec = u.galeUpgradeB ? 25 : GALE.heatPerSec;
-        this.tickMs = u.galeUpgradeB ? 205 : GALE.tickMs;
+        this.heatPerSec = u.galeUpgradeB ? 29 : GALE.heatPerSec;
+        this.tickMs = u.galeUpgradeB ? 230 : GALE.tickMs;
         this.redline = !!u.galeUpgradeC;
     }
 

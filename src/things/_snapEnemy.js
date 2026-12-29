@@ -207,8 +207,13 @@ export default class SnapEnemy extends BaseEnemy {
         const color = this.constructor.COLOR;
         for (const r of this.rectsFor(h)) {
             if (telegraph) {
-                g.fillStyle(color, 0.14).fillRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
-                g.lineStyle(4, color, 0.95);
+                // Milestone B readability polish (newest snap
+                // enemies): dark backing + thicker dashes +
+                // brighter fill for 360px phones; exact rects.
+                g.fillStyle(color, 0.2).fillRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+                g.lineStyle(9, 0x111827, 0.85)
+                    .strokeRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+                g.lineStyle(6, color, 0.98);
                 for (const y of [r.y0, r.y1]) {
                     for (let x = r.x0; x < r.x1 - 24; x += 48) g.lineBetween(x, y, x + 28, y);
                 }

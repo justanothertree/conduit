@@ -153,24 +153,37 @@ const WEAPON_PROFILES = [
         9 * dmg / (0.85 * cd)],
     ['snarebloom (crossing target)', (dmg, cd) =>
         9 * dmg / (1.4 * cd)],
-    // Milestone D (provisional): Gale Fan burst is the raw
-    // tick rate (3 per 0.24s); sustained feathers heat —
-    // channel ~2.9s to overheat, vent/release locks average
-    // the cycle to ~9.5 DPS in the model. Relic cd shortens
-    // only the locks, modelled as a small slice. Moon Halo
-    // is hands-free: 2 moons pass a ring-parked target once
-    // per ~0.6s of orbit at 5 damage, realistic positioning
-    // halves it; it stacks WITH the other slot, so its band
-    // sits below an active weapon's. Relic cd does not
-    // shorten the orbit (recast lock only).
+    // Milestone D, rebalanced Milestone C (provisional):
+    // Gale Fan burst tick slowed 0.24s -> 0.27s and heat
+    // raised, sustained model ~8.4 DPS (was 9.5). Moon Halo
+    // contact 5 -> 4 with a longer per-enemy ICD; hands-free
+    // band drops accordingly. Relic cd shortens only locks.
     ['galefan (burst channel)', (dmg, cd) =>
-        3 * dmg / 0.24],
+        3 * dmg / 0.27],
     ['galefan (heat-feathered sustained)', (dmg, cd) =>
-        9.5 * dmg / (0.85 + 0.15 * cd)],
+        8.4 * dmg / (0.85 + 0.15 * cd)],
     ['moonhalo (ring parked, hands-free)', (dmg, cd) =>
-        5 * dmg / 0.6 * 0.5],
+        4 * dmg / 0.65 * 0.5],
     ['moonhalo (glancing ring)', (dmg, cd) =>
-        5 * dmg / 1.21 * 0.5],
+        4 * dmg / 1.3 * 0.5],
+    // Milestone C (provisional): Lantern Sentry is a second
+    // firing position — 4 dmg per 0.75s bolt while the
+    // target stays in range/LOS, hands-free like the halo
+    // so its band sits below an active weapon; relocation
+    // uptime modelled at 70%. Relic cd shortens only the
+    // recast lock, not the bolt interval. Starling Volley
+    // commits: 4 marks painted over 0.76s, 24 dmg volley,
+    // 1.1s cooldown — full cycle ~1.86s if every shard
+    // lands; single-mark tap is the reactive floor. Relic
+    // cd shortens the post-volley cooldown slice only.
+    ['lanternsentry (planted, LOS target)', (dmg, cd) =>
+        4 * dmg / 0.75],
+    ['lanternsentry (relocating, 70% uptime)', (dmg, cd) =>
+        4 * dmg / 0.75 * 0.7],
+    ['starlingvolley (full 4-mark volley)', (dmg, cd) =>
+        24 * dmg / (0.76 + 1.1 * cd)],
+    ['starlingvolley (single-mark tap)', (dmg, cd) =>
+        6 * dmg / (0.19 + 1.1 * cd)],
 ];
 let weaponCapOk = true;
 for (const [name, dpsOf] of WEAPON_PROFILES) {

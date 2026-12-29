@@ -1,6 +1,9 @@
 import BaseEnemy from "./_baseEnemy.js";
 import { playSound } from "./soundUtils.js";
 import * as K from "./_bossKit.js";
+import { GATEWRIGHT, gatewrightBands, gatewrightSegments,
+    gatewrightSlotX, gatewrightTierY }
+    from "./telegraphDefs.js";
 
 // THE GATEWRIGHT — Boss Arena / editor boss (boss24). No
 // world of its own (provisional placement, flagged): it joins
@@ -45,7 +48,7 @@ export default class Boss24 extends BaseEnemy {
     static BODY = 84;
     static COLOR = 0xfb7185;   // gate rose — bands, walls
     static BAND_R = 55;
-    static LIVE_MS = 600;
+    static LIVE_MS = GATEWRIGHT.liveMs;
 
     static phaseFor(frac) { return frac > 0.66 ? 1 : frac > 0.33 ? 2 : 3; }
 
@@ -207,39 +210,30 @@ export default class Boss24 extends BaseEnemy {
     // centre — the floor is safe), high (ceiling+220 — only
     // ledges are threatened). P2/P3 drop two bands at once
     // with gaps in different slots.
-    static GAP_HALF = 130;
-    static BAND_HALF_H = 55;
+    static GAP_HALF = GATEWRIGHT.gapHalf;
+    static BAND_HALF_H = GATEWRIGHT.bandHalfH;
 
+    arenaRect() {
+        return { left: this.arenaLeft, right: this.arenaRight,
+            ceilingY: this.ceilingY, groundTop: this.groundTop };
+    }
     tierY(tier) {
-        return tier === 0 ? this.groundTop - 120
-            : tier === 1 ? this.centreY()
-            : this.ceilingY + 220;
+        return gatewrightTierY(this.arenaRect(), tier);
     }
     slotX(slot) {
-        const w = this.arenaRight - this.arenaLeft;
-        return this.arenaLeft + w * [0.22, 0.5, 0.78][slot];
+        return gatewrightSlotX(this.arenaRect(), slot);
     }
 
     pattern(n) {
-        // [tier, slot] pairs per volley.
-        const sets = this.phase === 1
-            ? [[[0, 1]], [[1, 0]], [[2, 2]]]
-            : [[[0, 0], [2, 2]], [[0, 2], [2, 0]], [[1, 1], [0, 0]]];
-        return sets[n % sets.length].map(([tier, slot]) => ({
-            gapX: this.slotX(slot), bandY: this.tierY(tier),
-            gapHalf: Boss24.GAP_HALF,
-        }));
+        // Shared def (telegraphDefs.js): the editor preview
+        // cycles the identical sets.
+        return gatewrightBands(this.arenaRect(), this.phase, n);
     }
 
     // The two solid segments of one gate band (left/right of
     // the gap), spanning the arena: drawn and judged exactly.
     segments(h) {
-        const y0 = h.bandY - Boss24.BAND_HALF_H;
-        const y1 = h.bandY + Boss24.BAND_HALF_H;
-        return [
-            { x0: this.arenaLeft, x1: h.gapX - h.gapHalf, y0, y1 },
-            { x0: h.gapX + h.gapHalf, x1: this.arenaRight, y0, y1 },
-        ].filter((s) => s.x1 > s.x0);
+        return gatewrightSegments(this.arenaRect(), h);
     }
 
     hazardPoints(hazards) {
@@ -334,7 +328,7 @@ export default class Boss24 extends BaseEnemy {
     // ---------- AI ----------
     teleMs() {
         return Math.max(950,
-            (this.phase === 3 ? 980 : 1150) * this.rateMult);
+            GATEWRIGHT.teleMs[this.phase - 1] * this.rateMult);
     }
 
     beginTele(now) {

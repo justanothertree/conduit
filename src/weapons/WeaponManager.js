@@ -11,6 +11,8 @@ import WeaponCinderScatter from './WeaponCinderScatter.js'
 import WeaponSnareBloom from './WeaponSnareBloom.js'
 import WeaponGaleFan from './WeaponGaleFan.js'
 import WeaponMoonHalo from './WeaponMoonHalo.js'
+import WeaponLanternSentry from './WeaponLanternSentry.js'
+import WeaponStarlingVolley from './WeaponStarlingVolley.js'
 import GameManager from '../things/GameManager.js'
 
 const weaponTypes = {
@@ -27,6 +29,8 @@ const weaponTypes = {
     snarebloom: WeaponSnareBloom,
     galefan: WeaponGaleFan,
     moonhalo: WeaponMoonHalo,
+    lanternsentry: WeaponLanternSentry,
+    starlingvolley: WeaponStarlingVolley,
 };
 
 export { WEAPON_DEFS, weaponLabel } from './weaponDefs.js';
@@ -573,12 +577,108 @@ export const weaponUpgrades = [
         tint: '0xfef3c7',
         cost: 1000,
         maxRank: 1,
-        tooltip: `Moon Halo contacts deal +2, refresh faster`,
+        tooltip: `Moon Halo contacts deal +1, refresh faster`,
         apply: () => {
             GameManager.upgrades.haloUpgradeC = 1;
         },
         reset: () => {
             GameManager.upgrades.haloUpgradeC = 0;
+        }
+    },
+    {
+        id: 'sentryUpgradeA',
+        x: -900,
+        y: 200,
+        icon: 'auraicondesat',
+        tint: '0xfbbf24',
+        cost: 300,
+        maxRank: 1,
+        tooltip: `Lantern Sentry reaches farther and burns longer`,
+        apply: () => {
+            GameManager.upgrades.sentryUpgradeA = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.sentryUpgradeA = 0;
+        }
+    },
+    {
+        id: 'sentryUpgradeB',
+        x: -900,
+        y: 300,
+        icon: 'auraicondesat',
+        tint: '0xf59e0b',
+        cost: 500,
+        maxRank: 1,
+        tooltip: `Lantern Sentry bolts a second enemy at half strength`,
+        apply: () => {
+            GameManager.upgrades.sentryUpgradeB = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.sentryUpgradeB = 0;
+        }
+    },
+    {
+        id: 'sentryUpgradeC',
+        x: -900,
+        y: 400,
+        icon: 'auraicondesat',
+        tint: '0xfde68a',
+        cost: 1000,
+        maxRank: 1,
+        tooltip: `Lantern Sentry bolt deals +1, cycles slower`,
+        apply: () => {
+            GameManager.upgrades.sentryUpgradeC = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.sentryUpgradeC = 0;
+        }
+    },
+    {
+        id: 'starlingUpgradeA',
+        x: -1100,
+        y: 200,
+        icon: 'auraicondesat',
+        tint: '0xa5b4fc',
+        cost: 300,
+        maxRank: 1,
+        tooltip: `Starling Volley paints a fifth lock mark`,
+        apply: () => {
+            GameManager.upgrades.starlingUpgradeA = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.starlingUpgradeA = 0;
+        }
+    },
+    {
+        id: 'starlingUpgradeB',
+        x: -1100,
+        y: 300,
+        icon: 'auraicondesat',
+        tint: '0x818cf8',
+        cost: 500,
+        maxRank: 1,
+        tooltip: `Starling shards deal +2, marks paint slower`,
+        apply: () => {
+            GameManager.upgrades.starlingUpgradeB = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.starlingUpgradeB = 0;
+        }
+    },
+    {
+        id: 'starlingUpgradeC',
+        x: -1100,
+        y: 400,
+        icon: 'auraicondesat',
+        tint: '0xe0e7ff',
+        cost: 1000,
+        maxRank: 1,
+        tooltip: `Starling shards burst for splash on landing`,
+        apply: () => {
+            GameManager.upgrades.starlingUpgradeC = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.starlingUpgradeC = 0;
         }
     },
 ]

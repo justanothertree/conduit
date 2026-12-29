@@ -84,8 +84,8 @@ export default class Boss33 extends RectBoss {
         const pts = [{ x: cx, y: cy - ry }, { x: cx + rx, y: cy },
             { x: cx, y: cy + ry }, { x: cx - rx, y: cy }];
         if (telegraph) {
-            g.fillStyle(Boss33.COLOR, 0.14).fillPoints(pts, true);
-            g.lineStyle(4, Boss33.COLOR, 0.95);
+            g.fillStyle(Boss33.COLOR, 0.2).fillPoints(pts, true);
+            g.lineStyle(6, Boss33.COLOR, 0.98); // B polish
             for (let i = 0; i < 4; i++) {
                 const a = pts[i], b = pts[(i + 1) % 4];
                 for (let s = 0; s < 4; s++) {

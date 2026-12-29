@@ -30,12 +30,14 @@ import {
     computeClearance, extractRegion, pasteRegion, flipRegion,
     flipClipboard, normalizeRect, STAMPS, stampSpec, applyStamp,
     transformSpec, applyTemplateSpec, clipboardToSpec,
+    moduleRotationBlock,
     sanitizeUserTemplate, parseUserTemplates,
     serializeUserTemplates, USER_TEMPLATE_CAPS,
     generateStarterBlueprint, computeDesignOverlay, analyzeGhost,
     WIRE_SOURCES, WIRE_TARGETS, STUDIO_RACE_BANNED, listWires,
     wireObjects, unwireObject, wireColor, parseEncounterWaves,
-    isWireEnemyType, isWireBossType, BIOMES, mapBiome, applyBiome,
+    isWireEnemyType, isWireBossType, WIRE_BOSS_TYPES,
+    BIOMES, mapBiome, applyBiome,
     MODULE_KEYS, MODULE_CAPS,
     autoTrimDecor, computeFlowStats,
 } from './editorTools.js';
@@ -127,6 +129,10 @@ const OBJECT_TYPES = [
     ['spawnPlumb', 'Plumb', '#e2e8f0', 'PL', '▼', 'Plumb enemy (plumb bob — dashed column hangs overhead; stay grounded)'],
     ['spawnTrestle', 'Trestle', '#fb923c', 'TR', '🪜', 'Trestle elite (A-frame — dashed legs + top bar; hug the centre grounded)'],
     ['spawnAbacus', 'Abacus', '#4ade80', 'AB', '🧮', 'Abacus enemy (counting frame — three dashed bead columns ahead; stay behind or thread gaps)'],
+    ['spawnPennant', 'Pennant', '#f472b6', 'PN', '🚩', 'Pennant enemy (signal flag — dashed streamer bar overhead; stay grounded)'],
+    ['spawnSluice', 'Sluice', '#60a5fa', 'SX', '🚪', 'Sluice enemy (gate frame — dashed posts + lintel ahead; stand in the doorway)'],
+    ['spawnTrowel', 'Trowel', '#84cc16', 'TW', '🧱', 'Trowel enemy (mason blade — dashed blade at your feet, handle centre; jump off-centre)'],
+    ['spawnKiln', 'Kiln', '#ef4444', 'KN', '🔥', 'Kiln elite (brick kiln — three dashed shelf bars ahead; stay behind or beyond)'],
     ['spawnSunman', 'Sunman', '#fde047', 'SU', '☀', 'Sunman enemy (homing sun sprite)'],
     ['spawnBoss', 'Boss', '#ef4444', 'B1', '👑', 'Flowline boss'],
     ['spawnBoss2', 'Warden', '#ef4444', 'B2', '🤖', 'Iron Warden boss'],
@@ -165,6 +171,9 @@ const OBJECT_TYPES = [
     ['spawnBoss34', 'Harrow', '#a3e635', 'HR', '🚜', 'Harrow boss — diagonal furrows plough the field — stand between them, hit the ploughshare core'],
     ['spawnBoss35', 'Sievewright', '#818cf8', 'SI', '⛏', 'Sievewright boss — lattice mesh ignites — stay in a cell grounded, hit the sieve core'],
     ['spawnBoss36', 'Anchorwright', '#38bdf8', 'AW', '⚓', 'Anchorwright boss — anchor discs bloom low/high — centre when low, grounded when high, hit the anchor core'],
+    ['spawnBoss37', 'Turnstile', '#f97316', 'TS', '🎡', 'Turnstile boss — corner blocks ignite — stand in the safe cross lane, hit the gate core'],
+    ['spawnBoss38', 'Combwright', '#22d3ee', 'CB', '🪮', 'Combwright boss — comb teeth drop long/short — stand under a short tooth, hit the comb core'],
+    ['spawnBoss39', 'Aureole', '#fde047', 'AU', '😇', 'Aureole boss — halo ring ignites — stand inside or outside it, hit the halo core'],
     ['spawnSourceBlock', 'Source block', '#cbd5e1', 'SB', '▦', 'Source block'],
     ['spawnSwitch', 'Switch', '#facc15', 'LV', '🕹', 'Lever switch — link id matches its door; duration>0 = timed'],
     ['spawnPressurePlate', 'Pressure plate', '#fb923c', 'PP', '▬', 'Plate: on while stood on — link id matches its door'],
@@ -176,7 +185,7 @@ const OBJECT_TYPES = [
     ['spawnSpawner', 'Spawner', '#4ade80', 'EM', '▣', 'Enemy spawner — wire a switch/plate/ambush/encounter to it (Wire tool); emits on the rising edge'],
     ['spawnAmbushTrigger', 'Ambush trigger', '#f472b6', 'AM', '◎', 'Clear-the-zone trigger — drives its wire ON when every enemy inside its zone is dead'],
     ['spawnEncounterZone', 'Encounter zone', '#f59e0b', 'EZ', '⚔', 'Lockable arena — entering locks the gates, waves spawn in order, clearing unlocks (and drives its wire)'],
-    ['spawnCoopModule', 'Encounter module', '#67e8f9', 'CM', '🤝', 'Co-op/boss module — Twin Bells, Crossfire Plates, Lantern Escort, Divided Choir, Torch Relay, Ward Siege, Mirror Hunt or a boss fight; entering starts it (solo-scaled alone, split roles with a partner), clearing unlocks and drives its wire'],
+    ['spawnCoopModule', 'Encounter module', '#67e8f9', 'CM', '🤝', 'Co-op/boss module — Twin Bells, Crossfire Plates, Lantern Escort, Divided Choir, Torch Relay, Ward Siege, Mirror Hunt, Signal Plates, Vault Relay or a boss fight; entering starts it (solo-scaled alone, split roles with a partner), clearing unlocks and drives its wire'],
     ['spawnText', 'Sign text', '#e2e8f0', 'TX', 'T', 'Text sign'],
 ];
 const OBJECT_STYLE = Object.fromEntries(
@@ -199,10 +208,10 @@ const OBJECT_CATEGORIES = [
         'spawnCoopModule']],
     ['Enemies', ['spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
         'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
-        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin', 'spawnGimbal', 'spawnPlumb', 'spawnTrestle', 'spawnAbacus', 'spawnSunman']],
+        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin', 'spawnGimbal', 'spawnPlumb', 'spawnTrestle', 'spawnAbacus', 'spawnPennant', 'spawnSluice', 'spawnTrowel', 'spawnKiln', 'spawnSunman']],
     ['Bosses', ['spawnBoss', 'spawnBoss2', 'spawnMiniboss', 'spawnBoss3', 'spawnBoss4',
         'spawnBoss5', 'spawnBoss6', 'spawnBoss7', 'spawnBoss8',
-        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36']],
+        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36', 'spawnBoss37', 'spawnBoss38', 'spawnBoss39']],
 ];
 
 // Race mode (map property mode='race'): no enemies/bosses — the
@@ -217,10 +226,11 @@ const ENEMY_SPAWN_NAMES = new Set([
     'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch',
     'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin',
     'spawnGimbal', 'spawnPlumb', 'spawnTrestle', 'spawnAbacus',
+    'spawnPennant', 'spawnSluice', 'spawnTrowel', 'spawnKiln',
     'spawnSunman', 'spawnMiniboss',
     'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
     'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
-    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36',
+    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36', 'spawnBoss37', 'spawnBoss38', 'spawnBoss39',
 ]);
 
 // Studio pieces that spawn/track enemies are race-banned too
@@ -350,8 +360,12 @@ function normalizeMap(map) {
             map.layers.push(layer);
         }
         const data = Array.isArray(layer.data) ? layer.data : [];
+        // >>> 0, not | 0: Tiled flip flags live in the top
+        // bits (0x80000000/0x40000000), so a flipped gid is
+        // > 2^31 and | 0 turned it negative on load/import,
+        // losing the tile (render + export).
         layer.data = Array.from({ length: width * height },
-            (_, i) => data[i] | 0);
+            (_, i) => data[i] >>> 0);
         layer.width = width;
         layer.height = height;
     }
@@ -611,6 +625,7 @@ export function initEditor() {
         <div class="ed-row ed-cat-row" data-row="categories"></div>
         <div class="ed-row ed-objects-row" data-row="objects"></div>
         <div class="ed-row ed-dir-row" data-row="direction" hidden></div>
+        <div class="ed-row ed-module-row" data-row="module-edit" hidden></div>
         <div class="ed-row ed-maker-row" data-row="maker"></div>
         <div class="ed-row ed-collapse-row" data-row="collapse">
           <button type="button" class="ed-collapse-toggle"
@@ -662,6 +677,41 @@ export function initEditor() {
           <div class="ed-publish-actions">
             <button data-act="publish-cancel">Cancel</button>
             <button class="ed-publish" data-act="publish-send">Publish</button>
+          </div>
+        </div>
+      </div>
+      <div class="ed-module-modal" hidden>
+        <div class="ed-module-card" role="dialog" aria-modal="true" aria-label="Place encounter module">
+          <strong data-mod="title">Place encounter module</strong>
+          <label>Module
+            <select data-mod="module" aria-label="Module type">
+              ${COOP_EDITOR_TEMPLATES.map((t) => `<option value="${t.module}">${t.label.replace('Co-op: ', '')}</option>`).join('')}
+              <option value="boss">Boss fight</option>
+            </select>
+          </label>
+          <label>Boss (boss module only)
+            <select data-mod="boss" aria-label="Boss type" disabled>
+              ${WIRE_BOSS_TYPES.map((b) => `<option value="${b}"${b === 'boss31' ? ' selected' : ''}>${b}</option>`).join('')}
+            </select>
+          </label>
+          <div class="ed-module-size">
+            <label>Width (tiles)
+              <select data-mod="width" aria-label="Module width in tiles">
+                ${Array.from({ length: 29 }, (_, i) => i + 12).map((n) => `<option value="${n}"${n === 28 ? ' selected' : ''}>${n}</option>`).join('')}
+              </select>
+            </label>
+            <label>Height (tiles)
+              <select data-mod="height" aria-label="Module height in tiles">
+                ${Array.from({ length: 15 }, (_, i) => i + 6).map((n) => `<option value="${n}"${n === 12 ? ' selected' : ''}>${n}</option>`).join('')}
+              </select>
+            </label>
+          </div>
+          <label>Wire link driven on clear (blank = no wire out)
+            <input data-mod="link" type="text" maxlength="32" placeholder="e.g. mod1" autocomplete="off">
+          </label>
+          <div class="ed-publish-actions">
+            <button data-act="module-cancel">Cancel</button>
+            <button class="ed-publish" data-act="module-place">Place module</button>
           </div>
         </div>
       </div>`;
@@ -1391,7 +1441,7 @@ export function initEditor() {
         return best;
     }
 
-    function makeObject(name, tx, ty) {
+    function makeObject(name, tx, ty, moduleChoice = null) {
         const obj = {
             height: TILE, id: map.nextobjectid++, name, rotation: 0,
             type: '', visible: true, width: TILE,
@@ -1578,53 +1628,38 @@ export function initEditor() {
                     ? [{ name: 'waves', type: 'string', value: waves }] : []),
             ];
         } else if (name === 'spawnCoopModule') {
-            const moduleAnswer = prompt(
-                'Module (twinBells, crossfirePlates, lanternEscort, '
-                + 'dividedChoir, torchRelay, wardSiege, '
-                + 'mirrorHunt, boss):', 'twinBells');
-            if (moduleAnswer === null) return null;
-            const moduleKey = moduleAnswer.trim();
+            // Placed through the one touch dialog below
+            // (openModuleDialog), never prompt(): module /
+            // boss / size are selects with 44px+ targets, so
+            // placement works on a phone without typing exact
+            // keys. No choice = dialog cancelled/not opened.
+            if (!moduleChoice) return null;
+            const { moduleKey, boss, width, height, link }
+                = moduleChoice;
             if (!MODULE_KEYS.includes(moduleKey)) {
-                setStatus(`unknown module "${moduleKey.slice(0, 24)}" `
+                setStatus(`unknown module "${String(moduleKey).slice(0, 24)}" `
                     + '— module not placed');
                 return null;
             }
-            let boss = null;
-            if (moduleKey === 'boss') {
-                const bossAnswer = prompt(
-                    'Boss type (boss9, boss14…boss36, miniboss, …):',
-                    'boss31');
-                if (bossAnswer === null) return null;
-                boss = bossAnswer.trim().toLowerCase();
-                if (!isWireBossType(boss)) {
-                    setStatus(`unknown boss type "${boss.slice(0, 24)}" `
-                        + '— module not placed');
-                    return null;
-                }
+            if (moduleKey === 'boss' && !isWireBossType(boss)) {
+                setStatus(`unknown boss type "${String(boss).slice(0, 24)}" `
+                    + '— module not placed');
+                return null;
             }
-            const sizeAnswer = prompt(
-                'Module size in tiles (widthxheight):', '28x12');
-            if (sizeAnswer === null) return null;
-            const sizeMatch = sizeAnswer.toLowerCase()
-                .match(/(\d+)\s*x\s*(\d+)/);
-            const zw = Math.max(12, Math.min(40,
-                sizeMatch ? Number(sizeMatch[1]) : 28));
-            const zh = Math.max(6, Math.min(20,
-                sizeMatch ? Number(sizeMatch[2]) : 12));
-            const linkAnswer = prompt(
-                'Wire link id driven on clear (blank = no wire out):',
-                '');
-            if (linkAnswer === null) return null;
-            const link = linkAnswer.replace(/[^A-Za-z0-9_-]/g, '')
-                .slice(0, 32);
             obj.properties = [
                 { name: 'module', type: 'string', value: moduleKey },
-                ...(boss
+                ...(moduleKey === 'boss'
                     ? [{ name: 'boss', type: 'string', value: boss }]
                     : []),
-                { name: 'link', type: 'string', value: link },
-                { name: 'width', type: 'int', value: zw },
-                { name: 'height', type: 'int', value: zh },
+                { name: 'link', type: 'string',
+                    value: String(link ?? '')
+                        .replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) },
+                { name: 'width', type: 'int',
+                    value: Math.max(12, Math.min(40,
+                        Math.round(width) || 28)) },
+                { name: 'height', type: 'int',
+                    value: Math.max(6, Math.min(20,
+                        Math.round(height) || 12)) },
             ];
         } else if (name === 'spawnText') {
             const text = prompt('Sign text:', 'HELLO');
@@ -1653,14 +1688,136 @@ export function initEditor() {
                 return;
             }
         }
+        if (name === 'spawnCoopModule') {
+            openModuleDialog(tx, ty);
+            return;
+        }
         const obj = makeObject(name, tx, ty);
         if (!obj) return;
+        insertPlacedObject(obj);
+    }
+
+    function insertPlacedObject(obj) {
         pushUndo();
-        objs.push(obj);
-        if (isDirectional(name)) selected = obj;
+        objects().push(obj);
+        if (isDirectional(obj.name)
+            || obj.name === 'spawnCoopModule') selected = obj;
         afterEdit();
         refreshDirRow();
     }
+
+    // Encounter-module placement dialog: one touch sheet
+    // (selects + link input, every target >=44px, card
+    // scrolls internally in short landscape) replacing the
+    // old chain of prompt()s. The tile tapped is remembered;
+    // Place builds the object through makeObject so undo /
+    // validation / autosave match every other placement.
+    const moduleModal = root.querySelector('.ed-module-modal');
+    const modModule = root.querySelector('[data-mod="module"]');
+    const modBoss = root.querySelector('[data-mod="boss"]');
+    const modWidth = root.querySelector('[data-mod="width"]');
+    const modHeight = root.querySelector('[data-mod="height"]');
+    const modLink = root.querySelector('[data-mod="link"]');
+    let pendingModuleTile = null;
+    let pendingModuleEdit = null; // existing module being edited
+    let moduleDialogReturnFocus = null;
+    let moduleDialogOpenedAt = 0;
+    let moduleDialogTap = null;
+    function syncModuleDialog() {
+        modBoss.disabled = modModule.value !== 'boss';
+    }
+    modModule.addEventListener('change', syncModuleDialog);
+    function openModuleDialog(tx, ty, editObj = null) {
+        pendingModuleTile = { tx, ty };
+        pendingModuleEdit = editObj;
+        const title = root.querySelector('[data-mod="title"]');
+        const placeBtn = root.querySelector(
+            '[data-act="module-place"]');
+        if (title) title.textContent = editObj
+            ? 'Edit encounter module' : 'Place encounter module';
+        if (placeBtn) placeBtn.textContent = editObj
+            ? 'Save module' : 'Place module';
+        if (editObj) {
+            const prop = (n) => (editObj.properties || [])
+                .find((pr) => pr.name === n)?.value;
+            if (MODULE_KEYS.includes(prop('module'))) {
+                modModule.value = prop('module');
+            }
+            if (isWireBossType(prop('boss'))) {
+                modBoss.value = prop('boss');
+            }
+            modWidth.value = String(Math.max(12, Math.min(40,
+                Math.round(prop('width')) || 28)));
+            modHeight.value = String(Math.max(6, Math.min(20,
+                Math.round(prop('height')) || 12)));
+            modLink.value = String(prop('link') ?? '');
+        }
+        moduleDialogReturnFocus = document.activeElement;
+        spaceDown = false;
+        syncModuleDialog();
+        moduleDialogOpenedAt = performance.now();
+        moduleModal.hidden = false;
+        modModule.focus();
+    }
+    function closeModuleDialog() {
+        moduleModal.hidden = true;
+        pendingModuleTile = null;
+        pendingModuleEdit = null;
+        if (moduleDialogReturnFocus?.isConnected) {
+            moduleDialogReturnFocus.focus();
+        }
+        moduleDialogReturnFocus = null;
+    }
+    function confirmModuleDialog() {
+        if (!pendingModuleTile) return;
+        const { tx, ty } = pendingModuleTile;
+        const editObj = pendingModuleEdit;
+        const choice = {
+            moduleKey: modModule.value,
+            boss: modBoss.value,
+            width: Number(modWidth.value),
+            height: Number(modHeight.value),
+            link: modLink.value,
+        };
+        const obj = makeObject('spawnCoopModule', tx, ty, choice);
+        closeModuleDialog();
+        if (!obj) return;
+        if (editObj && objects().includes(editObj)) {
+            // Edit in place: same object/id/position, new
+            // module/boss/size/link props, one undo step.
+            pushUndo();
+            editObj.properties = obj.properties;
+            selected = editObj;
+            afterEdit();
+            refreshDirRow();
+            setStatus('encounter module updated — wire its '
+                + 'clear link with the Wire tool, or Play '
+                + 'to test it');
+            return;
+        }
+        insertPlacedObject(obj);
+        setStatus('encounter module placed — wire its clear '
+            + 'link with the Wire tool, or Play to test it');
+    }
+    moduleModal.addEventListener('click', (e) => {
+        // The tap that opened the dialog (canvas pointerdown)
+        // still delivers its click to the modal now covering
+        // that point — ignore that click (same spot, opening
+        // beat) or the dialog cancels itself on touch. A fast
+        // deliberate tap on Place/Cancel lands elsewhere and
+        // still counts.
+        if (performance.now() - moduleDialogOpenedAt < 350
+            && moduleDialogTap
+            && Math.hypot(e.clientX - moduleDialogTap.x,
+                e.clientY - moduleDialogTap.y) < 32) return;
+        const act = e.target.closest('[data-act]')?.dataset.act;
+        if (act === 'module-cancel' || e.target === moduleModal) {
+            closeModuleDialog();
+            setStatus('module placement cancelled');
+        } else if (act === 'module-place') {
+            confirmModuleDialog();
+        }
+    });
 
     function deleteObject(obj) {
         const objs = objects();
@@ -1996,6 +2153,18 @@ export function initEditor() {
         if (!stampArmed && !userTemplateArmed) {
             setStatus('arm a template first, then Rotate (R)');
             return;
+        }
+        // Module templates can't rotate 90° (dims would fail
+        // server validation): say why, keep the transform.
+        if ((stampTransform.rot + 1) % 2 === 1) {
+            const raw = stampArmed ? stampSpec(stampArmed)
+                : userTemplates.find(
+                    (u) => u.id === userTemplateArmed);
+            const blocked = moduleRotationBlock(raw);
+            if (blocked) {
+                setStatus(blocked);
+                return;
+            }
         }
         stampTransform.rot = (stampTransform.rot + 1) % 4;
         refreshButtons();
@@ -2359,6 +2528,7 @@ export function initEditor() {
     }
 
     canvas.addEventListener('pointerdown', (e) => {
+        moduleDialogTap = { x: e.clientX, y: e.clientY };
         canvas.setPointerCapture(e.pointerId);
         pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (pointers.size === 2) {
@@ -2869,7 +3039,69 @@ export function initEditor() {
     // Direction controls for the selected fan/laser/portal: 8 arrow
     // buttons set the aim directly; Rotate steps 45 degrees.
     const dirRow = root.querySelector('[data-row="direction"]');
+    const moduleRow = root.querySelector(
+        '[data-row="module-edit"]');
+    // Selected-module touch row (Milestone C): editing a
+    // placed module used to mean delete + re-place through
+    // the dialog. Now: Edit reopens the same dialog prefilled,
+    // W/H steppers resize by a tile, arrows nudge by a tile —
+    // every control a 44px row button, no typing, no drag
+    // precision needed on a phone. All undoable.
+    function refreshModuleRow() {
+        moduleRow.replaceChildren();
+        if (!selected || selected.name !== 'spawnCoopModule') {
+            moduleRow.hidden = true;
+            return;
+        }
+        moduleRow.hidden = false;
+        const prop = (n) => (selected.properties || [])
+            .find((pr) => pr.name === n);
+        const w = Math.round(prop('width')?.value) || 28;
+        const h = Math.round(prop('height')?.value) || 12;
+        rowLabel(moduleRow,
+            `Module ${prop('module')?.value ?? '?'} ${w}×${h}:`);
+        addButton(moduleRow, '✎ Edit module',
+            'Edit module type, boss, size and wire link', () => {
+                openModuleDialog(
+                    Math.floor(selected.x / TILE),
+                    Math.floor(selected.y / TILE), selected);
+            });
+        const resize = (dw, dh) => {
+            pushUndo();
+            const wp = prop('width'), hp = prop('height');
+            if (wp) wp.value = Math.max(12,
+                Math.min(40, w + dw));
+            if (hp) hp.value = Math.max(6,
+                Math.min(20, h + dh));
+            afterEdit();
+            refreshModuleRow();
+        };
+        addButton(moduleRow, 'W−', 'Narrow module by 1 tile',
+            () => resize(-1, 0));
+        addButton(moduleRow, 'W+', 'Widen module by 1 tile',
+            () => resize(1, 0));
+        addButton(moduleRow, 'H−', 'Shorten module by 1 tile',
+            () => resize(0, -1));
+        addButton(moduleRow, 'H+', 'Taller module by 1 tile',
+            () => resize(0, 1));
+        const nudge = (dx, dy) => {
+            pushUndo();
+            selected.x += dx * TILE;
+            selected.y += dy * TILE;
+            afterEdit();
+            refreshModuleRow();
+        };
+        addButton(moduleRow, '←', 'Nudge module left 1 tile',
+            () => nudge(-1, 0));
+        addButton(moduleRow, '↑', 'Nudge module up 1 tile',
+            () => nudge(0, -1));
+        addButton(moduleRow, '↓', 'Nudge module down 1 tile',
+            () => nudge(0, 1));
+        addButton(moduleRow, '→', 'Nudge module right 1 tile',
+            () => nudge(1, 0));
+    }
     function refreshDirRow() {
+        refreshModuleRow();
         dirRow.replaceChildren();
         if (!selected || !isDirectional(selected.name)) {
             dirRow.hidden = true;
@@ -3431,16 +3663,24 @@ export function initEditor() {
             closePublish();
             return;
         }
+        if (e.code === 'Escape' && !moduleModal.hidden) {
+            e.preventDefault();
+            closeModuleDialog();
+            setStatus('module placement cancelled');
+            return;
+        }
         if (playing) return; // game owns the keyboard during a test
         if (e.code === 'Escape' && !picker.hidden) {
             e.preventDefault();
             closePicker();
             return;
         }
-        if (!publishModal.hidden || !picker.hidden) {
+        if (!publishModal.hidden || !picker.hidden
+            || !moduleModal.hidden) {
             if (e.code === 'Tab') {
-                trapOverlayTab(e,
-                    !publishModal.hidden ? publishModal : picker);
+                trapOverlayTab(e, !publishModal.hidden
+                    ? publishModal
+                    : !moduleModal.hidden ? moduleModal : picker);
             }
             return;
         }

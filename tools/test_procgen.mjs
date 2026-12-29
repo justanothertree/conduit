@@ -65,7 +65,8 @@ for (const spawn of ['spawnClapper', 'spawnMirrorling', 'spawnLatch']) {
 // Milestone 5: M1 snap enemies in procgen pools by depth.
 for (const spawn of ['spawnKite', 'spawnAnvil', 'spawnMetronome',
     'spawnPrism', 'spawnUrchin', 'spawnGimbal', 'spawnPlumb',
-    'spawnTrestle', 'spawnAbacus']) {
+    'spawnTrestle', 'spawnAbacus', 'spawnPennant', 'spawnSluice',
+    'spawnTrowel', 'spawnKiln']) {
   ok(BIOMES.some((b) => b.enemies.includes(spawn))
     && PROC_ARCHETYPES.some((a) => a.ecosystem.includes(spawn))
     && SPAWN_ALLOWLIST.has(spawn),
@@ -75,18 +76,20 @@ ok(ELITE_ENEMIES.some((e) => e.spawn === 'spawnAnvil'),
   'Anvil in climax/mini elite pool');
 ok(ELITE_ENEMIES.some((e) => e.spawn === 'spawnTrestle'),
   'Trestle in climax/mini elite pool');
-// Finale roster: arena-proven subset of boss2-36, exclusions
-// documented, together covering boss2-36 exactly once.
+ok(ELITE_ENEMIES.some((e) => e.spawn === 'spawnKiln'),
+  'Kiln in climax/mini elite pool');
+// Finale roster: arena-proven subset of boss2-39, exclusions
+// documented, together covering boss2-39 exactly once.
 {
   const covered = [...FINALE_BOSSES, ...FINALE_EXCLUDED]
     .map((b) => b.spawn).sort();
-  const expected = Array.from({ length: 35 },
+  const expected = Array.from({ length: 38 },
     (_, i) => `spawnBoss${i + 2}`).sort();
   ok(JSON.stringify(covered) === JSON.stringify(expected),
-    'finale roster + exclusions cover boss2-36 exactly');
-  ok(FINALE_BOSSES.length === 24
+    'finale roster + exclusions cover boss2-39 exactly');
+  ok(FINALE_BOSSES.length === 27
     && FINALE_EXCLUDED.every((b) => b.reason.length > 10),
-  '24 arena-proven finale bosses, exclusions documented');
+  '27 arena-proven finale bosses, exclusions documented');
   for (const b of FINALE_BOSSES) {
     ok(SPAWN_ALLOWLIST.has(b.spawn), `${b.spawn} finale spawnable`);
   }
@@ -373,12 +376,13 @@ for (let seed = 1; seed <= 500; seed++) {
     && hf.pocketViolations === 0
     && hf.checkpointViolations === 0
     && hf.enemyViolations === 0
-    && hf.laserMinOff >= 1450 && hf.laserMaxOn <= 2000,
+    && hf.laserMinOff >= 1600 && hf.laserMaxOn <= 1850,
   `seed ${seed} hazard fairness ${JSON.stringify(hf)}`);
   const ep = audit.enemyPlacement;
   ok(ep.crossRowAggro === 0 && ep.longRangeInPocket === 0
     && ep.enemiesInCover === 0
     && ep.maxFirstSightPx <= PROC_AGGRO_CAP_PX
+    && ep.pointBlankSight === 0 && ep.minFirstSightPx >= 160
     && ep.separationViolations === 0 && ep.minEnemySep >= 3
     && ep.checkpointViolations === 0
     && ep.maxEffectiveRange <= PROC_AGGRO_CAP_PX
@@ -506,10 +510,18 @@ ok(dualCells / dualEligible >= 0.65,
   + '>= 0.65 of eligible rooms');
 ok(minVariety >= 8, `min enemy variety per map ${minVariety} >= 8`);
 ok(maxObjects < 2000, `object count sane (max ${maxObjects})`);
+// Pre-Milestone-B enemies keep the original >=100 floor;
+// Milestone B's four share pools with more types, so their
+// justified floor is >=60 (still proves real placement).
 for (const spawn of ['spawnKite', 'spawnAnvil', 'spawnMetronome',
     'spawnPrism', 'spawnUrchin', 'spawnGimbal', 'spawnPlumb',
     'spawnTrestle', 'spawnAbacus']) {
   ok((newEnemyTotals[spawn] ?? 0) >= 100,
+    `${spawn} placed across 500 seeds (${newEnemyTotals[spawn]})`);
+}
+for (const spawn of ['spawnPennant', 'spawnSluice',
+    'spawnTrowel', 'spawnKiln']) {
+  ok((newEnemyTotals[spawn] ?? 0) >= 60,
     `${spawn} placed across 500 seeds (${newEnemyTotals[spawn]})`);
 }
 ok(finaleBossesSeen.size === FINALE_BOSSES.length,

@@ -92,6 +92,13 @@ const ICON_PATHS = {
     harrow: 'M6 8l22 18-4 6L8 16z M4 34h40v6H4z M8 40l4 6 4-6M20 40l4 6 4-6M32 40l4 6 4-6',
     sievewright: 'M24 3a21 21 0 1 0 0 42 21 21 0 0 0 0-42z M14 10h4v28h-4z M30 10h4v28h-4z M10 18h28v4H10z M10 28h28v4H10z',
     anchorwright: 'M21 2h6v8h-6z M8 12h32v6H8z M21 12h6v22h-6z M6 24l8 4-4 10c6 6 22 6 28 0l-4-10 8-4-2 14c-8 10-24 10-32 0z',
+    pennant: 'M12 2h5v44h-5z M17 4l26 9-26 9z',
+    sluice: 'M6 4h36v8H6z M8 12h8v32H8z M32 12h8v32h-8z M18 24h12v5H18z M18 34h12v5H18z',
+    trowel: 'M20 2h8v8h-8z M22 10h4v18h-4z M4 34l20-8 20 8-20 10z',
+    kiln: 'M28 2h8v14h-8z M10 44c-4-14 2-26 14-26s18 12 14 26z M18 44c0-7 3-11 6-15 3 4 6 8 6 15z',
+    turnstile: 'M8 4h8v40H8z M32 4h8v40h-8z M8 4h32v7H8z M24 18l3 10 10 3-10 3-3 10-3-10-10-3 10-3z',
+    combwright: 'M4 6h40v9H4z M8 15h6v26l-3 5-3-5z M20 15h6v16l-3 5-3-5z M32 15h6v26l-3 5-3-5z',
+    aureole: 'M24 3a21 21 0 1 0 0 42 21 21 0 0 0 0-42z M24 12a12 12 0 1 1 0 24 12 12 0 0 1 0-24z M21 20h6v8h-6z',
 };
 
 function silhouette(entry, felled) {

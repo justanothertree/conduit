@@ -548,12 +548,99 @@ try {
     return (g?._haloSeen?.moons ?? 0) >= 2 && !!g._haloFx;
   }, null, 20000);
   check('guest sees moon halo orbit', guestHalo);
+  // Fix 9: sender normalizes angle to [0, 2π) — a halo that
+  // has orbited past the server's ±100 clamp still tracks.
+  // Record the angle as RECEIVED (the ghost fx then orbits
+  // it forward locally, so polling fx.angle races the tick).
+  await ev(B, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const g = Object.values(s.network.otherPlayers)[0];
+    window.__haloAngles = [];
+    const orig = g.ghostMoonHalo.bind(g);
+    g.ghostMoonHalo = (data) => {
+      window.__haloAngles.push(data.angle);
+      return orig(data);
+    };
+  });
+  await ev(A, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const w = s.player.leftWeapon;
+    w.angle = Math.PI * 2 * 20 + 1.25;
+    w.expiresAt = s.time.now + 60000;
+    w._emitState();
+  });
+  const haloAngle = await waitFor(B, () =>
+    (window.__haloAngles ?? []).some((a) =>
+      Number.isFinite(a) && a >= 0 && a < Math.PI * 2
+      && Math.abs(a - 1.25) < 0.01), null, 10000);
+  check('moon halo angle sent normalized [0, 2π)', haloAngle);
   const guestGaleEnd = await waitFor(B, () => {
     const s = window.__conduitGame.scene.getScene('EditorLevel');
     const g = Object.values(s.network.otherPlayers)[0];
     return !!g?._galeEndSeen && !g._galeFx;
   }, null, 12000);
   check('guest gale cone ends on release', guestGaleEnd);
+  // ---------- Milestone C: lantern sentry + starling sync ----
+  console.log('mp-test: lantern sentry / starling volley');
+  await ev(A, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const c = s.spawnManager.spawnCinder(s.player.x + 120, s.player.y);
+    c.health = 9999; c.body.setSize(140, 160);
+    s._mpSentryDummy = c;
+    const pin = () => {
+      c.setPosition(s.player.x + 120, s.player.y);
+      c.setVelocity(0, 0);
+    };
+    s._mpSentryPin = pin;
+    s.events.on('update', pin);
+    const w = s.player.equipWeapon('lanternsentry', 0);
+    w.fire({ positionToCamera: () => ({ x: s.player.x + 60, y: s.player.y - 10 }) });
+    w.release();
+  });
+  const guestSentry = await waitFor(B, () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const g = Object.values(s.network.otherPlayers)[0];
+    return !!g?._sentrySeen && !!g._sentryFx;
+  }, null, 20000);
+  check('guest sees lantern sentry plant', guestSentry);
+  const guestSentryShot = await waitFor(B, () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const g = Object.values(s.network.otherPlayers)[0];
+    return !!g?._sentryShotSeen;
+  }, null, 20000);
+  check('guest sees lantern sentry bolt', guestSentryShot);
+  await ev(A, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const w = s.player.equipWeapon('starlingvolley', 0);
+    w.fire({ positionToCamera: () => ({ x: s.player.x + 120, y: s.player.y - 10 }) });
+    s._mpStarling = w;
+  });
+  const guestStarling = await waitFor(B, () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const g = Object.values(s.network.otherPlayers)[0];
+    return (g?._starlingSeen?.marks ?? 0) >= 1;
+  }, null, 20000);
+  check('guest sees starling lock marks', guestStarling);
+  await ev(A, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s._mpStarling?.release();
+  });
+  const guestVolley = await waitFor(B, () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const g = Object.values(s.network.otherPlayers)[0];
+    return (g?._starlingVolleySeen?.shards ?? 0) >= 1;
+  }, null, 20000);
+  check('guest sees starling volley shards', guestVolley);
+  await ev(A, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    if (s._mpSentryPin) s.events.off('update', s._mpSentryPin);
+    if (s._mpSentryDummy) {
+      s._mpSentryDummy.deactivate();
+      s.spawnManager.netEnemies.delete(s._mpSentryDummy.netId);
+    }
+    s._mpSentryDummy = null; s._mpSentryPin = null;
+    s._mpStarling = null;
+  });
   // Milestone A fix 10: forged new-weapon attack payloads
   // are validated/clamped by the server and remote snares
   // are capped per ghost. A spams 8 snare plants with
@@ -629,6 +716,97 @@ try {
       kind: 'galefanEnd', overheated: false,
     });
   });
+  // Forged Sentry/Starling payloads: server clamps position/
+  // radius/duration and caps marks/shards at 5; bad sentry
+  // expire reason dropped.
+  await ev(A, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.network.socket.emit('attackRequest', {
+      kind: 'lanternsentry', sentryId: 9200,
+      x: 999999, y: -999999, radius: 99999, durMs: 999999,
+      junk: 'x'.repeat(5000),
+    });
+    s.network.socket.emit('attackRequest', {
+      kind: 'lanternsentryExpire', sentryId: 9200,
+      reason: 'evil',
+    });
+    const pts = Array.from({ length: 9 }, (_, i) => ({
+      x: 999999 - i, y: -999999 }));
+    s.network.socket.emit('attackRequest', {
+      kind: 'starlingLock', marks: pts, junk: 'x'.repeat(5000),
+    });
+    s.network.socket.emit('attackRequest', {
+      kind: 'starlingVolley',
+      shards: pts.map((to) => ({ from: { x: 999999, y: 0 }, to })),
+    });
+  });
+  const forgedSentryStarling = await waitFor(B, () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const g = Object.values(s.network.otherPlayers)[0];
+    return g?._sentrySeen?.id === 9200
+      && g._sentrySeen.radius <= 520
+      && !!g._sentryFx
+      && (g._starlingSeen?.marks ?? 99) <= 5
+      && (g._starlingVolleySeen?.shards ?? 99) <= 5;
+  }, null, 20000);
+  check('forged sentry/starling packets clamped by server',
+    forgedSentryStarling);
+  await ev(A, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s.network.socket.emit('attackRequest', {
+      kind: 'lanternsentryExpire', sentryId: 9200,
+      reason: 'expired',
+    });
+  });
+  // Fix 10: server caps module snapshot rows at 4/packet;
+  // other puzzle rows keep their limit. Host forges a state
+  // packet with 10 module rows + 10 switch rows; the guest
+  // must receive <=4 module rows and all 10 switches.
+  console.log('mp-test: module snapshot packet cap');
+  {
+    const aHost = await ev(A, 'EditorLevel', () =>
+      window.__conduitGame.scene.getScene('EditorLevel')
+        .network.isHost());
+    const capHost = aHost ? A : B;
+    const capGuest = aHost ? B : A;
+    await ev(capGuest, 'EditorLevel', () => {
+      const s = window.__conduitGame.scene.getScene('EditorLevel');
+      window.__capRows = null;
+      s.network.socket.on('enemyStateUpdate', (d) => {
+        const rows = d?.puzzle ?? [];
+        if (rows.some((r) => r.id === 'switch:777:0')) {
+          window.__capRows = rows;
+        }
+      });
+    });
+    let capSeen = false;
+    for (let i = 0; i < 8 && !capSeen; i++) {
+      await ev(capHost, 'EditorLevel', () => {
+        const s = window.__conduitGame.scene.getScene('EditorLevel');
+        const puzzle = [];
+        for (let k = 0; k < 10; k++) {
+          puzzle.push({ id: `module:${700 + k}:0`, kind: 'module',
+            state: 1, m: { key: 'twinBells' } });
+        }
+        for (let k = 0; k < 10; k++) {
+          puzzle.push({ id: `switch:${777 + k}:0`, kind: 'switch',
+            state: 1 });
+        }
+        s.network.socket.emit('enemyStateRequest', {
+          sceneKey: 'EditorLevel', enemies: [], puzzle,
+        });
+      });
+      capSeen = await waitFor(capGuest, () =>
+        !!window.__capRows, null, 3000);
+    }
+    const capRows = await ev(capGuest, 'EditorLevel', () =>
+      window.__capRows);
+    check('module rows capped at 4/packet, switches keep limit',
+      capSeen
+        && capRows.filter((r) => r.kind === 'module').length <= 4
+        && capRows.filter((r) => r.kind === 'switch').length === 10,
+      JSON.stringify(capRows?.map((r) => r.kind)));
+  }
   await ev(A, 'EditorLevel', () => {
     const s = window.__conduitGame.scene.getScene('EditorLevel');
     if (s._mpCoilPin) s.events.off('update', s._mpCoilPin);
@@ -1784,6 +1962,38 @@ try {
       enemyTeleMin: 1400, enemyLiveMs: 650,
       centre: [1200, 700], judgeAt: 'furrow',
       enemyJudgeAt: [1262, 720] },
+    { boss: 'boss37', bossMethod: 'spawnBoss37', bossHp: 800,
+      enemy: 'pennant', enemyMethod: 'spawnPennant', enemyHp: 20,
+      bossTele: [1200, 700, 64, 0], bossLive: [1200, 700, 64, 1],
+      enemyTele: [1150, 700, 336, 1], enemyLive: [1150, 700, 336, 2],
+      bossTeleMin: 1850, bossLiveMs: 850,
+      enemyTeleMin: 1300, enemyLiveMs: 650,
+      centre: [1200, 700], judgeAt: 'rect0',
+      enemyJudgeAt: [1150, 604] },
+    { boss: 'boss38', bossMethod: 'spawnBoss38', bossHp: 820,
+      enemy: 'sluice', enemyMethod: 'spawnSluice', enemyHp: 26,
+      bossTele: [1200, 700, 64, 0], bossLive: [1200, 700, 64, 1],
+      enemyTele: [1150, 700, 336, 1], enemyLive: [1150, 700, 336, 2],
+      bossTeleMin: 1800, bossLiveMs: 850,
+      enemyTeleMin: 1350, enemyLiveMs: 700,
+      centre: [1200, 700], judgeAt: 'rect0',
+      enemyJudgeAt: [1250, 720] },
+    { boss: 'boss39', bossMethod: 'spawnBoss39', bossHp: 840,
+      enemy: 'trowel', enemyMethod: 'spawnTrowel', enemyHp: 24,
+      bossTele: [1200, 700, 64, 0], bossLive: [1200, 700, 64, 1],
+      enemyTele: [1150, 700, 336, 1], enemyLive: [1150, 700, 336, 2],
+      bossTeleMin: 1850, bossLiveMs: 900,
+      enemyTeleMin: 1300, enemyLiveMs: 650,
+      centre: [1200, 700], judgeAt: 'halo',
+      enemyJudgeAt: [1050, 726] },
+    { boss: 'boss37', bossMethod: 'spawnBoss37', bossHp: 800,
+      enemy: 'kiln', enemyMethod: 'spawnKiln', enemyHp: 38,
+      bossTele: [1200, 700, 64, 0], bossLive: [1200, 700, 64, 1],
+      enemyTele: [1150, 700, 336, 1], enemyLive: [1150, 700, 336, 2],
+      bossTeleMin: 1850, bossLiveMs: 850,
+      enemyTeleMin: 1400, enemyLiveMs: 700,
+      centre: [1200, 700], judgeAt: 'rect0',
+      enemyJudgeAt: [1300, 727] },
   ];
   for (const cfg of m2Pairs) {
     console.log(`mp-test: ${cfg.boss} + ${cfg.enemy} constructs`);
@@ -1899,6 +2109,15 @@ try {
           ? (() => { const d = boss.discs(
               boss.hazardFromRow(liveRows[0]))[0];
               return [d.cx, d.cy]; })()
+          : c.judgeAt === 'rect0'
+          ? (() => { const r = boss.rectsFor(
+              boss.hazardFromRow(liveRows[0]))[0];
+              return [(r.x0 + r.x1) / 2,
+                Math.min(660, (r.y0 + r.y1) / 2)]; })()
+          : c.judgeAt === 'halo'
+          ? (() => { const r = boss.rings(
+              boss.hazardFromRow(liveRows[0]))[0];
+              return [r.cx + (r.rIn + r.rOut) / 2, r.cy]; })()
           : c.judgeAt;
         s.player.setPosition(judgeAt[0], judgeAt[1]);
         s.player.body.reset(judgeAt[0], judgeAt[1]);
@@ -2197,7 +2416,7 @@ try {
     window.__conduitGame.scene.getScene('BossArena')
       .readyTimeoutMs = 30000;
   });
-  await clickBtn(host, 'BOSS RUSH — ALL EIGHTEEN');
+  await clickBtn(host, 'BOSS RUSH — ALL TWENTY-SEVEN');
   const pendingSeen = await waitFor(guest, () =>
     (document.getElementById('arena-ready-status')
       ?.textContent ?? '').includes('Pending: BOSS RUSH'),
@@ -2219,7 +2438,7 @@ try {
   check('ready-up pending times out, nothing launches',
     pendingTimedOut && noLaunchOnTimeout);
   // Ready-up cancel: host cancels a fresh pending launch.
-  await clickBtn(host, 'BOSS RUSH — ALL EIGHTEEN');
+  await clickBtn(host, 'BOSS RUSH — ALL TWENTY-SEVEN');
   await waitFor(guest, () =>
     (document.getElementById('arena-ready-status')
       ?.textContent ?? '').includes('Pending:'), null, 10000);
@@ -2308,7 +2527,24 @@ try {
   }, null, 20000);
   check('ready-up launches custom gauntlet on guest',
     customMirror);
+  // Fix 6: guest encounter id carries the current boss
+  // index (mortar echoes from boss N must not land on
+  // boss N+1). Capture on boss 1, re-check on boss 2.
+  const guestEnc0 = await ev(guest, 'BossArena', () =>
+    window.__conduitGame.scene.getScene('BossArena')
+      .arenaEncounterId());
   for (let i = 0; i < 3; i++) {
+    if (i === 1) {
+      const guestEnc1 = await waitFor(guest, () => {
+        const s = window.__conduitGame.scene.getScene('BossArena');
+        return [...s.spawnManager.netEnemies.values()].some(
+          (e) => e.netType === 'boss14' && e.active && !e.dead)
+          && /:gauntlet:1:/.test(s.arenaEncounterId() ?? '');
+      }, null, 20000);
+      check('guest encounter id advances with boss index',
+        guestEnc1 && /:gauntlet:0:/.test(guestEnc0 ?? ''),
+        `enc0=${guestEnc0}`);
+    }
     const killed = await waitFor(host, (prev) => {
       const s = window.__conduitGame.scene.getScene('BossArena');
       const b = s.currentBoss;
@@ -2796,6 +3032,102 @@ try {
   check('mirror hunt success card + co-op PB on guest',
     mirrorCard && mirrorPb > 0, `pb ${mirrorPb}`);
   check('arena menus return after mirror', await menusBack());
+  // Signal Plates: lit west charges, swap syncs, east holds.
+  const signalStart = await startCoop(
+    'signalPlates', 'SIGNAL PLATES');
+  check('signal plates roles split host/guest',
+    signalStart.pending && signalStart.notLaunched
+      && signalStart.hostText.includes('YOU: WEST SIGNAL')
+      && signalStart.guestText.includes('YOU: EAST SIGNAL'),
+    `${signalStart.hostText} | ${signalStart.guestText}`);
+  await ev(host, 'BossArena', () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    s.player.setPosition(640, 970); s.player.setVelocity(0, 0);
+  });
+  const signalCharge = await waitFor(guest, () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    const st = s.coopState();
+    return st?.lit === 'west' && st.charge > 2;
+  }, null, 20000);
+  check('signal lit plate charges (guest parity)', signalCharge);
+  await ev(host, 'BossArena', () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    if (s.coopState()) s.coopState().windowMs = 300;
+  });
+  const signalSwap = await waitFor(guest, () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    const st = s.coopState();
+    return st?.lit === 'east'
+      && st.plates?.find((pl) => pl.role === 'east')
+        ?.label.includes('LIT');
+  }, null, 20000);
+  check('signal swap + lit label sync to guest', signalSwap);
+  await ev(guest, 'BossArena', () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    s.player.setPosition(1376, 970); s.player.setVelocity(0, 0);
+  });
+  await ev(host, 'BossArena', () => {
+    const s = window.__conduitGame.scene.getScene('BossArena');
+    if (s.coopState()) s.coopState().charge = 99.9;
+  });
+  const signalCard = await waitFor(guest, () => {
+    const card = document.getElementById('boss-arena-breakdown');
+    return !!card && card.textContent.includes('SIGNAL PLATES');
+  }, null, 20000);
+  const signalPb = await ev(guest, 'BossArena', () => JSON.parse(
+    localStorage.getItem('webConduitSave') || '{}')
+    .flags?.bossArenaModBests?.['coop:signalPlates:coop']?.ms
+    ?? 0);
+  check('signal plates success card + co-op PB on guest',
+    signalCard && signalPb > 0, `pb ${signalPb}`);
+  check('arena menus return after signal', await menusBack());
+  // Vault Relay: delivery needs the partner receiving.
+  const vaultStart = await startCoop('vaultRelay', 'VAULT RELAY');
+  check('vault relay roles split host/guest',
+    vaultStart.pending && vaultStart.notLaunched
+      && vaultStart.hostText.includes('YOU: WEST VAULT')
+      && vaultStart.guestText.includes('YOU: EAST VAULT'),
+    `${vaultStart.hostText} | ${vaultStart.guestText}`);
+  const vaultLeg = async (carrier, receiver, fromX, toX, want) => {
+    await ev(receiver, 'BossArena', (x) => {
+      const s = window.__conduitGame.scene.getScene('BossArena');
+      s.player.setPosition(x, 970); s.player.setVelocity(0, 0);
+    }, toX);
+    await sleep(700);
+    await ev(carrier, 'BossArena', (x) => {
+      const s = window.__conduitGame.scene.getScene('BossArena');
+      s.player.setPosition(x, 970); s.player.setVelocity(0, 0);
+    }, fromX);
+    await waitFor(guest, () => {
+      const s = window.__conduitGame.scene.getScene('BossArena');
+      return s.coopState()?.relay?.carrying === true;
+    }, null, 15000);
+    await ev(carrier, 'BossArena', (x) => {
+      const s = window.__conduitGame.scene.getScene('BossArena');
+      s.player.setPosition(x, 970); s.player.setVelocity(0, 0);
+    }, toX);
+    return waitFor(guest, (n) => {
+      const s = window.__conduitGame.scene.getScene('BossArena');
+      return (s.coopState()?.relay?.deliveries ?? 0) >= n
+        || !!document.getElementById('boss-arena-breakdown');
+    }, want, 15000);
+  };
+  const vault1 = await vaultLeg(host, guest, 640, 1376, 1);
+  const vault2 = await vaultLeg(guest, host, 1376, 640, 2);
+  const vault3 = await vaultLeg(host, guest, 640, 1376, 3);
+  const vault4 = await vaultLeg(guest, host, 1376, 640, 4);
+  const vaultCard = await waitFor(guest, () => {
+    const card = document.getElementById('boss-arena-breakdown');
+    return !!card && card.textContent.includes('VAULT RELAY');
+  }, null, 15000);
+  const vaultPb = await ev(guest, 'BossArena', () => JSON.parse(
+    localStorage.getItem('webConduitSave') || '{}')
+    .flags?.bossArenaModBests?.['coop:vaultRelay:coop']?.ms
+    ?? 0);
+  check('vault relay receiver deliveries + card + PB on guest',
+    vault1 && vault2 && vault3 && vault4 && vaultCard
+      && vaultPb > 0, `pb ${vaultPb}`);
+  check('arena menus return after vault', await menusBack());
 
   // ---------- Milestone B: module in a custom map ----------
   // Guest walks into the twin-bells module (host outside):

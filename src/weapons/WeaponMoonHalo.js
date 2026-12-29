@@ -37,18 +37,23 @@ import { playSound } from '../things/soundUtils.js';
 // here touches player movement/physics: moons orbit the
 // player, they never push, pull or carry them.
 //
-// Provisional numbers: 2 moons, 5 damage per contact,
-// 550ms per-enemy ICD, ring 95px / 150px toggled, period
+// Provisional numbers: 2 moons, 4 damage per contact,
+// 650ms per-enemy ICD, ring 95px / 150px toggled, period
 // ~1.21s, 7s duration, 650ms recast lock.
+// Milestone C rebalance (provisional): contact 5->4 and ICD
+// 550->650ms (talent C +2/450ms -> +1/520ms) — hands-free
+// ring DPS stacked WITH the other slot at near-active-weapon
+// rates, crowding Aura Zap / Voltaic Coil; positioning the
+// ring is still rewarded, parking it is not free damage.
 export const HALO = {
-    damage: 5,           // provisional
+    damage: 4,           // provisional
     moons: 2,            // provisional
     durationMs: 7000,    // provisional
     radiusNear: 95,      // provisional px
     radiusFar: 150,      // provisional px
     moonRadius: 36,      // provisional px contact
     angularSpeed: 5.2,   // provisional rad/s
-    hitIcdMs: 550,       // provisional per enemy
+    hitIcdMs: 650,       // provisional per enemy
     recastMs: 650,       // provisional
 };
 
@@ -87,8 +92,8 @@ export default class WeaponMoonHalo extends WeaponBase {
             + (u.haloUpgradeA ? 15 : 0);
         this.moons = u.haloUpgradeB ? 3 : HALO.moons;
         this.contactDamage = HALO.damage
-            + (u.haloUpgradeC ? 2 : 0);
-        this.hitIcdMs = u.haloUpgradeC ? 450 : HALO.hitIcdMs;
+            + (u.haloUpgradeC ? 1 : 0);
+        this.hitIcdMs = u.haloUpgradeC ? 520 : HALO.hitIcdMs;
     }
 
     get radius() {
@@ -132,9 +137,17 @@ export default class WeaponMoonHalo extends WeaponBase {
     }
 
     _emitState() {
+        // Send a normalized angle in [0, 2π): this.angle
+        // grows unbounded while the halo lives (and across
+        // toggles), and the server clamps angle to ±100 —
+        // past that the guest's moons froze at the clamp
+        // phase instead of tracking the orbit.
+        const twoPi = Math.PI * 2;
+        const normalized = ((this.angle % twoPi) + twoPi) % twoPi;
         this.emitAttack('moonhalo', {
             haloId: this.haloId,
-            angle: Math.round(this.angle * 1000) / 1000,
+            angle: Math.min(twoPi - 0.001,
+                Math.round(normalized * 1000) / 1000),
             radius: this.radius,
             moons: this.moons,
             durMs: Math.max(100,

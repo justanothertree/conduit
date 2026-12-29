@@ -84,8 +84,8 @@ export default class Boss36 extends RectBoss {
     }
     drawHazardShape(g, r, telegraph) {
         if (telegraph) {
-            g.fillStyle(Boss36.COLOR, 0.14).fillCircle(r.cx, r.cy, r.r);
-            g.lineStyle(4, Boss36.COLOR, 0.95);
+            g.fillStyle(Boss36.COLOR, 0.2).fillCircle(r.cx, r.cy, r.r);
+            g.lineStyle(6, Boss36.COLOR, 0.98); // B polish: thicker telegraph
             for (let i = 0; i < 24; i++) {
                 const a0 = (i / 24) * Math.PI * 2;
                 const a1 = a0 + (0.58 / 24) * Math.PI * 2;

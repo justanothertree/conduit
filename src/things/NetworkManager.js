@@ -12,7 +12,7 @@ import { puzzleSnapshot, applyPuzzleSnapshot, applyPuzzleInteract }
 // else in a state packet is dropped, never spawned.
 const ENEMY_TYPES = new Set([
   'duck', 'bat', 'sunman', 'turret', 'charger', 'bomber',
-  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9', 'boss10', 'boss11', 'boss12', 'boss12b', 'boss13', 'boss14', 'percher', 'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam', 'boss22', 'clapper', 'boss23', 'mirrorling', 'boss24', 'latch', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'boss31', 'boss32', 'boss33', 'boss34', 'boss35', 'boss36', 'kite', 'anvil', 'metronome', 'prism', 'urchin', 'gimbal', 'plumb', 'trestle', 'abacus',
+  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9', 'boss10', 'boss11', 'boss12', 'boss12b', 'boss13', 'boss14', 'percher', 'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam', 'boss22', 'clapper', 'boss23', 'mirrorling', 'boss24', 'latch', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'boss31', 'boss32', 'boss33', 'boss34', 'boss35', 'boss36', 'boss37', 'boss38', 'boss39', 'kite', 'anvil', 'metronome', 'prism', 'urchin', 'gimbal', 'plumb', 'trestle', 'abacus', 'pennant', 'sluice', 'trowel', 'kiln',
   'swarmer', 'spitter',
   // Review fix for 77a17a23: World 2's splitter + harrier were missing
   // here, so non-hosts dropped their state packets and World 2
@@ -24,7 +24,7 @@ const ENEMY_TYPES = new Set([
 // Highest constructs-row state per boss (default 0-2). Must match
 // server.js CONSTRUCT_MAX_STATE. boss7 Duelist strike areas 0-3; Yalo
 // bosses 9-13 encode several construct kinds in the state.
-const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2, boss22: 1, clapper: 4, boss23: 1, mirrorling: 2, boss24: 1, latch: 2, boss25: 1, boss26: 1, boss27: 1, boss28: 1, boss29: 1, boss30: 1, boss31: 1, boss32: 1, boss33: 1, boss34: 1, boss35: 1, boss36: 1, kite: 2, anvil: 2, metronome: 2, prism: 2, urchin: 2, gimbal: 2, plumb: 2, trestle: 2, abacus: 2 };
+const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2, boss22: 1, clapper: 4, boss23: 1, mirrorling: 2, boss24: 1, latch: 2, boss25: 1, boss26: 1, boss27: 1, boss28: 1, boss29: 1, boss30: 1, boss31: 1, boss32: 1, boss33: 1, boss34: 1, boss35: 1, boss36: 1, boss37: 1, boss38: 1, boss39: 1, kite: 2, anvil: 2, metronome: 2, prism: 2, urchin: 2, gimbal: 2, plumb: 2, trestle: 2, abacus: 2, pennant: 2, sluice: 2, trowel: 2, kiln: 2 };
 const ENEMY_BROADCAST_HZ_MS = 83; // ~12Hz host broadcast
 const ENEMY_MAX_ENTRIES = 48; // per-tick cap (levels hold 17–24)
 const ENEMY_FULL_EVERY_TICKS = 12; // full snapshot ~1s, deltas between
@@ -490,6 +490,44 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
             || typeof data.reason !== 'string') { malformed('moonhaloExpire'); return; }
           player.ghostMoonHaloExpire(data);
           break;
+        case 'lanternsentry':
+          if (!Number.isInteger(data.sentryId)
+            || !Number.isFinite(data.x) || !Number.isFinite(data.y)
+            || !Number.isFinite(data.radius)
+            || data.radius < 80 || data.radius > 520
+            || !Number.isFinite(data.durMs)
+            || data.durMs < 100
+            || data.durMs > 20000) { malformed('lanternsentry'); return; }
+          player.ghostLanternSentry(data);
+          break;
+        case 'lanternsentryShot':
+          if (!isAttackPoint(data.from)
+            || !isAttackPoint(data.to)) { malformed('lanternsentryShot'); return; }
+          player.ghostLanternSentryShot(data);
+          break;
+        case 'lanternsentryExpire':
+          if (!Number.isInteger(data.sentryId)
+            || typeof data.reason !== 'string') { malformed('lanternsentryExpire'); return; }
+          player.ghostLanternSentryExpire(data);
+          break;
+        case 'starlingLock': {
+          const marksOk = Array.isArray(data.marks)
+            && data.marks.length <= 5
+            && data.marks.every((m) => isAttackPoint(m));
+          if (!marksOk) { malformed('starlingLock'); return; }
+          player.ghostStarlingLock(data);
+          break;
+        }
+        case 'starlingVolley': {
+          const shardsOk = Array.isArray(data.shards)
+            && data.shards.length >= 1
+            && data.shards.length <= 5
+            && data.shards.every((sh) => sh
+              && isAttackPoint(sh.from) && isAttackPoint(sh.to));
+          if (!shardsOk) { malformed('starlingVolley'); return; }
+          player.ghostStarlingVolley(data);
+          break;
+        }
         default:
           console.warn('[attackUpdate] unknown kind, dropped:', data.kind);
       }

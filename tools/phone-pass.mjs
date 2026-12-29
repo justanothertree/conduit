@@ -356,6 +356,12 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
         ? json(FAKE_TIMES) : json({ ok: true });
     }
     if (/^\/api\/maps\/[A-Z0-9]+$/.test(url.pathname)) {
+      // Real server contract: DELETE answers a bare 204 (soft-hide).
+      // Faking JSON here masked the client throwing on its own
+      // successful delete (Day 126).
+      if (route.request().method() === 'DELETE') {
+        return route.fulfill({ status: 204, body: '' });
+      }
       return json({
         code: 'TEST01', title: FAKE_MAPS[0].title,
         author: 'PhonePass', map: fakeMap(),
@@ -387,8 +393,8 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     await page.waitForTimeout(300);
     const bestiaryRows = await page.evaluate(() =>
       document.querySelectorAll('#bestiary-panel [data-bestiary-key]').length);
-    if (bestiaryRows !== 70) {
-      fail(D, 'bestiary', `expected 70 entries, saw ${bestiaryRows}`);
+    if (bestiaryRows !== 77) {
+      fail(D, 'bestiary', `expected 77 entries, saw ${bestiaryRows}`);
     }
     // Search input >=16px or iOS Safari auto-zooms on focus.
     const bestSearchFont = await page.evaluate(() => {
@@ -573,6 +579,29 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     await page.waitForTimeout(200);
     await audit(page, D, 'community-times', '#community-maps');
     await shot(page, D, '06b-community-times');
+    // Author delete (fake TEST01 only, token seeded above): arm,
+    // confirm, and the bare-204 success must read "Map removed."
+    // with the token dropped — not an "unexpected response" error
+    // stacked under a still-listed row (Day 126).
+    await tap(page, '#community-maps .cm-row-delete');
+    await tapText(page, '#community-maps .cm-row-delete',
+      'Remove for everyone?');
+    await page.waitForFunction(() => {
+      const row = document.querySelector('#community-maps .cm-row');
+      return row && row.textContent.includes('Map removed.');
+    }, null, { timeout: 5000 })
+      .catch(() => fail(D, 'community-delete',
+        '204 delete did not show "Map removed."'));
+    const tokenAfterDelete = await page.evaluate(() => {
+      try {
+        return JSON.parse(localStorage.getItem('conduit-map-tokens')
+          || '{}').TEST01 ?? null;
+      } catch { return 'unparseable'; }
+    });
+    if (tokenAfterDelete !== null) {
+      fail(D, 'community-delete',
+        `delete token survived a successful delete: ${tokenAfterDelete}`);
+    }
     // Backdrop tap closes (top-left corner, clear of the panel).
     await page.touchscreen.tap(6, 6);
     await page.waitForFunction(
@@ -815,7 +844,7 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
           && (menu?.textContent ?? '').includes('Mastery:'),
       };
     });
-    if (customMenu.picks !== 24 || !customMenu.seedShown
+    if (customMenu.picks !== 27 || !customMenu.seedShown
         || !customMenu.start || !customMenu.overclocked
         || !customMenu.masteryMods) {
       fail(D, 'boss-arena-custom',
@@ -1102,7 +1131,7 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
         heights: picks.map(
           (b) => b.getBoundingClientRect().height) };
     });
-    if (coopPicks.count !== 7
+    if (coopPicks.count !== 9
         || coopPicks.heights.some((h) => h < 43.5)) {
       fail(D, 'boss-arena-coop-picks',
         `coop picks wrong: ${JSON.stringify(coopPicks)}`);
@@ -1162,6 +1191,56 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
         `coop HUD wrong/overlapping: ${JSON.stringify(coopHud)}`);
     }
     await shot(page, D, '09d2-coop-hud');
+    // Signal Plates HUD (Milestone B): lit-side readout fits
+    // the same phone slot, role + scaled terms readable.
+    // End the Torch run first: startCoopEncounter refuses
+    // while a run is live, so starting Signal over it left
+    // the Torch HUD up (observed both orientations).
+    await page.evaluate(() => {
+      const scene = window.__conduitGame.scene
+        .getScene('BossArena');
+      scene.finishCoop(true);
+    });
+    await page.waitForFunction(
+      () => document.getElementById('boss-arena-menu'),
+      null, { timeout: 15000 }).catch(() => {});
+    await page.evaluate(() => {
+      const scene = window.__conduitGame.scene
+        .getScene('BossArena');
+      scene.hideBreakdown();
+      scene.player.health = 999;
+      scene.player.iFrame = true;
+      scene.startCoopEncounter(7); // Signal Plates, scaled
+    });
+    await page.waitForFunction(() => {
+      const el = document.getElementById('coop-hud');
+      return el && el.textContent.includes('SIGNAL PLATES');
+    }, null, { timeout: 10000 })
+      .catch(() => fail(D, 'boss-arena-signal-hud',
+        'signal HUD did not appear'));
+    await page.waitForTimeout(500);
+    const signalHud = await page.evaluate(() => {
+      const el = document.getElementById('coop-hud');
+      if (!el) return { missing: true };
+      const r = el.getBoundingClientRect();
+      return { text: el.textContent, left: r.left,
+        right: r.right, top: r.top, bottom: r.bottom,
+        width: r.width, vw: window.innerWidth,
+        vh: window.innerHeight };
+    });
+    if (signalHud.missing
+        || !signalHud.text.includes('WEST SIGNAL')
+        || !signalHud.text.includes('WEST LIT')
+        || !signalHud.text.includes('SCALED SOLO')
+        || signalHud.left < 0
+        || signalHud.right > signalHud.vw + 1
+        || signalHud.top < 0
+        || signalHud.bottom > signalHud.vh + 1
+        || signalHud.width < 240) {
+      fail(D, 'boss-arena-signal-hud',
+        `signal HUD wrong: ${JSON.stringify(signalHud)}`);
+    }
+    await shot(page, D, '09d3-signal-hud');
 
     // Max scales (touch 1.3, minimap 1.6): the fixed default-
     // scale slot was covered by the 78px pause button / 211px
@@ -1425,8 +1504,11 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
         const el = document.querySelector(
           '[data-row="template-detail"]');
         const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
         return { hidden: el.hidden, text: el.textContent,
           left: r.left, right: r.right, vw: window.innerWidth,
+          clientH: el.clientHeight, scrollH: el.scrollHeight,
+          overflowY: cs.overflowY, maxHeight: cs.maxHeight,
           armed: window.__conduitEditor.state().stampArmed };
       });
       if (detail.hidden || detail.armed !== 'boss-module-harrow'
@@ -1435,6 +1517,14 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
         || detail.left < 0 || detail.right > detail.vw + 1) {
         fail(D, 'editor-template-detail',
           `visible template detail bad: ${JSON.stringify(detail).slice(0, 200)}`);
+      }
+      // Short landscape: detail is height-capped + scrolls
+      // internally instead of starving the canvas.
+      if (device.name === 'pixel-landscape'
+        && (detail.overflowY !== 'auto'
+          || detail.clientH > 121)) {
+        fail(D, 'editor-template-detail-scroll',
+          `landscape detail not capped/scrollable: ${JSON.stringify(detail)}`);
       }
       await tapText(page, '[data-row="templates"] button',
         'Boss module: Harrow');
@@ -1460,7 +1550,267 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
         fail(D, 'editor-resume',
           `Resume button missing/<44px: ${JSON.stringify(studio.resumeBtn)}`);
       }
+      // Module placement dialog (one touch sheet, selects
+      // 44px+, card inside the viewport and internally
+      // scrollable in short landscape) at 360x740 + 740x360.
+      // Clear any armed template first (the detail check's
+      // disarm tap can miss in the scrollable templates row;
+      // an armed stamp would place instead of opening the
+      // module dialog).
+      await page.keyboard.press('Escape');
+      await tapText(page, '[data-row="categories"] button',
+        'Puzzle');
+      await tapText(page, '.ed-obj-btn', 'Encounter module');
+      await page.waitForTimeout(300);
+      // Palette taps scroll the page (short landscape: the
+      // canvas ends up above the fold) — bring it back
+      // before tapping a tile.
+      await page.locator('canvas.ed-map').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      const canvasBox = await page.locator('canvas.ed-map')
+        .boundingBox();
+      const tapDiag = await page.evaluate(([x, y]) => ({
+        state: window.__conduitEditor.state(),
+        atPoint: document.elementFromPoint(x, y)?.className,
+      }), [canvasBox.x + canvasBox.width * 0.6,
+        canvasBox.y + canvasBox.height * 0.45]);
+      if (tapDiag.state.tool !== 'object'
+        || tapDiag.state.objectType !== 'spawnCoopModule'
+        || tapDiag.state.stampArmed) {
+        fail(D, 'editor-module-dialog',
+          `module not armed for placement: tool=${tapDiag.state.tool} type=${tapDiag.state.objectType} stamp=${tapDiag.state.stampArmed} at=${tapDiag.atPoint} box=${JSON.stringify(canvasBox)}`);
+      }
+      await page.touchscreen.tap(
+        canvasBox.x + canvasBox.width * 0.6,
+        canvasBox.y + canvasBox.height * 0.45);
+      await page.waitForFunction(() =>
+        !document.querySelector('.ed-module-modal').hidden,
+      null, { timeout: 5000 }).catch(() =>
+        fail(D, 'editor-module-dialog', 'dialog did not open'));
+      await page.waitForTimeout(300);
+      const modDialog = await page.evaluate(() => {
+        const modal = document.querySelector('.ed-module-modal');
+        const card = modal.querySelector('.ed-module-card');
+        const r = card.getBoundingClientRect();
+        const targets = [...modal.querySelectorAll(
+          'select, input, button')]
+          .filter((el) => !el.disabled)
+          .map((el) => el.getBoundingClientRect().height);
+        return {
+          open: !modal.hidden,
+          minTarget: Math.min(...targets),
+          left: r.left, right: r.right, top: r.top,
+          bottom: r.bottom, vw: window.innerWidth,
+          vh: window.innerHeight,
+          cardOverflowY: getComputedStyle(card).overflowY,
+          bossDisabled: document.querySelector(
+            '[data-mod="boss"]').disabled,
+        };
+      });
+      if (!modDialog.open || modDialog.minTarget < 43.5
+        || modDialog.left < -1
+        || modDialog.right > modDialog.vw + 1
+        || modDialog.top < -1
+        || modDialog.bottom > modDialog.vh + 1
+        || modDialog.cardOverflowY !== 'auto'
+        || !modDialog.bossDisabled) {
+        fail(D, 'editor-module-dialog',
+          `dialog bad: ${JSON.stringify(modDialog)}`);
+      }
+      await shot(page, D, '10b-editor-module-dialog');
+      if (modDialog.open) await page.evaluate(() => {
+        const sel = document.querySelector('[data-mod="module"]');
+        sel.value = 'boss';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        document.querySelector('[data-mod="boss"]').value
+          = 'boss34';
+        document.querySelector('[data-mod="link"]').value
+          = 'mod1';
+      });
+      if (modDialog.open) {
+        await tap(page, '[data-act="module-place"]');
+        await page.waitForTimeout(300);
+      }
+      const placedModule = await page.evaluate(() => {
+        const st = window.__conduitEditor.state();
+        const o = st.map.layers.find((l) => l.name === 'objects')
+          .objects.find((q) => q.name === 'spawnCoopModule');
+        const prop = (n) => o?.properties
+          ?.find((q) => q.name === n)?.value;
+        return { found: !!o, module: prop('module'),
+          boss: prop('boss'), link: prop('link'),
+          dialogHidden: document.querySelector(
+            '.ed-module-modal').hidden };
+      });
+      if (!placedModule.found || placedModule.module !== 'boss'
+        || placedModule.boss !== 'boss34'
+        || placedModule.link !== 'mod1'
+        || !placedModule.dialogHidden) {
+        fail(D, 'editor-module-dialog',
+          `module not placed from dialog: ${JSON.stringify(placedModule)}`);
+      }
+      // Milestone C touch module editing at the same two
+      // viewports: placed module is selected, edit row
+      // controls are 44px+, W+ resizes, Edit reopens the
+      // dialog prefilled and Save writes back in place.
+      const editRow = await page.evaluate(() => {
+        const el = document.querySelector(
+          '[data-row="module-edit"]');
+        if (!el) return { missing: true };
+        const btns = [...el.querySelectorAll('button')];
+        const r = el.getBoundingClientRect();
+        return { hidden: el.hidden,
+          labels: btns.map((b) => b.textContent),
+          minTarget: Math.min(...btns.map(
+            (b) => b.getBoundingClientRect().height)),
+          left: r.left, right: r.right,
+          vw: window.innerWidth };
+      });
+      if (editRow.missing || editRow.hidden
+        || editRow.minTarget < 43.5
+        || editRow.left < -1 || editRow.right > editRow.vw + 1
+        || !editRow.labels.some((l) => l.includes('Edit module'))) {
+        fail(D, 'editor-module-edit',
+          `edit row bad: ${JSON.stringify(editRow)}`);
+      } else {
+        await tapText(page, '[data-row="module-edit"] button',
+          'W+');
+        await page.waitForTimeout(200);
+        await tapText(page, '[data-row="module-edit"] button',
+          'Edit module');
+        await page.waitForFunction(() =>
+          !document.querySelector('.ed-module-modal').hidden,
+        null, { timeout: 5000 }).catch(() =>
+          fail(D, 'editor-module-edit',
+            'edit dialog did not open'));
+        await page.waitForTimeout(300);
+        const editDlg = await page.evaluate(() => {
+          const card = document.querySelector('.ed-module-card');
+          const r = card.getBoundingClientRect();
+          return {
+            title: document.querySelector(
+              '[data-mod="title"]').textContent,
+            width: document.querySelector(
+              '[data-mod="width"]').value,
+            link: document.querySelector(
+              '[data-mod="link"]').value,
+            left: r.left, right: r.right, top: r.top,
+            bottom: r.bottom, vw: window.innerWidth,
+            vh: window.innerHeight,
+          };
+        });
+        if (!editDlg.title.includes('Edit')
+          || editDlg.width !== '29' || editDlg.link !== 'mod1'
+          || editDlg.left < -1 || editDlg.right > editDlg.vw + 1
+          || editDlg.top < -1
+          || editDlg.bottom > editDlg.vh + 1) {
+          fail(D, 'editor-module-edit',
+            `edit dialog bad: ${JSON.stringify(editDlg)}`);
+        }
+        await shot(page, D, '10d-editor-module-edit');
+        await tap(page, '[data-act="module-place"]');
+        await page.waitForTimeout(300);
+        const afterEdit = await page.evaluate(() => {
+          const st = window.__conduitEditor.state();
+          const mods = st.map.layers
+            .find((l) => l.name === 'objects').objects
+            .filter((q) => q.name === 'spawnCoopModule');
+          const prop = (n) => mods[0]?.properties
+            ?.find((q) => q.name === n)?.value;
+          return { count: mods.length, width: prop('width'),
+            link: prop('link'),
+            dialogHidden: document.querySelector(
+              '.ed-module-modal').hidden };
+        });
+        if (afterEdit.count !== 1 || afterEdit.width !== 29
+          || afterEdit.link !== 'mod1'
+          || !afterEdit.dialogHidden) {
+          fail(D, 'editor-module-edit',
+            `module edit not saved in place: ${JSON.stringify(afterEdit)}`);
+        }
+      }
       await shot(page, D, '10-editor-studio');
+    }
+    // Finale draft panel at phone sizes (360x740 + 740x360):
+    // procgen finale module clear opens the draft hand; cards
+    // 44px+, panel inside the viewport (audit), pick lands.
+    if (device.name === 'pixel-portrait'
+        || device.name === 'pixel-landscape') {
+      await page.goto(
+        `${base}/?scene=ProceduralLevel&finale=smokefinale1`
+        + '#proc=smokefinale1',
+        { waitUntil: 'load', timeout: 30000 });
+      await page.waitForFunction(() => {
+        const sc = window.__conduitGame?.scene
+          ?.getScene('ProceduralLevel');
+        return !!sc?.player?.alive;
+      }, null, { timeout: 30000 });
+      await page.evaluate(async () => {
+        const scene = window.__conduitGame.scene
+          .getScene('ProceduralLevel');
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        scene.player.health = 999;
+        scene.player.iFrame = true;
+        const mod = scene.puzzleBus.pieces
+          .find((pc) => pc.netKind === 'module' && pc.finale);
+        if (!mod) return;
+        scene.player.setPosition(mod.cx, mod.cy + 200);
+        scene.player.setVelocity(0, 0);
+        let boss = null;
+        for (let i = 0; i < 60 && !boss; i++) {
+          await sleep(100);
+          boss = mod.state === 'active' ? mod.bossEnemy : null;
+        }
+        boss?.die?.();
+        // Pick through any depth draft queued ahead of the
+        // finale hand until the weapon card shows.
+        for (let attempt = 0; attempt < 3; attempt++) {
+          let panel = null;
+          for (let i = 0; i < 40 && !panel; i++) {
+            await sleep(100);
+            panel = document.getElementById('proc-draft-panel');
+          }
+          if (!panel) return;
+          const cards = [...panel.querySelectorAll(
+            '.wave-draft-card')];
+          if (cards.some((c) => (c.dataset.perkKey ?? '')
+            .startsWith('runweapon_'))) return;
+          cards[0]?.click();
+          await sleep(400);
+        }
+      });
+      await page.waitForSelector(
+        '#proc-draft-panel .wave-draft-card', { timeout: 10000 })
+        .catch(() => fail(D, 'finale-draft',
+          'finale draft panel did not open'));
+      await page.waitForTimeout(300);
+      await audit(page, D, 'finale-draft', '#proc-draft-panel');
+      const finaleDraft = await page.evaluate(() => {
+        const panel = document.getElementById('proc-draft-panel');
+        const cards = [...panel.querySelectorAll(
+          '.wave-draft-card')];
+        const r = panel.getBoundingClientRect();
+        return {
+          cards: cards.length,
+          cardH: cards.map((c) =>
+            c.getBoundingClientRect().height),
+          weaponCard: cards.some((c) =>
+            (c.dataset.perkKey ?? '').startsWith('runweapon_')),
+          left: r.left, right: r.right, top: r.top,
+          bottom: r.bottom, vw: window.innerWidth,
+          vh: window.innerHeight,
+        };
+      });
+      if (finaleDraft.cards !== 3 || !finaleDraft.weaponCard
+        || finaleDraft.cardH.some((h) => h < 43.5)
+        || finaleDraft.left < -1
+        || finaleDraft.right > finaleDraft.vw + 1
+        || finaleDraft.top < -1
+        || finaleDraft.bottom > finaleDraft.vh + 1) {
+        fail(D, 'finale-draft',
+          `finale draft bad: ${JSON.stringify(finaleDraft)}`);
+      }
+      await shot(page, D, '10c-finale-draft');
     }
   } catch (e) {
     fail(D, 'flow', e.message.split('\n')[0]);

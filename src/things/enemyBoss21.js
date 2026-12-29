@@ -1,6 +1,8 @@
 import BaseEnemy from "./_baseEnemy.js";
 import { playSound } from "./soundUtils.js";
 import * as K from "./_bossKit.js";
+import { LAMPLIGHTER, lamplighterPools, lamplighterThirdX }
+    from "./telegraphDefs.js";
 
 // THE LAMPLIGHTER — Boss Arena / editor boss (boss21). No
 // world of its own (provisional placement, flagged): it joins
@@ -47,8 +49,8 @@ export default class Boss21 extends BaseEnemy {
     static FRAME = 192;
     static BODY = 84;
     static COLOR = 0xfde68a;   // lamp gold — pool, walls
-    static LIVE_MS = 550;
-    static POOL_H = 190;       // safe cylinder height above floor
+    static LIVE_MS = LAMPLIGHTER.liveMs;
+    static POOL_H = LAMPLIGHTER.poolH;       // safe cylinder height above floor
 
     static phaseFor(frac) { return frac > 0.66 ? 1 : frac > 0.33 ? 2 : 3; }
 
@@ -164,19 +166,22 @@ export default class Boss21 extends BaseEnemy {
 
     centreX() { return (this.arenaLeft + this.arenaRight) / 2; }
     centreY() { return (this.ceilingY + this.groundTop) / 2; }
+    arenaRect() {
+        return { left: this.arenaLeft, right: this.arenaRight,
+            ceilingY: this.ceilingY, groundTop: this.groundTop };
+    }
     poolRadius() {
-        return this.phase === 1 ? 150 : this.phase === 2 ? 132 : 118;
+        return LAMPLIGHTER.poolRadius[this.phase - 1];
     }
     thirdX(t) {
-        const w = this.arenaRight - this.arenaLeft;
-        return this.arenaLeft + w * (t + 0.5) / 3;
+        return lamplighterThirdX(this.arenaRect(), t);
     }
 
     // Next pool third: step to an adjacent third (never a
     // full-room sprint), bouncing at the walls. Deterministic
     // walk 1→2→1→0→1… so the route is learnable, Sniper-style.
     nextThird() {
-        const seq = [1, 2, 1, 0];
+        const seq = LAMPLIGHTER.thirdSeq;
         return seq[this.cycle % seq.length];
     }
 
@@ -226,19 +231,16 @@ export default class Boss21 extends BaseEnemy {
 
     // ---------- AI ----------
     teleMs() {
-        return Math.max(1000, (this.phase === 1 ? 1700
-            : this.phase === 2 ? 1500 : 1350) * this.rateMult);
+        return Math.max(1000,
+            LAMPLIGHTER.teleMs[this.phase - 1] * this.rateMult);
     }
 
     beginTele(now) {
         this.third = this.nextThird();
-        const r = this.poolRadius();
-        this.pools = [{ x: this.thirdX(this.third), r }];
-        if (this.phase === 3) {
-            // Second pool in a different third: either is safe.
-            const other = (this.third + 1 + (this.cycle % 2)) % 3;
-            this.pools.push({ x: this.thirdX(other), r });
-        }
+        // Shared def (telegraphDefs.js): phase-3 second pool
+        // included; the editor preview reads the same table.
+        this.pools = lamplighterPools(
+            this.arenaRect(), this.phase, this.cycle);
         this.cycle++;
         this.mode = 'tele';
         this.modeStart = now;

@@ -84,8 +84,8 @@ export default class Boss34 extends RectBoss {
     drawHazardShape(g, r, telegraph) {
         const pts = r.pts;
         if (telegraph) {
-            g.fillStyle(Boss34.COLOR, 0.14).fillPoints(pts, true);
-            g.lineStyle(4, Boss34.COLOR, 0.95);
+            g.fillStyle(Boss34.COLOR, 0.2).fillPoints(pts, true);
+            g.lineStyle(6, Boss34.COLOR, 0.98); // B polish: thicker telegraph
             for (let i = 0; i < 4; i++) {
                 const a = pts[i], b = pts[(i + 1) % 4];
                 const steps = Math.max(1,

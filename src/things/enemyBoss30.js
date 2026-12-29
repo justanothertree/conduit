@@ -1,6 +1,8 @@
 import BaseEnemy from "./_baseEnemy.js";
 import { playSound } from "./soundUtils.js";
 import * as K from "./_bossKit.js";
+import { EXAMINER, examinerPattern, examinerZoneRect }
+    from "./telegraphDefs.js";
 
 // THE EXAMINER — Boss Arena / editor boss (boss30). No
 // world of its own (provisional placement, flagged): it joins
@@ -62,17 +64,14 @@ export default class Boss30 extends BaseEnemy {
     static BODY = 84;
     static COLOR = 0x60a5fa;   // exam blue — walls, edge strips
     static BAND_R = 55;
-    static LIVE_MS = 750;
+    static LIVE_MS = EXAMINER.liveMs;
     // Symbol ids: 0 circle (teal), 1 triangle (amber),
     // 2 square (violet). Shape carries the read; colour is
     // the second channel, never the only one.
     static SYMBOL_COLORS = [0x2dd4bf, 0xfbbf24, 0xc084fc];
     static SYMBOL_NAMES = ['CIRCLE', 'TRIANGLE', 'SQUARE'];
     // Zone permutations: PERMS[p][zone] = symbol in that zone.
-    static PERMS = [
-        [0, 1, 2], [1, 2, 0], [2, 0, 1],
-        [0, 2, 1], [2, 1, 0], [1, 0, 2],
-    ];
+    static PERMS = EXAMINER.perms;
 
     static phaseFor(frac) { return frac > 0.66 ? 1 : frac > 0.33 ? 2 : 3; }
 
@@ -259,9 +258,10 @@ export default class Boss30 extends BaseEnemy {
     // never repeat the same layout or answer; the correct
     // zone is wherever the prompt symbol landed.
     pattern() {
-        const perm = this.cycle % Boss30.PERMS.length;
-        const correct = [0, 2, 1, 1, 0, 2][this.cycle % 6];
-        return [{ perm, correct, flipped: false }];
+        // Shared def (telegraphDefs.js): the editor preview
+        // cycles the identical questions.
+        return [{ ...examinerPattern(this.cycle),
+            flipped: false }];
     }
 
     // The three floor zones: arena thirds with a gutter
@@ -269,13 +269,9 @@ export default class Boss30 extends BaseEnemy {
     // plain jump clears — the answer is the right zone, not
     // hovering over a wrong one). Drawn and judged exactly.
     zoneRect(i) {
-        const w = (this.arenaRight - this.arenaLeft) / 3;
-        const y0 = Math.max(this.ceilingY + 40, this.groundTop - 250);
-        return {
-            x0: this.arenaLeft + i * w + 18,
-            x1: this.arenaLeft + (i + 1) * w - 18,
-            y0, y1: this.groundTop,
-        };
+        return examinerZoneRect({ left: this.arenaLeft,
+            right: this.arenaRight, ceilingY: this.ceilingY,
+            groundTop: this.groundTop }, i);
     }
 
     correctZone(h) {
@@ -475,8 +471,7 @@ export default class Boss30 extends BaseEnemy {
 
     // ---------- AI ----------
     teleMs() {
-        const base = this.phase === 1 ? 2600
-            : this.phase === 2 ? 2200 : 2000;
+        const base = EXAMINER.teleMs[this.phase - 1];
         return Math.max(1500, base * this.rateMult);
     }
 
