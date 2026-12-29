@@ -118,18 +118,31 @@ function render(invScene) {
         const btn1 = document.createElement('button');
         btn1.className = 'inv-slot-btn' + (leftName === key ? ' active' : '');
         btn1.textContent = 'Slot 1';
+        btn1.dataset.weaponKey = key;
+        btn1.dataset.slot = '0';
         btn1.addEventListener('click', () => {
             player.equipWeapon(key, 0);
             invScene.sound?.play('clinksound2');
             render(invScene);
+            // render() rebuilds the rows; without this the
+            // clicked button's focus falls to <body>, outside
+            // the modal trap (same restore as talent inspect).
+            weaponsEl.querySelector(
+                `[data-weapon-key="${key}"][data-slot="0"]`)
+                ?.focus({ preventScroll: true });
         });
         const btn2 = document.createElement('button');
         btn2.className = 'inv-slot-btn' + (rightName === key ? ' active' : '');
         btn2.textContent = 'Slot 2';
+        btn2.dataset.weaponKey = key;
+        btn2.dataset.slot = '1';
         btn2.addEventListener('click', () => {
             player.equipWeapon(key, 1);
             invScene.sound?.play('clinksound2');
             render(invScene);
+            weaponsEl.querySelector(
+                `[data-weapon-key="${key}"][data-slot="1"]`)
+                ?.focus({ preventScroll: true });
         });
         row.append(btn1, btn2);
         weaponsEl.appendChild(row);
@@ -237,6 +250,15 @@ function render(invScene) {
                     invScene._selectedTalent = null;
                 }
                 render(invScene);
+                // The Buy button is rebuilt (or gone, after a
+                // successful purchase clears the selection):
+                // restore focus to the new Buy button if the
+                // detail is still open, else to the talent row,
+                // instead of dropping it on <body>.
+                const row = talentsEl.querySelector(
+                    `[data-talent-id="${upgrade.id}"]`);
+                (row?.querySelector('.inv-buy:not([disabled])')
+                    ?? row)?.focus({ preventScroll: true });
             });
             detail.appendChild(document.createElement('br'));
             detail.appendChild(buy);

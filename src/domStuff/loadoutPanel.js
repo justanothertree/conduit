@@ -59,6 +59,12 @@ function sectionHead(text) {
 function render(root) {
     const body = root.querySelector('.lo-body');
     body.innerHTML = '';
+    // The cap note lives outside .lo-body, so without this a
+    // "slots full" warning survived the unequip that freed a
+    // slot. The cap path sets it without rendering, so clearing
+    // here only drops stale text.
+    const note = root.querySelector('.lo-note');
+    if (note) note.textContent = '';
 
     // --- Relics: tap to equip/unequip, cap RELIC_EQUIP_MAX ---
     const equippedCount = RELICS.filter((r) => isRelicEquipped(r.key)).length;
@@ -69,6 +75,7 @@ function render(root) {
         const equipped = isRelicEquipped(def.key);
         const btn = document.createElement('button');
         btn.className = 'lo-row' + (equipped ? ' lo-equipped' : '');
+        btn.dataset.relicKey = def.key;
         btn.setAttribute('aria-pressed', equipped ? 'true' : 'false');
         const name = document.createElement('span');
         name.className = 'lo-name';
@@ -95,6 +102,14 @@ function render(root) {
                 // stats now (clamps health if the bonus went away).
                 loadoutPlayer?.setStats?.();
                 render(root);
+                // render() rebuilds the rows, so the clicked
+                // button is gone and keyboard focus falls to
+                // <body> (outside the modal trap). Put it back
+                // on this relic's new row, like the inventory
+                // talent rows do.
+                root.querySelector(
+                    `[data-relic-key="${def.key}"]`)
+                    ?.focus({ preventScroll: true });
             };
         }
         body.append(btn);

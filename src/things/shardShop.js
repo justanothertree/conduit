@@ -194,6 +194,20 @@ function pips(level) {
     return '●'.repeat(level) + '○'.repeat(MAX_LEVEL - level);
 }
 
+// After a purchase re-renders the rows, the clicked buy button
+// is gone and keyboard focus falls to <body>, outside the modal
+// trap. Put it back on the same line's new button; if that
+// button is now disabled (maxed, or the purchase spent the last
+// affordable shards), land on the dialog itself so Tab restarts
+// from the top of the panel.
+function restoreBuyFocus(selector) {
+    const root = document.getElementById('shard-shop');
+    if (!root) return;
+    const btn = root.querySelector(selector);
+    (btn && !btn.disabled ? btn : root.querySelector('.ss-panel'))
+        ?.focus({ preventScroll: true });
+}
+
 function render(player) {
     const root = document.getElementById('shard-shop');
     if (!root) return;
@@ -260,6 +274,7 @@ function render(player) {
 
         const btn = document.createElement('button');
         btn.className = 'ss-buy';
+        btn.dataset.buyLine = line;
         if (maxed) {
             btn.textContent = 'MAX';
             btn.disabled = true;
@@ -270,6 +285,7 @@ function render(player) {
                 if (buy(line, player)) {
                     showToast(`${def.name} ${levels[line]} — ${def.desc(levels[line])}`);
                     render(player);
+                    restoreBuyFocus(`[data-buy-line="${line}"]`);
                 }
             };
         }
@@ -309,6 +325,7 @@ function render(player) {
 
         const btn = document.createElement('button');
         btn.className = 'ss-buy';
+        btn.dataset.buyBoon = def.key;
         if (maxed) {
             btn.textContent = 'MAX';
             btn.disabled = true;
@@ -319,6 +336,7 @@ function render(player) {
                 if (buyWorld3Pick(def.key, player)) {
                     showToast(`${def.name} ${getWorld3PickLevel(def.key)} — ${def.desc}`);
                     render(player);
+                    restoreBuyFocus(`[data-buy-boon="${def.key}"]`);
                 }
             };
         }
