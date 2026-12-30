@@ -42,6 +42,10 @@ export const WEAPON_DEFS = [
       desc: 'Ring an expanding shockwave — spacing and timing are the damage' },
     { key: 'spoolthread', label: 'Spool Thread',
       desc: 'Hold to tether the nearest visible enemy; keep range and line of sight' },
+    { key: 'staticnet', label: 'Static Net',
+      desc: 'Plant a shock zone at your feet; hold the ground inside it' },
+    { key: 'echolance', label: 'Echo Lance',
+      desc: 'Lance a line, then the same line echoes — bait the second hit' },
 ];
 export const weaponLabel = (key) =>
     WEAPON_DEFS.find((w) => w.key === key)?.label

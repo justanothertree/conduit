@@ -32,7 +32,8 @@ import {
   SNAP_TELEGRAPHS, RECT_BOSS_TELEGRAPHS, OLDER_BOSS_TELEGRAPHS,
   GATEWRIGHT, LAMPLIGHTER, EXAMINER, gatewrightBands,
   lamplighterPools, examinerPattern, telegraphPreviewFor,
-  telegraphPhaseAt,
+  telegraphPhaseAt, tidegateBands, TIDEGATE_TIERS,
+  meridianWalls, greenhouseVines, observatorySteps,
 } from '../src/things/telegraphDefs.js';
 import { COOP_EDITOR_TEMPLATES, coopAnchorForRect,
   MODULE_KEYS as RUNTIME_MODULE_KEYS,
@@ -1857,6 +1858,57 @@ console.log('milestone 4 templates/telegraph/user templates:');
       const src = readFileSync(join(REPO, 'src/things', file), 'utf8');
       ok(src.includes(needle) && src.includes('telegraphDefs.js'),
         `${file} delegates telegraph geometry/timing to shared defs`);
+    }
+  }
+}
+
+
+// Dec 30 fix 1: every Tidegate band can be HELD standing for
+// the whole live window. Body 87.5px tall, rectHits inset 4.
+// Standable feet: floor 0, 128 ledges, 192 editor slab,
+// 224 arena centre ledge.
+{
+  const arena = { left: 0, right: 1120, ceilingY: 0, groundTop: 1000 };
+  const bodySafe = (code, feet) => {
+    const top = 1000 - feet - 87.5, bot = 1000 - feet;
+    return !tidegateBands(arena, code)
+      .filter((r) => r.kind === 'rect')
+      .some((r) => bot - 4 > r.y0 && top + 4 < r.y1);
+  };
+  const tierFeet = [[0], [128], [192, 224]];
+  for (let code = 0; code < 8; code++) {
+    const tier = TIDEGATE_TIERS[code % 4];
+    for (const feet of tierFeet[tier]) {
+      ok(bodySafe(code, feet),
+        `tidegate code ${code} tier ${tier} holdable feet ${feet}`);
+    }
+    for (let t = 0; t < 3; t++) {
+      if (t === tier) continue;
+      for (const feet of tierFeet[t]) {
+        ok(!bodySafe(code, feet),
+          `tidegate code ${code} unsafe feet ${feet}`);
+      }
+    }
+  }
+}
+
+
+// Dec 30 bosses 43-45: every code leaves a floor safe spot
+// (feet 0, body 87.5 tall) somewhere across the arena.
+{
+  const arena = { left: 0, right: 1120, ceilingY: 0, groundTop: 1000 };
+  for (const [name, fn] of [['meridian', meridianWalls],
+      ['greenhouse', greenhouseVines],
+      ['observatory', observatorySteps]]) {
+    for (let code = 0; code < 6; code++) {
+      const danger = fn(arena, code)
+        .filter((r) => r.kind === 'rect');
+      let safe = false;
+      for (let x = 30; x < 1120 && !safe; x += 10) {
+        safe = !danger.some((r) => x + 16 > r.x0 && x - 16 < r.x1
+          && 996 > r.y0 && 916.5 < r.y1);
+      }
+      ok(safe, `${name} code ${code} floor safe spot exists`);
     }
   }
 }

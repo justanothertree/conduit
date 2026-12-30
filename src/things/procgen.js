@@ -537,7 +537,9 @@ export function dailyThemeForDateKey(key) {
     DAILY_HAZARD_SURGES[1], DAILY_HAZARD_SURGES[1],
     DAILY_HAZARD_SURGES[2]]);
   const miniBoss = pick(ELITE_ENEMIES);
-  const featuredWeapon = pick(WEAPON_DEFS);
+  // Frozen at the Dec 29 sixteen (Dec 30): new weapons do
+  // not reshuffle the Daily featured pool.
+  const featuredWeapon = pick(WEAPON_DEFS.slice(0, 16));
   const featuredRelic = pick(DAILY_FEATURED_RELICS);
   const archetype = procArchetypeForDateKey(key);
   const finale = finaleForSeed(`daily-${key}`);

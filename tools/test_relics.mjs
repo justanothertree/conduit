@@ -121,10 +121,10 @@ check('no scene: active (boss-card roll path)', R.relicCardLuck() === 0
 // --- every relic def is movement-free by construction ---
 check('no relic carries movement fields', R.RELICS.every((r) =>
     !('speed' in r) && !('jump' in r) && !('dash' in r) && !('gravity' in r)));
-check('30 relics, unique keys/flags',
-    R.RELICS.length === 30
-    && new Set(R.RELICS.map((r) => r.key)).size === 30
-    && new Set(R.RELICS.map((r) => r.flag)).size === 30);
+check('34 relics, unique keys/flags',
+    R.RELICS.length === 34
+    && new Set(R.RELICS.map((r) => r.key)).size === 34
+    && new Set(R.RELICS.map((r) => r.flag)).size === 34);
 // Pillar 2 trigger relics: Arena/Wave milestone grants, no
 // passive multipliers (cap untouched), claim text for the panel.
 loadSave(base());
@@ -238,8 +238,10 @@ check('campaign scene still active after daily check',
     // Milestone C (Lantern Sentry + Starling Volley); the
     // Aura Zap is a separate aura slot, never in
     // WEAPON_DEFS — 15 weapon systems total.
-    check('weapon defs include chime + spool (16 weapons)',
-        WEAPON_DEFS.length === 16
+    check('weapon defs include net + lance (18 weapons)',
+        WEAPON_DEFS.length === 18
+        && WEAPON_DEFS.some((w) => w.key === 'staticnet')
+        && WEAPON_DEFS.some((w) => w.key === 'echolance')
         && WEAPON_DEFS.some((w) => w.key === 'chimebell')
         && WEAPON_DEFS.some((w) => w.key === 'spoolthread')
         && WEAPON_DEFS.some((w) => w.key === 'galefan')
@@ -247,8 +249,9 @@ check('campaign scene still active after daily check',
         && WEAPON_DEFS.some((w) => w.key === 'lanternsentry')
         && WEAPON_DEFS.some((w) => w.key === 'starlingvolley')
         && !WEAPON_DEFS.some((w) => w.key === 'zap'));
-    check('curated pair synergies cover new weapons (57)',
-        SY.PAIR_SYNERGIES.length === 57
+    check('curated pair synergies cover new weapons (61)',
+        SY.PAIR_SYNERGIES.length === 61
+        && SY.pairSynergyFor('staticnet', 'echolance').id === 'netlance'
         && SY.pairSynergyFor('chimebell', 'spoolthread').id === 'bellthread'
         && SY.pairSynergyFor('lanternsentry', 'starlingvolley').id
             === 'lanternflock'
@@ -623,7 +626,7 @@ check('wave perks inert outside wave runs (relic cap intact)',
         && JSON.stringify(RD.sanitizeRunRelics('echobell'))
             === '[]');
     check('draft pool is trigger-only (no passive stacking)',
-        RD.TRIGGER_RELIC_KEYS.length === 20
+        RD.TRIGGER_RELIC_KEYS.length === 24
         && RD.TRIGGER_RELIC_KEYS.every((k) => {
             const def = R.RELICS.find((r) => r.key === k);
             return def && def.dmg === undefined

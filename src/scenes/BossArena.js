@@ -40,8 +40,8 @@ import { COOP_ENCOUNTERS, COOP_BY_KEY, createCoopState,
 // BOSS ARENA / BOSS RUSH (Part 2; Arena 2.0). One generic arena
 // reusing the existing boss classes through SpawnManager, entered
 // from the hub's BOSS ARENA portal (west hall). Practice: pick any
-// of the twenty-seven, fight it alone (or tag-team duo), menu returns
-// on the kill. Gauntlet: the same twenty-seven in order against a
+// of the thirty-three, fight it alone (or tag-team duo), menu returns
+// on the kill. Gauntlet: the same thirty-three in order against a
 // running timer, local best saved. The Clockwright + Lamplighter
 // joined as bosses eight and nine (old seven-boss best archived
 // as bossRushBest7Ms/bossRushMedal7); the Tollkeeper +
@@ -56,7 +56,7 @@ import { COOP_ENCOUNTERS, COOP_BY_KEY, createCoopState,
 // joined as twenty-two..twenty-four, twenty-one-boss best
 // archived likewise (bossRushBest21Ms/Medal21);
 // Turnstile/Combwright/Aureole joined as twenty-five..
-// twenty-seven, twenty-four-boss best archived likewise
+// thirty-three, twenty-four-boss best archived likewise
 // (bossRushBest24Ms/Medal24).
 // Arena 2.0 additions: Phase Practice (jump straight into Phase
 // 2/3), opt-in challenge modifiers with separate PBs/medals, and
@@ -164,7 +164,7 @@ import { COOP_ENCOUNTERS, COOP_BY_KEY, createCoopState,
 //     deliberately untouched.
 //   * Medals + Daily Rush (provisional, Evan may drop): medal
 //     thresholds on any gauntlet clear, best medal persisted;
-//     Daily Rush is the same thirty in a seeded per-UTC-day order
+//     Daily Rush is the same thirty-three in a seeded per-UTC-day order
 //     (deterministic like the Daily Map, no server), local best
 //     for today only. Same arena policy (relics on, mods inert,
 //     no loot) for both variants.
@@ -206,26 +206,29 @@ export const ARENA_BOSSES = [
     { key: 'boss40', method: 'spawnBoss40', label: 'THE SUNDIAL', hp: 860 },
     { key: 'boss41', method: 'spawnBoss41', label: 'THE TIDEGATE', hp: 880 },
     { key: 'boss42', method: 'spawnBoss42', label: 'THE FOUNDRY', hp: 900 },
+    { key: 'boss43', method: 'spawnBoss43', label: 'THE MERIDIAN', hp: 920 },
+    { key: 'boss44', method: 'spawnBoss44', label: 'THE GREENHOUSE', hp: 940 },
+    { key: 'boss45', method: 'spawnBoss45', label: 'THE OBSERVATORY', hp: 960 },
 ];
 
-// Medal thresholds (PROVISIONAL — flagged for Evan). Thirty-
-// boss roster HP sums to 19120 (twenty-seven-boss 16480 +
-// 860+880+900); thresholds scale the twenty-seven-boss
-// 20:26/30:34/45:56 by that HP ratio: gold 23:42,
-// silver 35:28, bronze 53:18. Retune from real clear times.
+// Medal thresholds (PROVISIONAL — flagged for Evan).
+// Thirty-three-boss roster HP sums to 21940 (thirty-boss
+// 19120 + 920+940+960); thresholds scale the thirty-boss
+// 23:42/35:28/53:18 by that HP ratio: gold 27:12,
+// silver 40:41, bronze 61:09. Retune from real clears.
 export const RUSH_MEDALS = [
-    { key: 'gold', label: 'GOLD', maxMs: 1422398 },
-    { key: 'silver', label: 'SILVER', maxMs: 2127796 },
-    { key: 'bronze', label: 'BRONZE', maxMs: 3197495 },
+    { key: 'gold', label: 'GOLD', maxMs: 1632187 },
+    { key: 'silver', label: 'SILVER', maxMs: 2441624 },
+    { key: 'bronze', label: 'BRONZE', maxMs: 3669092 },
 ];
 export function medalForMs(ms) {
     if (!Number.isFinite(ms) || ms <= 0) return null;
     return RUSH_MEDALS.find((m) => ms <= m.maxMs) ?? null;
 }
 
-// Custom/Random gauntlet medals (PROVISIONAL): the thirty-boss
+// Custom/Random gauntlet medals (PROVISIONAL): the thirty-three-boss
 // thresholds scaled by the playlist's share of the full roster
-// HP (19120). A 3-boss playlist of light bosses gets a tight
+// HP (21940). A 3-boss playlist of light bosses gets a tight
 // clock; five heavies get a loose one. Retune from real clears.
 export const ROSTER_HP = ARENA_BOSSES.reduce((a, b) => a + b.hp, 0);
 export function playlistHp(order) {
@@ -425,6 +428,7 @@ export default class BossArena extends BaseGame {
         this.migrateRoster24();
         this.migrateRoster27();
         this.migrateRoster30();
+        this.migrateRoster33();
         this.migrateOverclockedBests();
         this.readyTimeoutMs = READY_TIMEOUT_MS;
         // Challenge-modifier terms mirror onto the scene for the
@@ -846,6 +850,32 @@ export default class BossArena extends BaseGame {
         GameManager.save();
     }
 
+    // Roster grew 30 -> 33 (Meridian/Greenhouse/Observatory):
+    // archive the thirty-boss rush best/medal + modifier rush
+    // PBs under a 30 suffix, exactly once. Practice PBs carry.
+    migrateRoster33() {
+        const flags = GameManager.flags;
+        if (flags.bossRushRoster33) return;
+        if (flags.bossRushBestMs > 0) {
+            flags.bossRushBest30Ms = flags.bossRushBestMs;
+            flags.bossRushBestMs = 0;
+        }
+        if (flags.bossRushMedal) {
+            flags.bossRushMedal30 = flags.bossRushMedal;
+            flags.bossRushMedal = '';
+        }
+        flags.bossRushDailyBest = null;
+        const bests = flags.bossArenaModBests ?? {};
+        for (const key of Object.keys(bests)) {
+            if (key.startsWith('rush:') || key.startsWith('daily:')) {
+                bests[`${key}:roster30`] = bests[key];
+                delete bests[key];
+            }
+        }
+        flags.bossRushRoster33 = true;
+        GameManager.save();
+    }
+
     // Apply lobby modifier terms: mirror to the scene hooks and
     // re-derive max HP (No Relics can drop a relic max-HP bonus)
     // with a lobby heal, so the fight starts on its stated terms.
@@ -1220,6 +1250,16 @@ export default class BossArena extends BaseGame {
                 this.grantMilestoneRelic('arenaCustom20');
             }
             if (data.launch.mode === 'gauntlet'
+                && data.launch.variant === 'custom'
+                && (data.launch.order?.length ?? 0) >= 25) {
+                this.grantMilestoneRelic('arenaCustom25');
+            }
+            if (data.launch.mode === 'gauntlet'
+                && data.launch.variant === 'custom'
+                && (data.launch.order?.length ?? 0) >= 30) {
+                this.grantMilestoneRelic('arenaCustom30');
+            }
+            if (data.launch.mode === 'gauntlet'
                 && data.launch.variant === 'daily') {
                 this.grantMilestoneRelic('arenaDailyClear');
             }
@@ -1268,6 +1308,12 @@ export default class BossArena extends BaseGame {
             }
             if (data.wave >= 40) {
                 this.grantMilestoneRelic('arenaWave40');
+            }
+            if (data.wave >= 45) {
+                this.grantMilestoneRelic('arenaWave45');
+            }
+            if (data.wave >= 50) {
+                this.grantMilestoneRelic('arenaWave50');
             }
             GameManager.save();
             const myBest = GameManager.flags.bestiary?.waveBest ?? 0;
@@ -1476,7 +1522,7 @@ export default class BossArena extends BaseGame {
         return true;
     }
 
-    // Gauntlet variants: standard (all twenty-seven), daily (seeded
+    // Gauntlet variants: standard (all thirty-three), daily (seeded
     // order), custom (host-picked 3-5 playlist), random5 (seeded
     // daily five). All Ready-Up gated in co-op.
     startGauntlet(variant = 'standard', opts = {}) {
@@ -1792,6 +1838,8 @@ export default class BossArena extends BaseGame {
         if (cleared >= 30) this.grantMilestoneRelic('arenaWave30');
         if (cleared >= 35) this.grantMilestoneRelic('arenaWave35');
         if (cleared >= 40) this.grantMilestoneRelic('arenaWave40');
+        if (cleared >= 45) this.grantMilestoneRelic('arenaWave45');
+        if (cleared >= 50) this.grantMilestoneRelic('arenaWave50');
         this.banner(`WAVE ${cleared} CLEAR${isBest ? ' — NEW BEST' : ''}`, 24);
         // Breakdown + wave best sync (Arena 3.0): host and guest
         // both see the card; guests record their own best. The
@@ -2372,6 +2420,14 @@ export default class BossArena extends BaseGame {
             if (run.variant === 'custom'
                 && run.order.length >= 20) {
                 this.grantMilestoneRelic('arenaCustom20');
+            }
+            if (run.variant === 'custom'
+                && run.order.length >= 25) {
+                this.grantMilestoneRelic('arenaCustom25');
+            }
+            if (run.variant === 'custom'
+                && run.order.length >= 30) {
+                this.grantMilestoneRelic('arenaCustom30');
             }
             if (run.variant === 'daily') {
                 this.grantMilestoneRelic('arenaDailyClear');
@@ -3096,17 +3152,17 @@ export default class BossArena extends BaseGame {
         const window = snap.windowMs != null
             ? ` · ⏱ ${(snap.windowMs / 1000).toFixed(1)}s` : '';
         const extra = snap.key === 'crossfirePlates'
-            || (snap.key === 'signalPlates' || snap.key === 'seesawPlates')
+            || (snap.key === 'signalPlates' || snap.key === 'seesawPlates' || snap.key === 'beaconPlates')
             ? ` · charge ${Math.floor(snap.charge)}%`
-                + ((snap.key === 'signalPlates' || snap.key === 'seesawPlates')
+                + ((snap.key === 'signalPlates' || snap.key === 'seesawPlates' || snap.key === 'beaconPlates')
                     ? ` · ${(snap.lit ?? 'west').toUpperCase()} LIT`
                     : '')
             : (snap.key === 'torchRelay'
-                    || (snap.key === 'vaultRelay' || snap.key === 'emberRelay')) && snap.relay
+                    || (snap.key === 'vaultRelay' || snap.key === 'emberRelay' || snap.key === 'shadowRelay')) && snap.relay
                 ? ` · deliveries ${snap.relay.deliveries}`
                     + `/${snap.relay.needed}`
                     + (snap.relay.carrying
-                        ? ` · ${(snap.key === 'vaultRelay' || snap.key === 'emberRelay') ? 'key' : 'torch'} → ${snap.relay.to.toUpperCase()}`
+                        ? ` · ${(snap.key === 'vaultRelay' || snap.key === 'emberRelay' || snap.key === 'shadowRelay') ? 'key' : 'torch'} → ${snap.relay.to.toUpperCase()}`
                         : '')
                 : snap.key === 'wardSiege' && snap.lantern
                     ? ` · ward ${Math.floor(snap.charge)}%`
@@ -3340,7 +3396,7 @@ export default class BossArena extends BaseGame {
                 label: 'GOAL ▶', color: '#fde68a' });
         }
         if ((snap.key === 'torchRelay'
-                || (snap.key === 'vaultRelay' || snap.key === 'emberRelay'))
+                || (snap.key === 'vaultRelay' || snap.key === 'emberRelay' || snap.key === 'shadowRelay'))
                 && snap.relay?.carrying) {
             // Torch marker rides the carrier (host or guest
             // ghost, by role) so both screens agree who runs.
@@ -3356,7 +3412,7 @@ export default class BossArena extends BaseGame {
             }
             if (cx != null) {
                 ring(cx, cy - 96, 18, snap.relay.carrier,
-                    (snap.key === 'vaultRelay' || snap.key === 'emberRelay')
+                    (snap.key === 'vaultRelay' || snap.key === 'emberRelay' || snap.key === 'shadowRelay')
                         ? `🔑 KEY → ${snap.relay.to.toUpperCase()}`
                         : `🔥 TORCH → ${snap.relay.to.toUpperCase()}`);
             }
@@ -3973,7 +4029,7 @@ export default class BossArena extends BaseGame {
             .map((m) => `${m.label} ${fmtMs(m.maxMs)}`).join(' · ');
         const randomOrder = randomFiveOrder(todayKey);
         note.textContent = this.canPick()
-            ? `Practice one boss, rush all twenty-seven, build a custom gauntlet, survive endless waves, or run a split-role co-op encounter (scaled solo works too). No rewards, no death penalty. Phase + modifiers below set the next fight's terms.${best ? ` Rush best ${fmtMs(best)}${bestMedal ? ` (${bestMedal.label})` : ''}.` : ''} Medals: ${medalLine}. Daily order: ${dailyRushOrder(todayKey).map((i) => ARENA_BOSSES[i].label.replace('THE ', '')).join(' → ')}. Random 5 seed R5-${todayKey}: ${randomOrder.map((i) => ARENA_BOSSES[i].label.replace('THE ', '')).join(' → ')}.`
+            ? `Practice one boss, rush all thirty-three, build a custom gauntlet, survive endless waves, or run a split-role co-op encounter (scaled solo works too). No rewards, no death penalty. Phase + modifiers below set the next fight's terms.${best ? ` Rush best ${fmtMs(best)}${bestMedal ? ` (${bestMedal.label})` : ''}.` : ''} Medals: ${medalLine}. Daily order: ${dailyRushOrder(todayKey).map((i) => ARENA_BOSSES[i].label.replace('THE ', '')).join(' → ')}. Random 5 seed R5-${todayKey}: ${randomOrder.map((i) => ARENA_BOSSES[i].label.replace('THE ', '')).join(' → ')}.`
             : 'The host picks the boss — yours arrives synced. '
                 + 'Rush, gauntlet, Duo and co-op encounter launches wait for your '
                 + 'ready-up below.';
@@ -4012,7 +4068,7 @@ export default class BossArena extends BaseGame {
                     lastPractice.phase ?? 1,
                     lastPractice.mods ?? []), true);
         }
-        btn(`BOSS RUSH — ALL THIRTY${best ? ` (best ${fmtMs(best)})` : ''}`,
+        btn(`BOSS RUSH — ALL THIRTY-THREE${best ? ` (best ${fmtMs(best)})` : ''}`,
             () => this.startGauntlet(), true);
         btn(`DAILY RUSH — ${todayKey}${dailyBestMs ? ` (best ${fmtMs(dailyBestMs)})` : ''}`,
             () => this.startGauntlet('daily'), true);

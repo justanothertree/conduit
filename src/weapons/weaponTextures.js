@@ -252,6 +252,24 @@ export function ensureWeaponTextures(scene) {
         g.fillStyle(0xfef3c7, 1);
         g.fillCircle(c, 72, 7);
     });
+    make('staticneticon', 96, (g, c) => {
+        g.lineStyle(4, 0x67e8f9, 0.95);
+        g.strokeCircle(c, c, 38);
+        g.lineStyle(3, 0x67e8f9, 0.7);
+        for (let i = -1; i <= 1; i++) {
+            g.lineBetween(c - 34, c + i * 20, c + 34, c + i * 20);
+            g.lineBetween(c + i * 20, c - 34, c + i * 20, c + 34);
+        }
+        g.fillStyle(0xecfeff, 1).fillCircle(c, c, 7);
+    });
+    make('echolanceicon', 96, (g, c) => {
+        g.lineStyle(6, 0xede9fe, 0.95);
+        g.lineBetween(14, 74, 78, 22);
+        g.lineStyle(3, 0xc4b5fd, 0.6);
+        g.lineBetween(14, 86, 66, 44);
+        g.fillStyle(0xc4b5fd, 1);
+        g.fillTriangle(78, 22, 62, 24, 74, 38);
+    });
     make('spoolthreadicon', 96, (g, c) => {
         g.fillStyle(0x78350f, 1);
         g.fillRect(14, 30, 20, 36);

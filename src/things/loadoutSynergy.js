@@ -291,6 +291,23 @@ export const PAIR_SYNERGIES = [
       pair: ['sword', 'chimebell'],
       trigger: 'alternate', effect: 'damage', damage: 3,
       desc: 'Alternating sword/chime hits toll for bonus damage.' },
+    // --- Dec 30 pairs (Static Net / Echo Lance) ---
+    { id: 'netlance', name: 'Net Lance',
+      pair: ['staticnet', 'echolance'],
+      trigger: 'alternate', effect: 'nova', damage: 3,
+      desc: 'Alternating net/lance hits shock a nova around the target.' },
+    { id: 'coillance', name: 'Coil Lance',
+      pair: ['voltaiccoil', 'echolance'],
+      trigger: 'anchored', effect: 'arc', damage: 3,
+      desc: 'Lance hits on an anchored enemy arc to the nearest other enemy.' },
+    { id: 'snarenet', name: 'Snare Net',
+      pair: ['snarebloom', 'staticnet'],
+      trigger: 'alternate', effect: 'stun', damage: 0,
+      desc: 'Alternating snare/net hits still the target.' },
+    { id: 'swordlance', name: 'Sword Lance',
+      pair: ['sword', 'echolance'],
+      trigger: 'alternate', effect: 'damage', damage: 3,
+      desc: 'Alternating sword/lance hits strike for bonus damage.' },
 ];
 
 // Fallback for any other distinct pair, and for double-slotting
@@ -429,6 +446,26 @@ export const RELIC_SYNERGIES = [
       weapons: ['spoolthread', 'snarebloom'],
       trigger: 'count', count: 5, effect: 'refund', damage: 0,
       desc: "Spool Pin: every 5th thread/snare hit refunds the other slot's cooldown." },
+    { id: 'pinnedlance', name: 'Pinned Lance',
+      relic: 'meridianpin',
+      weapons: ['echolance', 'prismlance'],
+      trigger: 'count', count: 4, effect: 'arc', damage: 3,
+      desc: 'Meridian Pin: every 4th lance hit arcs to the nearest other enemy.' },
+    { id: 'glassnet', name: 'Glass Net',
+      relic: 'greenhouseglass',
+      weapons: ['staticnet', 'snarebloom'],
+      trigger: 'kill', effect: 'heal', damage: 0,
+      desc: 'Greenhouse Glass: net/snare kills restore 1 HP.' },
+    { id: 'lenslance', name: 'Lens Lance',
+      relic: 'observatorylens',
+      weapons: ['echolance', 'starlingvolley'],
+      trigger: 'count', count: 5, effect: 'damage', damage: 3,
+      desc: 'Observatory Lens: every 5th lance/starling hit focuses for bonus damage.' },
+    { id: 'wicknet', name: 'Wick Net',
+      relic: 'beaconwick',
+      weapons: ['staticnet', 'lanternsentry'],
+      trigger: 'count', count: 5, effect: 'refund', damage: 0,
+      desc: "Beacon Wick: every 5th net/sentry hit refunds the other slot's cooldown." },
 ];
 
 // Trigger relics (defs in relics.js; proc logic here so the
@@ -528,6 +565,22 @@ export const RELIC_TRIGGERS = [
       relic: 'spoolpin', trigger: 'alternate',
       effect: 'refund', damage: 0,
       desc: "Alternating weapon slots refunds the other slot's cooldown." },
+    { id: 'meridianpin', name: 'Meridian Pin',
+      relic: 'meridianpin', trigger: 'kill',
+      effect: 'arc', damage: 3,
+      desc: 'Kills arc lightning to the nearest other enemy.' },
+    { id: 'greenhouseglass', name: 'Greenhouse Glass',
+      relic: 'greenhouseglass', trigger: 'alternate',
+      effect: 'heal', damage: 0,
+      desc: 'Alternating weapon slots on one enemy restores 1 HP.' },
+    { id: 'observatorylens', name: 'Observatory Lens',
+      relic: 'observatorylens', trigger: 'count', count: 7,
+      effect: 'nova', damage: 2,
+      desc: 'Every 7th direct weapon hit novas around the target.' },
+    { id: 'beaconwick', name: 'Beacon Wick',
+      relic: 'beaconwick', trigger: 'playerHit',
+      effect: 'refund', damage: 0,
+      desc: "Taking a hit refunds a weapon slot's cooldown." },
 ];
 
 const pairKey = (a, b) => [a, b].sort().join('+');
@@ -718,6 +771,10 @@ const RELIC_GENERIC = {
     tideglass: 'Tideglass: alternating slots surges a nova.',
     foundryheart: 'Foundry Heart: every 6th direct hit arcs slag.',
     spoolpin: "Spool Pin: alternating slots refunds the other slot's cooldown.",
+    meridianpin: 'Meridian Pin: kills arc to the nearest enemy.',
+    greenhouseglass: 'Greenhouse Glass: alternating slots restores 1 HP.',
+    observatorylens: 'Observatory Lens: every 7th direct hit novas.',
+    beaconwick: "Beacon Wick: taking a hit refunds a slot's cooldown.",
 };
 
 // synergyCallouts({ left, right, relicKeys }) -> string[]

@@ -49,6 +49,15 @@ export default class Boss42 extends RectBoss {
         return foundryPools({
             ...this.arena(),
             groundTop: h.groundTop ?? this.groundTop,
-        }, h.code);
+        }, h.code).filter((r) => r.kind === 'rect');
+    }
+    drawSafeMarks(g, h, telegraph) {
+        const safe = foundryPools({ ...this.arena(),
+            groundTop: h.groundTop ?? this.groundTop }, h.code)
+            .find((r) => r.kind === 'safeRect');
+        if (!safe) return;
+        g.lineStyle(7, 0x4ade80, telegraph ? 0.98 : 0.75)
+            .strokeRect(safe.x0, safe.y0,
+                safe.x1 - safe.x0, safe.y1 - safe.y0);
     }
 }

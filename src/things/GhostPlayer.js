@@ -400,6 +400,12 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
       this.ghostChimeBellExpire({ chimeId: this._chimeFx.id });
     }
     if (this._spoolFx) this.ghostSpoolThreadEnd({});
+    if (this._netFx) {
+      this.ghostStaticNetExpire({ netId: this._netFx.id });
+    }
+    if (this._lanceFx) {
+      this.ghostEchoLanceExpire({ lanceId: this._lanceFx.id });
+    }
     super.destroy();
   }
 
@@ -1196,6 +1202,94 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
     fx.cleanup?.();
     this._destroyGhostFx(fx.gfx);
     this._chimeExpireSeen = { id,
+      at: this.scene?.time?.now ?? 0 };
+  }
+
+  ghostStaticNet({ netId: id, x, y, radius, durMs }) {
+    const scene = this.scene;
+    if (!scene?.add) return;
+    this.ghostStaticNetExpire({ netId: this._netFx?.id });
+    const gfx = scene.add.graphics().setDepth(854)
+      .setAlpha(0.8);
+    this._trackGhostFx(gfx);
+    const fx = { gfx, id, x, y, radius,
+      startedAt: scene.time.now, durMs };
+    const tick = () => {
+      if (!fx.gfx?.active) return;
+      if (this.isDead || this.isDowned) {
+        this.ghostStaticNetExpire({ netId: id }); return;
+      }
+      fx.gfx.clear();
+      fx.gfx.lineStyle(3, 0x67e8f9, 0.85)
+        .strokeCircle(fx.x, fx.y, fx.radius);
+      fx.gfx.lineStyle(2, 0x67e8f9, 0.4);
+      for (let i = -2; i <= 2; i++) {
+        const off = i * fx.radius / 3;
+        const half = Math.sqrt(Math.max(0,
+          fx.radius ** 2 - off ** 2));
+        fx.gfx.lineBetween(fx.x - half, fx.y + off,
+          fx.x + half, fx.y + off);
+        fx.gfx.lineBetween(fx.x + off, fx.y - half,
+          fx.x + off, fx.y + half);
+      }
+    };
+    fx.tick = tick;
+    fx.cleanup = () => scene.events.off('update', tick);
+    scene.events.on('update', tick);
+    fx.expiry = scene.time.delayedCall(durMs, () =>
+      this.ghostStaticNetExpire({ netId: id }));
+    this._netFx = fx;
+    tick();
+    this._netSeen = { id, radius, at: scene.time.now };
+  }
+  ghostStaticNetExpire({ netId: id }) {
+    const fx = this._netFx;
+    if (!fx || (id != null && fx.id !== id)) return;
+    this._netFx = null;
+    this.scene?.time?.removeEvent(fx.expiry);
+    fx.cleanup?.();
+    this._destroyGhostFx(fx.gfx);
+    this._netExpireSeen = { id,
+      at: this.scene?.time?.now ?? 0 };
+  }
+  ghostEchoLance({ lanceId: id, from, to, durMs }) {
+    const scene = this.scene;
+    if (!scene?.add) return;
+    this.ghostEchoLanceExpire({ lanceId: this._lanceFx?.id });
+    const gfx = scene.add.graphics().setDepth(854)
+      .setAlpha(0.8);
+    this._trackGhostFx(gfx);
+    const fx = { gfx, id, from, to,
+      startedAt: scene.time.now, durMs };
+    const tick = () => {
+      if (!fx.gfx?.active) return;
+      if (this.isDead || this.isDowned) {
+        this.ghostEchoLanceExpire({ lanceId: id }); return;
+      }
+      const frac = Math.min(1,
+        (scene.time.now - fx.startedAt) / fx.durMs);
+      fx.gfx.clear();
+      fx.gfx.lineStyle(frac > 0.75 ? 9 : 4, 0xede9fe,
+        0.4 + 0.55 * frac)
+        .lineBetween(fx.from.x, fx.from.y, fx.to.x, fx.to.y);
+    };
+    fx.tick = tick;
+    fx.cleanup = () => scene.events.off('update', tick);
+    scene.events.on('update', tick);
+    fx.expiry = scene.time.delayedCall(durMs, () =>
+      this.ghostEchoLanceExpire({ lanceId: id }));
+    this._lanceFx = fx;
+    tick();
+    this._lanceSeen = { id, at: scene.time.now };
+  }
+  ghostEchoLanceExpire({ lanceId: id }) {
+    const fx = this._lanceFx;
+    if (!fx || (id != null && fx.id !== id)) return;
+    this._lanceFx = null;
+    this.scene?.time?.removeEvent(fx.expiry);
+    fx.cleanup?.();
+    this._destroyGhostFx(fx.gfx);
+    this._lanceExpireSeen = { id,
       at: this.scene?.time?.now ?? 0 };
   }
   ghostSpoolThread({ to }) {

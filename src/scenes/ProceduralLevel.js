@@ -134,13 +134,13 @@ export default class ProceduralLevel extends BaseGame {
             hideDraftPanel('proc-draft-panel');
             // Leaving closes the draft run: re-entering the
             // same seed later is a fresh run (Dec 29 fix 4).
-            // A scene restart (death/R) rebuilds within a few
-            // frames and keeps picks — create() tells the two
-            // apart by frame distance, since restart also
-            // shuts down with the player alive in fixtures.
-            if (procDraftRun) {
+            // A death/R restart keeps picks: respawnPlayer is
+            // wrapped below to set an explicit restart marker
+            // BEFORE the restart (Dec 30 fix 2), so a slow
+            // rebuild can never drop picks the way the old
+            // 10-frame window could.
+            if (procDraftRun && !procDraftRun.restartExpected) {
                 procDraftRun.closed = true;
-                procDraftRun.closedFrame = this.game.loop.frame;
             }
             removeProcDraftHud();
             for (const f of preRunFields ?? SNAPSHOT_FIELDS) {
@@ -153,10 +153,13 @@ export default class ProceduralLevel extends BaseGame {
             GameManager.saveSuppressed = false;
             GameManager.save();
         });
-        const restartRebuild = procDraftRun?.closed
-            && this.game.loop.frame
-                - (procDraftRun.closedFrame ?? -999) <= 10;
-        if (restartRebuild) procDraftRun.closed = false;
+        // Consume the explicit restart marker (fix 2): this
+        // create() is the rebuild it announced, however long
+        // it took. A closed run with no marker stays closed.
+        if (procDraftRun?.restartExpected) {
+            procDraftRun.restartExpected = false;
+            procDraftRun.closed = false;
+        }
         if (!procDraftRun || procDraftRun.seed !== seed
             || procDraftRun.closed || this.dailyMap) {
             procDraftRun = { seed, runRelics: [], claimed: [],
@@ -208,6 +211,22 @@ export default class ProceduralLevel extends BaseGame {
         if (!this.playerSpawned) {
             GameManager.useLastLocation = false;
             this.spawnPlayer(96, 96);
+        }
+        // Explicit draft-restart marker (Dec 30 fix 2):
+        // respawnPlayer is the single choke point for death
+        // respawn and R restart (Player.js untouched). Mark
+        // the run before it restarts the scene; leaving any
+        // other way closes the run in shutdown above.
+        if (this.player && !this.player._draftRestartWrapped) {
+            this.player._draftRestartWrapped = true;
+            const respawnPlayer =
+                this.player.respawnPlayer.bind(this.player);
+            this.player.respawnPlayer = () => {
+                if (procDraftRun && !this.player.downed) {
+                    procDraftRun.restartExpected = true;
+                }
+                respawnPlayer();
+            };
         }
         // Death/respawn restarts the scene and setupRaceTimer zeroed
         // the clock; put back the elapsed daily-run time.

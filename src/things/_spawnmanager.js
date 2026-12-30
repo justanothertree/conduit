@@ -70,6 +70,13 @@ import Bellows from "./enemyBellows.js"
 import Quill from "./enemyQuill.js"
 import Cistern from "./enemyCistern.js"
 import Moth from "./enemyMoth.js"
+import Boss43 from "./enemyBoss43.js"
+import Boss44 from "./enemyBoss44.js"
+import Boss45 from "./enemyBoss45.js"
+import Funnel from "./enemyFunnel.js"
+import Sickle from "./enemySickle.js"
+import Beacon from "./enemyBeacon.js"
+import Cart from "./enemyCart.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
 import Charger from "./enemyCharger.js"
@@ -218,6 +225,13 @@ const GROUP_DEFS = [
     ['quillGroup', Quill, { allowGravity: false }, 'enemyHit', true, true],
     ['cisternGroup', Cistern, {}, 'enemyHit', true, true],
     ['mothGroup', Moth, { allowGravity: false }, 'enemyHit', true, true],
+    ['boss43Group', Boss43, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss44Group', Boss44, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss45Group', Boss45, { allowGravity: false }, 'enemyHit', true, false],
+    ['funnelGroup', Funnel, { allowGravity: false }, 'enemyHit', true, true],
+    ['sickleGroup', Sickle, { allowGravity: false }, 'enemyHit', true, true],
+    ['beaconGroup', Beacon, { allowGravity: false }, 'enemyHit', true, true],
+    ['cartGroup', Cart, { allowGravity: false }, 'enemyHit', true, true],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
     ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
@@ -324,6 +338,13 @@ const REMOTE_SPAWNS = [
     ['quill', 'spawnQuill', true],
     ['cistern', 'spawnCistern', true],
     ['moth', 'spawnMoth', true],
+    ['boss43', 'spawnBoss43', false],
+    ['boss44', 'spawnBoss44', false],
+    ['boss45', 'spawnBoss45', false],
+    ['funnel', 'spawnFunnel', true],
+    ['sickle', 'spawnSickle', true],
+    ['beacon', 'spawnBeacon', true],
+    ['cart', 'spawnCart', true],
     ['miniboss', 'spawnMiniboss', false],
 ];
 
@@ -1115,6 +1136,27 @@ export default class SpawnManager {
     }
     spawnMoth(x, y, obj, health = 20, isRemote = false, id = null) {
         return this._spawnPooledFromProps(this.mothGroup, Moth, 'moth', x, y, obj, health, isRemote, id);
+    }
+    spawnBoss43(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss43Group, 'boss43', x, y, obj, Boss43.MAX_HEALTH, 'boss43RewardPaid', isRemote, id);
+    }
+    spawnBoss44(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss44Group, 'boss44', x, y, obj, Boss44.MAX_HEALTH, 'boss44RewardPaid', isRemote, id);
+    }
+    spawnBoss45(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss45Group, 'boss45', x, y, obj, Boss45.MAX_HEALTH, 'boss45RewardPaid', isRemote, id);
+    }
+    spawnFunnel(x, y, obj, health = 20, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.funnelGroup, Funnel, 'funnel', x, y, obj, health, isRemote, id);
+    }
+    spawnSickle(x, y, obj, health = 24, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.sickleGroup, Sickle, 'sickle', x, y, obj, health, isRemote, id);
+    }
+    spawnBeacon(x, y, obj, health = 26, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.beaconGroup, Beacon, 'beacon', x, y, obj, health, isRemote, id);
+    }
+    spawnCart(x, y, obj, health = 40, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.cartGroup, Cart, 'cart', x, y, obj, health, isRemote, id);
     }
 
     // One swarmer, for the splitter's death split (see Splitter.die):

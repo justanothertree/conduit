@@ -137,6 +137,10 @@ const OBJECT_TYPES = [
     ['spawnQuill', 'Quill', '#e7e5e4', 'QU', '🪶', 'Quill enemy (thin dart line at chest height; stay grounded or jump)'],
     ['spawnCistern', 'Cistern', '#2dd4bf', 'CT', '🛢️', 'Cistern elite (three rain columns ahead; thread gaps or stay behind)'],
     ['spawnMoth', 'Lantern Moth', '#fbbf24', 'MO', '🦋', 'Lantern Moth enemy (wing bars above and below; hold the middle)'],
+    ['spawnFunnel', 'Funnel', '#38bdf8', 'FU', '🌪', 'Funnel enemy (stepped down-draft ahead; stay behind or beyond)'],
+    ['spawnSickle', 'Sickle', '#a3e635', 'SK2', '🌾', 'Sickle enemy (low blade + high handle ahead; jump between)'],
+    ['spawnBeacon', 'Beacon', '#f472b6', 'BK', '🗼', 'Beacon enemy (cross of light on you; step diagonally out)'],
+    ['spawnCart', 'Cart', '#fb923c', 'CT2', '🛒', 'Cart elite (rolling wall ahead; jump it or stay behind)'],
     ['spawnSunman', 'Sunman', '#fde047', 'SU', '☀', 'Sunman enemy (homing sun sprite)'],
     ['spawnBoss', 'Boss', '#ef4444', 'B1', '👑', 'Flowline boss'],
     ['spawnBoss2', 'Warden', '#ef4444', 'B2', '🤖', 'Iron Warden boss'],
@@ -181,6 +185,9 @@ const OBJECT_TYPES = [
     ['spawnBoss40', 'Sundial', '#f59e0b', 'SD', '☀️', 'Sundial boss — shadow bars sweep; stand between shadows, hit the dial core'],
     ['spawnBoss41', 'Tidegate', '#38bdf8', 'TG', '🌊', 'Tidegate boss — tide bands close; stand in the green stratum, hit the gate core'],
     ['spawnBoss42', 'Foundry', '#ef4444', 'FD', '🏭', 'Foundry boss — crucible pools and pour streams; stand between pools, hit the furnace core'],
+    ['spawnBoss43', 'Meridian', '#818cf8', 'MD', '🧭', 'Meridian boss — walls close; stand in the green gap, hit the meridian core'],
+    ['spawnBoss44', 'Greenhouse', '#4ade80', 'GH', '🌿', 'Greenhouse boss — vine columns fall; stand between vines, hit the glass core'],
+    ['spawnBoss45', 'Observatory', '#e879f9', 'OB', '🔭', 'Observatory boss — star steps descend; hold the floor pocket, hit the dome core'],
     ['spawnSourceBlock', 'Source block', '#cbd5e1', 'SB', '▦', 'Source block'],
     ['spawnSwitch', 'Switch', '#facc15', 'LV', '🕹', 'Lever switch — link id matches its door; duration>0 = timed'],
     ['spawnPressurePlate', 'Pressure plate', '#fb923c', 'PP', '▬', 'Plate: on while stood on — link id matches its door'],
@@ -192,7 +199,7 @@ const OBJECT_TYPES = [
     ['spawnSpawner', 'Spawner', '#4ade80', 'EM', '▣', 'Enemy spawner — wire a switch/plate/ambush/encounter to it (Wire tool); emits on the rising edge'],
     ['spawnAmbushTrigger', 'Ambush trigger', '#f472b6', 'AM', '◎', 'Clear-the-zone trigger — drives its wire ON when every enemy inside its zone is dead'],
     ['spawnEncounterZone', 'Encounter zone', '#f59e0b', 'EZ', '⚔', 'Lockable arena — entering locks the gates, waves spawn in order, clearing unlocks (and drives its wire)'],
-    ['spawnCoopModule', 'Encounter module', '#67e8f9', 'CM', '🤝', 'Co-op/boss module — Twin Bells, Crossfire Plates, Lantern Escort, Divided Choir, Torch Relay, Ward Siege, Mirror Hunt, Signal Plates, Vault Relay, Seesaw Plates, Ember Relay or a boss fight; entering starts it (solo-scaled alone, split roles with a partner), clearing unlocks and drives its wire'],
+    ['spawnCoopModule', 'Encounter module', '#67e8f9', 'CM', '🤝', 'Co-op/boss module — Twin Bells, Crossfire Plates, Lantern Escort, Divided Choir, Torch Relay, Ward Siege, Mirror Hunt, Signal Plates, Vault Relay, Seesaw Plates, Ember Relay, Beacon Plates, Shadow Relay or a boss fight; entering starts it (solo-scaled alone, split roles with a partner), clearing unlocks and drives its wire'],
     ['spawnText', 'Sign text', '#e2e8f0', 'TX', 'T', 'Text sign'],
 ];
 const OBJECT_STYLE = Object.fromEntries(
@@ -215,10 +222,10 @@ const OBJECT_CATEGORIES = [
         'spawnCoopModule']],
     ['Enemies', ['spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
         'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
-        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin', 'spawnGimbal', 'spawnPlumb', 'spawnTrestle', 'spawnAbacus', 'spawnPennant', 'spawnSluice', 'spawnTrowel', 'spawnKiln', 'spawnBellows', 'spawnQuill', 'spawnCistern', 'spawnMoth', 'spawnSunman']],
+        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin', 'spawnGimbal', 'spawnPlumb', 'spawnTrestle', 'spawnAbacus', 'spawnPennant', 'spawnSluice', 'spawnTrowel', 'spawnKiln', 'spawnBellows', 'spawnQuill', 'spawnCistern', 'spawnMoth', 'spawnFunnel', 'spawnSickle', 'spawnBeacon', 'spawnCart', 'spawnSunman']],
     ['Bosses', ['spawnBoss', 'spawnBoss2', 'spawnMiniboss', 'spawnBoss3', 'spawnBoss4',
         'spawnBoss5', 'spawnBoss6', 'spawnBoss7', 'spawnBoss8',
-        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36', 'spawnBoss37', 'spawnBoss38', 'spawnBoss39', 'spawnBoss40', 'spawnBoss41', 'spawnBoss42']],
+        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36', 'spawnBoss37', 'spawnBoss38', 'spawnBoss39', 'spawnBoss40', 'spawnBoss41', 'spawnBoss42', 'spawnBoss43', 'spawnBoss44', 'spawnBoss45']],
 ];
 
 // Race mode (map property mode='race'): no enemies/bosses — the
@@ -233,11 +240,11 @@ const ENEMY_SPAWN_NAMES = new Set([
     'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch',
     'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin',
     'spawnGimbal', 'spawnPlumb', 'spawnTrestle', 'spawnAbacus',
-    'spawnPennant', 'spawnSluice', 'spawnTrowel', 'spawnKiln', 'spawnBellows', 'spawnQuill', 'spawnCistern', 'spawnMoth',
+    'spawnPennant', 'spawnSluice', 'spawnTrowel', 'spawnKiln', 'spawnBellows', 'spawnQuill', 'spawnCistern', 'spawnMoth', 'spawnFunnel', 'spawnSickle', 'spawnBeacon', 'spawnCart',
     'spawnSunman', 'spawnMiniboss',
     'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
     'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
-    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36', 'spawnBoss37', 'spawnBoss38', 'spawnBoss39', 'spawnBoss40', 'spawnBoss41', 'spawnBoss42',
+    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36', 'spawnBoss37', 'spawnBoss38', 'spawnBoss39', 'spawnBoss40', 'spawnBoss41', 'spawnBoss42', 'spawnBoss43', 'spawnBoss44', 'spawnBoss45',
 ]);
 
 // Studio pieces that spawn/track enemies are race-banned too

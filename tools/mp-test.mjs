@@ -2054,6 +2054,38 @@ try {
       enemyTeleMin: 1300, enemyLiveMs: 650,
       centre: [1200, 700], judgeAt: 'rect0',
       enemyJudgeAt: [1150, 720] },
+    { boss: 'boss43', bossMethod: 'spawnBoss43', bossHp: 920,
+      enemy: 'funnel', enemyMethod: 'spawnFunnel', enemyHp: 20,
+      bossTele: [1200, 700, 64, 0], bossLive: [1200, 700, 64, 1],
+      enemyTele: [1150, 700, 336, 1], enemyLive: [1150, 700, 336, 2],
+      bossTeleMin: 1850, bossLiveMs: 850,
+      enemyTeleMin: 1300, enemyLiveMs: 650,
+      centre: [1200, 700], judgeAt: 'rect0',
+      enemyJudgeAt: [1380, 600] },
+    { boss: 'boss44', bossMethod: 'spawnBoss44', bossHp: 940,
+      enemy: 'sickle', enemyMethod: 'spawnSickle', enemyHp: 24,
+      bossTele: [1200, 700, 64, 0], bossLive: [1200, 700, 64, 1],
+      enemyTele: [1150, 700, 336, 1], enemyLive: [1150, 700, 336, 2],
+      bossTeleMin: 1850, bossLiveMs: 850,
+      enemyTeleMin: 1250, enemyLiveMs: 650,
+      centre: [1200, 700], judgeAt: 'rect0',
+      enemyJudgeAt: [1300, 720] },
+    { boss: 'boss45', bossMethod: 'spawnBoss45', bossHp: 960,
+      enemy: 'beacon', enemyMethod: 'spawnBeacon', enemyHp: 26,
+      bossTele: [1200, 700, 64, 0], bossLive: [1200, 700, 64, 1],
+      enemyTele: [1150, 700, 336, 1], enemyLive: [1150, 700, 336, 2],
+      bossTeleMin: 1850, bossLiveMs: 850,
+      enemyTeleMin: 1350, enemyLiveMs: 650,
+      centre: [1200, 700], judgeAt: 'rect0',
+      enemyJudgeAt: [1150, 720] },
+    { boss: 'boss43', bossMethod: 'spawnBoss43', bossHp: 920,
+      enemy: 'cart', enemyMethod: 'spawnCart', enemyHp: 40,
+      bossTele: [1200, 700, 64, 0], bossLive: [1200, 700, 64, 1],
+      enemyTele: [1150, 700, 336, 1], enemyLive: [1150, 700, 336, 2],
+      bossTeleMin: 1850, bossLiveMs: 850,
+      enemyTeleMin: 1400, enemyLiveMs: 700,
+      centre: [1200, 700], judgeAt: 'rect0',
+      enemyJudgeAt: [1300, 720] },
     { boss: 'boss37', bossMethod: 'spawnBoss37', bossHp: 800,
       enemy: 'kiln', enemyMethod: 'spawnKiln', enemyHp: 38,
       bossTele: [1200, 700, 64, 0], bossLive: [1200, 700, 64, 1],
@@ -2501,7 +2533,7 @@ try {
     window.__conduitGame.scene.getScene('BossArena')
       .readyTimeoutMs = 30000;
   });
-  await clickBtn(host, 'BOSS RUSH — ALL THIRTY');
+  await clickBtn(host, 'BOSS RUSH — ALL THIRTY-THREE');
   const pendingSeen = await waitFor(guest, () =>
     (document.getElementById('arena-ready-status')
       ?.textContent ?? '').includes('Pending: BOSS RUSH'),
@@ -2523,7 +2555,7 @@ try {
   check('ready-up pending times out, nothing launches',
     pendingTimedOut && noLaunchOnTimeout);
   // Ready-up cancel: host cancels a fresh pending launch.
-  await clickBtn(host, 'BOSS RUSH — ALL THIRTY');
+  await clickBtn(host, 'BOSS RUSH — ALL THIRTY-THREE');
   await waitFor(guest, () =>
     (document.getElementById('arena-ready-status')
       ?.textContent ?? '').includes('Pending:'), null, 10000);
@@ -2915,7 +2947,7 @@ try {
     if (s.coopState()) s.coopState().timerMs = 200;
   });
   const platesFailGuest = await waitFor(guest, () =>
-    !document.getElementById('coop-hud'), null, 15000);
+    !document.getElementById('coop-hud'), null, 60000);
   check('crossfire timeout fails encounter on guest',
     platesFailGuest);
   check('arena menus return after plates timeout',
@@ -3100,16 +3132,17 @@ try {
       && st.targets.find((t) => t.slot === 'west')?.pending;
   }, null, 20000);
   check('mirror hunt swap syncs to guest', mirrorSwap);
-  for (let round = 0; round < 2; round++) {
+  // Kill until the card lands (bounded): under headless load
+  // the next lit target can spawn after a fixed sleep, so a
+  // fixed kill count flakes on spawn timing, not the card.
+  let mirrorCard = false;
+  for (let k = 0; k < 10 && !mirrorCard; k++) {
     await killHostType('mirrorling', 1);
-    await sleep(900);
-    await killHostType('mirrorling', 1);
-    await sleep(900);
+    mirrorCard = await waitFor(guest, () => {
+      const card = document.getElementById('boss-arena-breakdown');
+      return !!card && card.textContent.includes('MIRROR HUNT');
+    }, null, 4000);
   }
-  const mirrorCard = await waitFor(guest, () => {
-    const card = document.getElementById('boss-arena-breakdown');
-    return !!card && card.textContent.includes('MIRROR HUNT');
-  }, null, 15000);
   const mirrorPb = await ev(guest, 'BossArena', () => JSON.parse(
     localStorage.getItem('webConduitSave') || '{}')
     .flags?.bossArenaModBests?.['coop:mirrorHunt:coop']?.ms

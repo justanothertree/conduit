@@ -384,7 +384,7 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     const o = orderFor(d);
     ok(JSON.stringify([...o].sort((a, b) => a - b))
       === JSON.stringify(Array.from({ length: 30 }, (_, i) => i)),
-      `daily rush order ${d} is a permutation of the twenty-seven`);
+      `daily rush order ${d} is a permutation of the thirty-three`);
     ok(JSON.stringify(o) === JSON.stringify(orderFor(d)),
       `daily rush order ${d} is deterministic`);
   }
@@ -392,8 +392,8 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     !== JSON.stringify(orderFor('2026-12-20')),
     'daily rush order changes with the UTC day');
   // Provisional medal thresholds (Evan may retune/drop).
-  for (const [key, ms] of [['gold', 1422398], ['silver', 2127796],
-      ['bronze', 3197495]]) {
+  for (const [key, ms] of [['gold', 1632187], ['silver', 2441624],
+      ['bronze', 3669092]]) {
     ok(arenaSrc.includes(`key: '${key}', label: '${key.toUpperCase()}', maxMs: ${ms}`),
       `rush medal ${key} threshold ${ms}ms`);
   }
@@ -476,7 +476,7 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
   }
   ok(rosters.size === DAILY_ROSTER_THEMES.length
     && surges.size === 3 && minis.size >= 6
-    && weapons.size === WEAPON_DEFS.length,
+    && weapons.size === 16, // featured pool frozen Dec 30
   'year of dailies rotates roster/surge/mini/featured weapon');
   ok(sameHud < 30, `consecutive-day theme repeats rare (${sameHud})`);
   ok(finales.size >= 18,

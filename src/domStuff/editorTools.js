@@ -1000,6 +1000,70 @@ function buildCisternYard() {
     return s;
 }
 
+function buildCartYard() {
+    const s = stampBuilder(32, 14);
+    s.floor(0, 32);
+    s.rect('walls', 0, 3, 1, 6); s.rect('walls', 31, 3, 1, 6);
+    s.rect('walls', 28, 3, 1, 6);
+    s.step(3, 3, 11);
+    s.slab(11, 7, 7);
+    s.rect('walls', 11, 8, 1, 5);
+    s.step(21, 3, 11);
+    s.obj('spawnCheckpoint', 2, 12, [s.prop('index', 'int', 0)]);
+    s.obj('spawnAmbushTrigger', 15, 9, [
+        s.prop('link', 'string', 'cartyard'),
+        s.prop('width', 'int', 22), s.prop('height', 'int', 10)]);
+    s.obj('spawnFunnel', 9, 10);
+    s.obj('spawnSickle', 14, 12);
+    s.obj('spawnBeacon', 19, 10);
+    s.obj('spawnCart', 24, 12);
+    s.obj('spawnText', 15, 4, null, 0,
+        'CART YARD — CLEAR ALL FOUR');
+    s.obj('spawnDoor', 28, 12, [
+        s.prop('link', 'string', 'cartyard'), s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 14, 5, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [13, 15, 17]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
+function buildCoopBeaconPlates() {
+    const s = stampBuilder(36, 15);
+    s.floor(0, 36);
+    coopLedges(s, 14);
+    s.step(13, 3, 12); s.step(20, 3, 12);
+    s.rect('walls', 34, 3, 1, 6);
+    s.obj('spawnCheckpoint', 2, 13, [s.prop('index', 'int', 0)]);
+    moduleObj(s, 18, 8, 'beaconPlates', 'beacon', 32, 12);
+    s.obj('spawnText', 6, 4, null, 0, 'WEST BEACON');
+    s.obj('spawnText', 29, 4, null, 0, 'EAST BEACON');
+    s.obj('spawnText', 18, 2, null, 0,
+        'HOLD THE LIT BEACON — CHARGE DECAYS');
+    s.obj('spawnDoor', 34, 13, [
+        s.prop('link', 'string', 'beacon'), s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 18, 9, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [14, 18, 22]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
+function buildCoopShadowRelay() {
+    const s = stampBuilder(36, 15);
+    s.floor(0, 36);
+    coopLedges(s, 14);
+    s.step(13, 3, 12); s.step(20, 3, 12);
+    s.rect('walls', 34, 3, 1, 6);
+    s.obj('spawnCheckpoint', 2, 13, [s.prop('index', 'int', 0)]);
+    moduleObj(s, 18, 8, 'shadowRelay', 'shadow', 32, 12);
+    s.obj('spawnText', 6, 4, null, 0, 'WEST SHADOW');
+    s.obj('spawnText', 29, 4, null, 0, 'EAST SHADOW');
+    s.obj('spawnText', 18, 2, null, 0,
+        'CARRY IT — PARTNER STAYS OFF THE PLATES');
+    s.obj('spawnDoor', 34, 13, [
+        s.prop('link', 'string', 'shadow'), s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 18, 9, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [14, 18, 22]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
 // Milestone C templates: kiln-squad waves + mixed elite yard
 // (snap + kiln enemies together), and a two-module co-op
 // relay (Signal Plates into Vault Relay, each module wired
@@ -1248,6 +1312,41 @@ export const STAMPS = [
     { id: 'cistern-yard', label: 'Cistern yard', kind: 'encounter',
         blurb: 'ambush yard: bellows + quill + moth + cistern, wired exit',
         build: buildCisternYard },
+    { id: 'boss-arena-meridian', label: 'Boss arena: Meridian',
+        kind: 'encounter',
+        blurb: 'wide Meridian arena — closing walls, green gap',
+        build: () => buildBossArena('spawnBoss43', 'THE MERIDIAN') },
+    { id: 'boss-arena-greenhouse', label: 'Boss arena: Greenhouse',
+        kind: 'encounter',
+        blurb: 'wide Greenhouse arena — vine columns, stand between',
+        build: () => buildBossArena('spawnBoss44', 'THE GREENHOUSE') },
+    { id: 'boss-arena-observatory', label: 'Boss arena: Observatory',
+        kind: 'encounter',
+        blurb: 'wide Observatory arena — star steps, floor pocket',
+        build: () => buildBossArena('spawnBoss45', 'THE OBSERVATORY') },
+    { id: 'boss-module-meridian', label: 'Boss module: Meridian',
+        kind: 'encounter',
+        blurb: 'real module: Meridian fight, gates lock, wired exit',
+        build: () => buildBossModule('boss43', 'MERIDIAN MODULE') },
+    { id: 'boss-module-greenhouse', label: 'Boss module: Greenhouse',
+        kind: 'encounter',
+        blurb: 'real module: Greenhouse fight, gates lock, wired exit',
+        build: () => buildBossModule('boss44', 'GREENHOUSE MODULE') },
+    { id: 'boss-module-observatory', label: 'Boss module: Observatory',
+        kind: 'encounter',
+        blurb: 'real module: Observatory fight, gates lock, wired exit',
+        build: () => buildBossModule('boss45', 'OBSERVATORY MODULE') },
+    { id: 'cart-yard', label: 'Cart yard', kind: 'encounter',
+        blurb: 'ambush yard: funnel + sickle + beacon + cart, wired exit',
+        build: buildCartYard },
+    { id: 'coop-beacon-plates', label: 'Co-op: Beacon Plates',
+        kind: 'coop', encounter: 'beaconPlates',
+        blurb: 'real module: lit beacon charges, decay when dropped, wired exit',
+        build: buildCoopBeaconPlates },
+    { id: 'coop-shadow-relay', label: 'Co-op: Shadow Relay',
+        kind: 'coop', encounter: 'shadowRelay',
+        blurb: 'real module: carry it, partner stays off plates, wired exit',
+        build: buildCoopShadowRelay },
     // Milestone C templates.
     { id: 'kiln-squad', label: 'Kiln squad waves',
         kind: 'encounter',
@@ -1875,7 +1974,8 @@ export const STUDIO_RACE_BANNED = new Set([
 export const MODULE_KEYS = [
     'twinBells', 'crossfirePlates', 'lanternEscort',
     'dividedChoir', 'torchRelay', 'wardSiege', 'mirrorHunt',
-    'signalPlates', 'vaultRelay', 'seesawPlates', 'emberRelay', 'boss',
+    'signalPlates', 'vaultRelay', 'seesawPlates', 'emberRelay',
+    'beaconPlates', 'shadowRelay', 'boss',
 ];
 export const MODULE_BOSS_BEARING = new Set(['dividedChoir', 'boss']);
 export const MODULE_CAPS = { modules: 4, bossBearing: 2 };
@@ -1892,10 +1992,11 @@ export const WIRE_ENEMY_TYPES = [
     'kite', 'anvil', 'metronome', 'prism', 'urchin',
     'gimbal', 'plumb', 'trestle', 'abacus',
     'pennant', 'sluice', 'trowel', 'kiln', 'bellows', 'quill', 'cistern', 'moth',
+    'funnel', 'sickle', 'beacon', 'cart',
 ];
 export const WIRE_BOSS_TYPES = [
     'boss', 'miniboss',
-    ...Array.from({ length: 41 }, (_, i) => `boss${i + 2}`),
+    ...Array.from({ length: 44 }, (_, i) => `boss${i + 2}`),
 ];
 const WIRE_ENEMY_SET = new Set(WIRE_ENEMY_TYPES);
 const WIRE_BOSS_SET = new Set(WIRE_BOSS_TYPES);

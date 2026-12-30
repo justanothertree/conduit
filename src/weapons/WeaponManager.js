@@ -15,6 +15,8 @@ import WeaponLanternSentry from './WeaponLanternSentry.js'
 import WeaponStarlingVolley from './WeaponStarlingVolley.js'
 import WeaponChimeBell from './WeaponChimeBell.js'
 import WeaponSpoolThread from './WeaponSpoolThread.js'
+import WeaponStaticNet from './WeaponStaticNet.js'
+import WeaponEchoLance from './WeaponEchoLance.js'
 import GameManager from '../things/GameManager.js'
 
 const weaponTypes = {
@@ -35,6 +37,8 @@ const weaponTypes = {
     starlingvolley: WeaponStarlingVolley,
     chimebell: WeaponChimeBell,
     spoolthread: WeaponSpoolThread,
+    staticnet: WeaponStaticNet,
+    echolance: WeaponEchoLance,
 };
 
 export { WEAPON_DEFS, weaponLabel } from './weaponDefs.js';
@@ -779,6 +783,102 @@ export const weaponUpgrades = [
         },
         reset: () => {
             GameManager.upgrades.spoolUpgradeC = 0;
+        }
+    },
+    {
+        id: 'netUpgradeA',
+        x: -1700,
+        y: 200,
+        icon: 'auraicondesat',
+        tint: '0x67e8f9',
+        cost: 300,
+        maxRank: 1,
+        tooltip: `Static Net zone reaches farther`,
+        apply: () => {
+            GameManager.upgrades.netUpgradeA = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.netUpgradeA = 0;
+        }
+    },
+    {
+        id: 'netUpgradeB',
+        x: -1700,
+        y: 300,
+        icon: 'auraicondesat',
+        tint: '0x22d3ee',
+        cost: 500,
+        maxRank: 1,
+        tooltip: `Static Net lasts longer`,
+        apply: () => {
+            GameManager.upgrades.netUpgradeB = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.netUpgradeB = 0;
+        }
+    },
+    {
+        id: 'netUpgradeC',
+        x: -1700,
+        y: 400,
+        icon: 'auraicondesat',
+        tint: '0xecfeff',
+        cost: 1000,
+        maxRank: 1,
+        tooltip: `Static Net tick deals +1`,
+        apply: () => {
+            GameManager.upgrades.netUpgradeC = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.netUpgradeC = 0;
+        }
+    },
+    {
+        id: 'lanceUpgradeA',
+        x: -1900,
+        y: 200,
+        icon: 'auraicondesat',
+        tint: '0xc4b5fd',
+        cost: 300,
+        maxRank: 1,
+        tooltip: `Echo Lance line reaches farther`,
+        apply: () => {
+            GameManager.upgrades.lanceUpgradeA = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.lanceUpgradeA = 0;
+        }
+    },
+    {
+        id: 'lanceUpgradeB',
+        x: -1900,
+        y: 300,
+        icon: 'auraicondesat',
+        tint: '0xa78bfa',
+        cost: 500,
+        maxRank: 1,
+        tooltip: `Echo Lance echo lands sooner`,
+        apply: () => {
+            GameManager.upgrades.lanceUpgradeB = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.lanceUpgradeB = 0;
+        }
+    },
+    {
+        id: 'lanceUpgradeC',
+        x: -1900,
+        y: 400,
+        icon: 'auraicondesat',
+        tint: '0xede9fe',
+        cost: 1000,
+        maxRank: 1,
+        tooltip: `Echo Lance hits deal more`,
+        apply: () => {
+            GameManager.upgrades.lanceUpgradeC = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.lanceUpgradeC = 0;
         }
     },
 ]

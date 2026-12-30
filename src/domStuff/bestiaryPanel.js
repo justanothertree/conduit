@@ -101,12 +101,19 @@ const ICON_PATHS = {
     quill: 'M38 4C24 8 12 22 8 40l-2 6 6-2C30 40 42 26 44 8z M10 40C18 28 28 18 38 10l-4 4C26 22 18 30 12 42z',
     cistern: 'M10 10h28v6H10z M13 16h22v28H13z M19 22v16M24 22v16M29 22v16h-3V22z',
     moth: 'M22 18C14 6 4 6 4 16c0 8 10 10 18 6z M26 18c8-12 18-12 18-2 0 8-10 10-18 6z M21 16h6v24h-6z',
+    funnel: 'M6 6h36l-14 18v14h-8V24z',
+    sickle: 'M36 4C18 8 8 22 10 40l6 2C15 26 24 14 40 10z M30 34l10 8-4 5-10-8z',
+    beacon: 'M20 18h8v26h-8z M14 6h20l-4 10H18z M6 14l8 4-8 4z M42 14l-8 4 8 4z',
+    cart: 'M6 12h36l-5 22H12z M14 40a5 5 0 1 0 0.1 0z M34 40a5 5 0 1 0 0.1 0z',
     turnstile: 'M8 4h8v40H8z M32 4h8v40h-8z M8 4h32v7H8z M24 18l3 10 10 3-10 3-3 10-3-10-10-3 10-3z',
     combwright: 'M4 6h40v9H4z M8 15h6v26l-3 5-3-5z M20 15h6v16l-3 5-3-5z M32 15h6v26l-3 5-3-5z',
     aureole: 'M24 3a21 21 0 1 0 0 42 21 21 0 0 0 0-42z M24 12a12 12 0 1 1 0 24 12 12 0 0 1 0-24z M21 20h6v8h-6z',
     sundial: 'M24 4l4 10h-8z M8 40l16-24 16 24z M6 44h36v-4H6z',
     tidegate: 'M8 6h6v38H8z M34 6h6v38h-6z M8 6h32v6H8z M14 30c4-5 8-5 10 0 2-5 6-5 10 0v6H14z',
     foundry: 'M18 4h12v10H18z M10 20h28l-4 24H14z M17 32c2-6 12-6 14 0-2 4-12 4-14 0z',
+    meridian: 'M8 4h10v40H8z M30 4h10v40H30z M22 4h4v40h-4z',
+    greenhouse: 'M24 4l18 16v24H6V20z M24 10v34 M14 16v28 M34 16v28',
+    observatory: 'M8 30a16 14 0 0 1 32 0z M6 30h36v14H6z M28 18l12-12 4 4-12 12z',
 };
 
 function silhouette(entry, felled) {

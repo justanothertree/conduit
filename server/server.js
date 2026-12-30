@@ -540,6 +540,10 @@ io.on('connection', (socket) => {
     lanternsentryExpire: ['sentryId', 'reason'],
     chimebell: ['chimeId', 'x', 'y', 'radius', 'durMs'],
     chimebellExpire: ['chimeId', 'reason'],
+    staticnet: ['netId', 'x', 'y', 'radius', 'durMs'],
+    staticnetExpire: ['netId', 'reason'],
+    echolance: ['lanceId', 'from', 'to', 'durMs'],
+    echolanceExpire: ['lanceId', 'reason'],
     spoolthread: ['to'],
     spoolthreadEnd: [],
     starlingLock: ['marks'],
@@ -731,6 +735,41 @@ io.on('connection', (socket) => {
               reason: p.reason }
           : null;
       }
+      case 'staticnet': {
+        if (!atkId(p.netId) || !Number.isFinite(p.x)
+          || !Number.isFinite(p.y)
+          || !Number.isFinite(p.radius)
+          || !Number.isFinite(p.durMs)) return null;
+        return { kind: p.kind, netId: p.netId,
+          x: clampNum(p.x, -20000, 20000),
+          y: clampNum(p.y, -20000, 20000),
+          radius: clampNum(p.radius, 60, 320),
+          durMs: clampNum(p.durMs, 100, 8000) };
+      }
+      case 'staticnetExpire': {
+        const reasons = ['expired', 'unequip', 'died',
+          'downed', 'stunned'];
+        return atkId(p.netId) && reasons.includes(p.reason)
+          ? { kind: p.kind, netId: p.netId,
+              reason: p.reason }
+          : null;
+      }
+      case 'echolance': {
+        const from = atkPoint(p.from);
+        const to = atkPoint(p.to);
+        if (!atkId(p.lanceId) || !from || !to
+          || !Number.isFinite(p.durMs)) return null;
+        return { kind: p.kind, lanceId: p.lanceId, from, to,
+          durMs: clampNum(p.durMs, 100, 3000) };
+      }
+      case 'echolanceExpire': {
+        const reasons = ['expired', 'unequip', 'died',
+          'downed', 'stunned'];
+        return atkId(p.lanceId) && reasons.includes(p.reason)
+          ? { kind: p.kind, lanceId: p.lanceId,
+              reason: p.reason }
+          : null;
+      }
       case 'spoolthread': {
         if (p.to === null) return { kind: p.kind, to: null };
         const to = atkPoint(p.to);
@@ -808,9 +847,9 @@ io.on('connection', (socket) => {
   // Enemy types allowed to carry constructs rows (see below).
   const CONSTRUCT_TYPES = new Set(['boss4', 'boss5', 'boss6', 'boss7', 'boss8',
     'boss9', 'boss10', 'boss11', 'boss12', 'boss13', 'boss14', 'percher',
-    'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam', 'boss22', 'clapper', 'boss23', 'mirrorling', 'boss24', 'latch', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'boss31', 'boss32', 'boss33', 'boss34', 'boss35', 'boss36', 'boss37', 'boss38', 'boss39', 'boss40', 'boss41', 'boss42', 'kite', 'anvil', 'metronome', 'prism', 'urchin', 'gimbal', 'plumb', 'trestle', 'abacus', 'pennant', 'sluice', 'trowel', 'kiln', 'bellows', 'quill', 'cistern', 'moth']);
+    'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam', 'boss22', 'clapper', 'boss23', 'mirrorling', 'boss24', 'latch', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'boss31', 'boss32', 'boss33', 'boss34', 'boss35', 'boss36', 'boss37', 'boss38', 'boss39', 'boss40', 'boss41', 'boss42', 'boss43', 'boss44', 'boss45', 'kite', 'anvil', 'metronome', 'prism', 'urchin', 'gimbal', 'plumb', 'trestle', 'abacus', 'pennant', 'sluice', 'trowel', 'kiln', 'bellows', 'quill', 'cistern', 'moth', 'funnel', 'sickle', 'beacon', 'cart']);
   // Highest row state per type (default 0-2); mirrors NetworkManager.
-  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2, boss22: 1, clapper: 4, boss23: 1, mirrorling: 2, boss24: 1, latch: 2, boss25: 1, boss26: 1, boss27: 1, boss28: 1, boss29: 1, boss30: 1, boss31: 1, boss32: 1, boss33: 1, boss34: 1, boss35: 1, boss36: 1, boss37: 1, boss38: 1, boss39: 1, boss40: 1, boss41: 1, boss42: 1, kite: 2, anvil: 2, metronome: 2, prism: 2, urchin: 2, gimbal: 2, plumb: 2, trestle: 2, abacus: 2, pennant: 2, sluice: 2, trowel: 2, kiln: 2, bellows: 2, quill: 2, cistern: 2, moth: 2 };
+  const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2, boss22: 1, clapper: 4, boss23: 1, mirrorling: 2, boss24: 1, latch: 2, boss25: 1, boss26: 1, boss27: 1, boss28: 1, boss29: 1, boss30: 1, boss31: 1, boss32: 1, boss33: 1, boss34: 1, boss35: 1, boss36: 1, boss37: 1, boss38: 1, boss39: 1, boss40: 1, boss41: 1, boss42: 1, boss43: 1, boss44: 1, boss45: 1, kite: 2, anvil: 2, metronome: 2, prism: 2, urchin: 2, gimbal: 2, plumb: 2, trestle: 2, abacus: 2, pennant: 2, sluice: 2, trowel: 2, kiln: 2, bellows: 2, quill: 2, cistern: 2, moth: 2, funnel: 2, sickle: 2, beacon: 2, cart: 2 };
   const ENEMY_STATE_FIELDS = ['netId', 'type', 'x', 'y', 'vx', 'vy', 'hp', 'alive',
     'dir', 'flip', 'solid', 'shieldDown', 'tele', 'constructs', 'surge', 'despawn'];
   // Encounter-module snapshot (puzzle row field m, Milestone B):
@@ -822,6 +861,7 @@ io.on('connection', (socket) => {
   const MODULE_KEYS = new Set(['twinBells', 'crossfirePlates',
     'lanternEscort', 'dividedChoir', 'torchRelay',
     'wardSiege', 'mirrorHunt', 'signalPlates', 'vaultRelay', 'seesawPlates', 'emberRelay',
+    'beaconPlates', 'shadowRelay',
     'boss']);
   const MODULE_ROLE_KEYS = new Set(['west', 'east', 'escort',
     'guard', 'warden', 'hunter']);
@@ -1330,7 +1370,11 @@ io.on('connection', (socket) => {
     'echobell', 'overchargecell', 'thornplatesigil',
     'bloodrootcharm', 'stillpointpendulum', 'ripostespring',
     'forkedtongue', 'crosswindvane', 'haloreliquary',
-    'counterbell', 'groundingknot']);
+    'counterbell', 'groundingknot', 'lanternwick',
+    'starchart', 'patientfuse', 'twinledger',
+    'sundialgnomon', 'tideglass', 'foundryheart', 'spoolpin',
+    'meridianpin', 'greenhouseglass', 'observatorylens',
+    'beaconwick']);
   const ARENA_DRAFT_KEYS = new Set([...ARENA_PERK_KEYS,
     ...[...ARENA_TRIGGER_RELICS].map((k) => `runrelic_${k}`),
     'draft_heal', 'draft_rally', 'draft_feast']);
@@ -1360,10 +1404,10 @@ io.on('connection', (socket) => {
   const arenaNum = (v, max) => (Number.isFinite(v)
     ? Math.max(0, Math.min(Math.round(v), max)) : null);
   const arenaOrder = (v) => {
-    if (!Array.isArray(v) || v.length < 1 || v.length > 30) return null; // roster 30
+    if (!Array.isArray(v) || v.length < 1 || v.length > 33) return null; // roster 33
     const out = [];
     for (const n of v) {
-      if (!Number.isInteger(n) || n < 0 || n > 29) return null;
+      if (!Number.isInteger(n) || n < 0 || n > 32) return null;
       if (out.includes(n)) return null;
       out.push(n);
     }
@@ -1405,7 +1449,7 @@ io.on('connection', (socket) => {
       coopScaled: v.coopScaled === true };
   };
   const arenaSplits = (v) => {
-    if (!Array.isArray(v) || v.length > 30) return null; // roster 30 splits
+    if (!Array.isArray(v) || v.length > 33) return null; // roster 33 splits
     const out = [];
     for (const sp of v) {
       const label = arenaStr(sp?.label ?? '', 48);
@@ -1418,7 +1462,8 @@ io.on('connection', (socket) => {
   const ARENA_COOP_KEYS = new Set(['twinBells',
     'crossfirePlates', 'lanternEscort', 'dividedChoir',
     'torchRelay', 'wardSiege', 'mirrorHunt',
-    'signalPlates', 'vaultRelay', 'seesawPlates', 'emberRelay']);
+    'signalPlates', 'vaultRelay', 'seesawPlates', 'emberRelay',
+    'beaconPlates', 'shadowRelay']);
   const ARENA_COOP_ROLES = new Set(['west', 'east',
     'escort', 'guard', 'warden', 'hunter']);
   const arenaCoopSnapshot = (v) => {

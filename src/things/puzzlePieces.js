@@ -1041,6 +1041,7 @@ export const WIRE_ENEMY_TYPES = new Set([
     'kite', 'anvil', 'metronome', 'prism', 'urchin',
     'gimbal', 'plumb', 'trestle', 'abacus',
   'pennant', 'sluice', 'trowel', 'kiln', 'bellows', 'quill', 'cistern', 'moth',
+  'funnel', 'sickle', 'beacon', 'cart',
 ]);
 export const WIRE_BOSS_TYPES = new Set([
     'boss', 'miniboss',

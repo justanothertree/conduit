@@ -183,7 +183,7 @@ export const SNAP_TELEGRAPHS = {
     bellows: {
         label: 'Bellows', color: '#fb7185', colorNum: 0xfb7185,
         verb: 'Stepped gust cone ahead — stay behind or beyond',
-        windupMs: 900, snapMs: 450, recoilMs: 1500,
+        windupMs: 950, snapMs: 450, recoilMs: 1500,
         lockOn: 'self',
         rects: (h) => {
             const span = (a, b, y0, y1) => rect(
@@ -199,7 +199,7 @@ export const SNAP_TELEGRAPHS = {
     quill: {
         label: 'Quill', color: '#e7e5e4', colorNum: 0xe7e5e4,
         verb: 'Thin dart line at chest height — duck grounded or jump',
-        windupMs: 850, snapMs: 400, recoilMs: 1400,
+        windupMs: 900, snapMs: 400, recoilMs: 1400,
         lockOn: 'self',
         rects: (h) => [rect(
             h.dir > 0 ? h.x + 40 : h.x - 430,
@@ -209,7 +209,7 @@ export const SNAP_TELEGRAPHS = {
     cistern: {
         label: 'Cistern', color: '#2dd4bf', colorNum: 0x2dd4bf,
         verb: 'Elite rain columns ahead — thread the gaps or stay behind',
-        windupMs: 1000, snapMs: 500, recoilMs: 1800,
+        windupMs: 1050, snapMs: 500, recoilMs: 1800,
         lockOn: 'self',
         rects: (h) => [96, 216, 336].map((d) => {
             const cx = h.x + h.dir * d;
@@ -219,12 +219,70 @@ export const SNAP_TELEGRAPHS = {
     moth: {
         label: 'Lantern Moth', color: '#fbbf24', colorNum: 0xfbbf24,
         verb: 'Wing bars above and below — hold the middle, do not jump',
-        windupMs: 900, snapMs: 450, recoilMs: 1500,
+        windupMs: 950, snapMs: 450, recoilMs: 1500,
         lockOn: 'player',
         rects: (h) => [
             rect(h.x - 200, h.x + 200, h.y - 150, h.y - 104),
             rect(h.x - 200, h.x + 200, h.y + 18, h.y + 64),
         ],
+    },
+    // Dec 30 snap enemies (provisional). Funnel/sickle/cart
+    // lock on themselves + facing; beacon locks the player.
+    funnel: {
+        label: 'Funnel', color: '#38bdf8', colorNum: 0x38bdf8,
+        verb: 'Stepped down-draft ahead — stay behind or beyond',
+        windupMs: 950, snapMs: 450, recoilMs: 1500,
+        lockOn: 'self',
+        rects: (h) => {
+            const span = (a, b, y0, y1) => rect(
+                h.dir > 0 ? h.x + a : h.x - b,
+                h.dir > 0 ? h.x + b : h.x - a, y0, y1);
+            return [
+                span(52, 172, h.y - 220, h.y - 120),
+                span(172, 292, h.y - 170, h.y - 60),
+                span(292, 412, h.y - 120, h.y + 48),
+            ];
+        },
+    },
+    sickle: {
+        label: 'Sickle', color: '#a3e635', colorNum: 0xa3e635,
+        verb: 'Low blade and high handle ahead — jump between them',
+        windupMs: 900, snapMs: 450, recoilMs: 1450,
+        lockOn: 'self',
+        rects: (h) => {
+            const span = (a, b, y0, y1) => rect(
+                h.dir > 0 ? h.x + a : h.x - b,
+                h.dir > 0 ? h.x + b : h.x - a, y0, y1);
+            return [
+                span(48, 360, h.y + 8, h.y + 48),
+                span(48, 300, h.y - 216, h.y - 176),
+            ];
+        },
+    },
+    beacon: {
+        label: 'Beacon', color: '#f472b6', colorNum: 0xf472b6,
+        verb: 'Cross of light on you — step diagonally out',
+        windupMs: 1000, snapMs: 450, recoilMs: 1600,
+        lockOn: 'player',
+        rects: (h) => [
+            rect(h.x - 30, h.x + 30, h.y - 240, h.y + 80),
+            rect(h.x - 240, h.x + 240, h.y - 86, h.y - 26),
+        ],
+    },
+    cart: {
+        label: 'Cart', color: '#fb923c', colorNum: 0xfb923c,
+        verb: 'Elite rolling wall ahead — jump it or stay behind',
+        windupMs: 1050, snapMs: 500, recoilMs: 1800,
+        lockOn: 'self',
+        rects: (h) => {
+            const span = (a, b, y0, y1) => rect(
+                h.dir > 0 ? h.x + a : h.x - b,
+                h.dir > 0 ? h.x + b : h.x - a, y0, y1);
+            return [
+                span(56, 392, h.y - 96, h.y + 48),
+                span(140, 308, h.y - 176, h.y - 96),
+            ];
+        },
     },
 };
 
@@ -368,24 +426,44 @@ export function sundialShadows(arena, code) {
         bars.push(rect(arena.left, arena.right,
             arena.groundTop - 300, arena.groundTop - 252));
     }
+    // Safe mark (Dec 30 polish): the floor gap between the
+    // first two shadow bars, drawn green, never a hit rect.
+    bars.push({ ...rect(bars[0].x1, bars[1].x0,
+        arena.groundTop - 120, arena.groundTop),
+        kind: 'safeRect' });
     return bars;
 }
+// Tidegate strata (Dec 30 fix 1): heights above the floor,
+// lined up with standable ledges so every band can be HELD
+// for the whole 700ms live window, never flap-hovered.
+// Player body is 87.5px tall, so feet at F need the stratum
+// to cover F..F+87.5. Tier 0 = floor (feet 0), tier 1 =
+// 128px ledges (Boss Arena side ledges / editor steps),
+// tier 2 covers BOTH the editor slab (192) and the Boss
+// Arena centre ledge (224). Phase 3 narrows by 8px a side
+// and every one of those feet heights stays inside.
+export const TIDEGATE_STRATA = [
+    { bottom: 0, top: 150 },
+    { bottom: 96, top: 240 },
+    { bottom: 176, top: 336 },
+];
+export const TIDEGATE_TIERS = [0, 1, 2, 1];
 export function tidegateBands(arena, code) {
     const gt = arena.groundTop;
-    const tiers = [0, 1, 2, 1];
-    const tier = tiers[((code % 4) + 4) % 4];
-    // Safe stratum 150px tall; tier 0 includes the floor,
-    // tier 1 is a jump, tier 2 is a ledge/flap height.
-    const safeBottom = gt - tier * 132;
-    const safeTop = safeBottom - 150;
-    const narrow = code >= 4 ? 18 : 0;
+    const tier = TIDEGATE_TIERS[((code % 4) + 4) % 4];
+    const narrow = code >= 4 ? 8 : 0;
+    const stratum = TIDEGATE_STRATA[tier];
+    // Tier 0's bottom IS the floor: narrowing it would put a
+    // danger strip under the player's feet, so only its top
+    // narrows in phase 3.
+    const safeBottom = gt - (stratum.bottom
+        + (tier === 0 ? 0 : narrow));
+    const safeTop = gt - (stratum.top - narrow);
     return [
         rect(arena.left, arena.right,
-            arena.ceilingY + 40, safeTop + narrow),
-        rect(arena.left, arena.right,
-            safeBottom - narrow, gt),
-        { ...rect(arena.left, arena.right,
-            safeTop + narrow, safeBottom - narrow),
+            arena.ceilingY + 40, safeTop),
+        rect(arena.left, arena.right, safeBottom, gt),
+        { ...rect(arena.left, arena.right, safeTop, safeBottom),
             kind: 'safeRect' },
     ].filter((r) => r.y1 > r.y0);
 }
@@ -393,7 +471,7 @@ export function foundryPools(arena, code) {
     const w = arena.right - arena.left;
     const shift = ((code % 3) - 1) * w * 0.07;
     const half = code >= 3 ? 118 : 104;
-    return [0.2, 0.5, 0.8].flatMap((f) => {
+    const pools = [0.2, 0.5, 0.8].flatMap((f) => {
         const cx = arena.left + w * f + shift;
         return [
             rect(cx - half, cx + half,
@@ -402,6 +480,58 @@ export function foundryPools(arena, code) {
                 arena.ceilingY + 40, arena.groundTop - 64),
         ];
     });
+    // Safe mark (Dec 30 polish): floor between pool 1 and 2.
+    pools.push({ ...rect(pools[0].x1, pools[2].x0,
+        arena.groundTop - 120, arena.groundTop),
+        kind: 'safeRect' });
+    return pools;
+}
+// Dec 30 rect bosses 43-45 (exact, provisional). Every safe
+// spot is on the floor or a 128px ledge — reachable and
+// holdable with existing movement, checked in test_editor.
+export function meridianWalls(arena, code) {
+    const w = arena.right - arena.left;
+    const cx = arena.left + w * [0.35, 0.5, 0.65][code % 3];
+    const gapHalf = code >= 3 ? 78 : 96;
+    return [
+        rect(arena.left, cx - gapHalf,
+            arena.ceilingY + 40, arena.groundTop),
+        rect(cx + gapHalf, arena.right,
+            arena.ceilingY + 40, arena.groundTop),
+        { ...rect(cx - gapHalf, cx + gapHalf,
+            arena.groundTop - 120, arena.groundTop),
+            kind: 'safeRect' },
+    ];
+}
+export function greenhouseVines(arena, code) {
+    const w = arena.right - arena.left;
+    const shift = ((code % 3) - 1) * w * 0.06;
+    const half = code >= 3 ? 52 : 44;
+    const cols = [0.16, 0.38, 0.62, 0.84].map((f) => {
+        const cx = arena.left + w * f + shift;
+        return rect(cx - half, cx + half,
+            arena.ceilingY + 40, arena.groundTop);
+    });
+    cols.push({ ...rect(cols[1].x1, cols[2].x0,
+        arena.groundTop - 120, arena.groundTop),
+        kind: 'safeRect' });
+    return cols;
+}
+export function observatorySteps(arena, code) {
+    const w = arena.right - arena.left;
+    const mirror = code % 2 === 1;
+    const tall = code >= 4 ? 56 : 44;
+    const steps = [0, 1, 2, 3].map((i) => {
+        const f = mirror ? 3 - i : i;
+        const x0 = arena.left + w * (0.08 + f * 0.22);
+        const top = arena.groundTop - (i + 1) * 72;
+        return rect(x0, x0 + w * 0.16, top, top + tall);
+    });
+    // Floor strip under the lowest step stays safe.
+    steps.push({ ...rect(arena.left + w * 0.08,
+        arena.left + w * 0.24, arena.groundTop - 64,
+        arena.groundTop), kind: 'safeRect' });
+    return steps;
 }
 export function aureoleRings(arena, code) {
     const cx = (arena.left + arena.right) / 2;
@@ -492,6 +622,24 @@ export const RECT_BOSS_TELEGRAPHS = {
         verb: 'Crucible pools + pour streams — stand between pools',
         teleMs: [1500, 1350, 1200], liveMs: 650, codes: 6,
         shapes: (arena, code) => foundryPools(arena, code),
+    },
+    boss43: {
+        label: 'Meridian', color: '#818cf8', colorNum: 0x818cf8,
+        verb: 'Walls close — stand in the green meridian gap',
+        teleMs: [1500, 1350, 1200], liveMs: 650, codes: 6,
+        shapes: (arena, code) => meridianWalls(arena, code),
+    },
+    boss44: {
+        label: 'Greenhouse', color: '#4ade80', colorNum: 0x4ade80,
+        verb: 'Vine columns fall — stand between the vines',
+        teleMs: [1500, 1350, 1200], liveMs: 650, codes: 6,
+        shapes: (arena, code) => greenhouseVines(arena, code),
+    },
+    boss45: {
+        label: 'Observatory', color: '#e879f9', colorNum: 0xe879f9,
+        verb: 'Star steps descend — hold the floor pocket',
+        teleMs: [1500, 1350, 1200], liveMs: 650, codes: 6,
+        shapes: (arena, code) => observatorySteps(arena, code),
     },
 };
 

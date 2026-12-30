@@ -12,7 +12,7 @@ import { puzzleSnapshot, applyPuzzleSnapshot, applyPuzzleInteract }
 // else in a state packet is dropped, never spawned.
 const ENEMY_TYPES = new Set([
   'duck', 'bat', 'sunman', 'turret', 'charger', 'bomber',
-  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9', 'boss10', 'boss11', 'boss12', 'boss12b', 'boss13', 'boss14', 'percher', 'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam', 'boss22', 'clapper', 'boss23', 'mirrorling', 'boss24', 'latch', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'boss31', 'boss32', 'boss33', 'boss34', 'boss35', 'boss36', 'boss37', 'boss38', 'boss39', 'boss40', 'boss41', 'boss42', 'kite', 'anvil', 'metronome', 'prism', 'urchin', 'gimbal', 'plumb', 'trestle', 'abacus', 'pennant', 'sluice', 'trowel', 'kiln', 'bellows', 'quill', 'cistern', 'moth',
+  'miniboss', 'boss', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9', 'boss10', 'boss11', 'boss12', 'boss12b', 'boss13', 'boss14', 'percher', 'boss15', 'serpent', 'boss16', 'bellcrab', 'boss17', 'strider', 'boss18', 'spool', 'boss19', 'cinder', 'boss20', 'tick', 'boss21', 'gloam', 'boss22', 'clapper', 'boss23', 'mirrorling', 'boss24', 'latch', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'boss31', 'boss32', 'boss33', 'boss34', 'boss35', 'boss36', 'boss37', 'boss38', 'boss39', 'boss40', 'boss41', 'boss42', 'boss43', 'boss44', 'boss45', 'kite', 'anvil', 'metronome', 'prism', 'urchin', 'gimbal', 'plumb', 'trestle', 'abacus', 'pennant', 'sluice', 'trowel', 'kiln', 'bellows', 'quill', 'cistern', 'moth', 'funnel', 'sickle', 'beacon', 'cart',
   'swarmer', 'spitter',
   // Review fix for 77a17a23: World 2's splitter + harrier were missing
   // here, so non-hosts dropped their state packets and World 2
@@ -24,7 +24,7 @@ const ENEMY_TYPES = new Set([
 // Highest constructs-row state per boss (default 0-2). Must match
 // server.js CONSTRUCT_MAX_STATE. boss7 Duelist strike areas 0-3; Yalo
 // bosses 9-13 encode several construct kinds in the state.
-const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2, boss22: 1, clapper: 4, boss23: 1, mirrorling: 2, boss24: 1, latch: 2, boss25: 1, boss26: 1, boss27: 1, boss28: 1, boss29: 1, boss30: 1, boss31: 1, boss32: 1, boss33: 1, boss34: 1, boss35: 1, boss36: 1, boss37: 1, boss38: 1, boss39: 1, boss40: 1, boss41: 1, boss42: 1, kite: 2, anvil: 2, metronome: 2, prism: 2, urchin: 2, gimbal: 2, plumb: 2, trestle: 2, abacus: 2, pennant: 2, sluice: 2, trowel: 2, kiln: 2, bellows: 2, quill: 2, cistern: 2, moth: 2 };
+const CONSTRUCT_MAX_STATE = { boss7: 3, boss9: 1, boss10: 5, boss11: 6, boss12: 4, boss13: 8, boss14: 3, boss15: 1, boss16: 1, boss17: 1, boss18: 1, boss19: 1, boss20: 7, boss21: 1, tick: 4, gloam: 2, boss22: 1, clapper: 4, boss23: 1, mirrorling: 2, boss24: 1, latch: 2, boss25: 1, boss26: 1, boss27: 1, boss28: 1, boss29: 1, boss30: 1, boss31: 1, boss32: 1, boss33: 1, boss34: 1, boss35: 1, boss36: 1, boss37: 1, boss38: 1, boss39: 1, boss40: 1, boss41: 1, boss42: 1, boss43: 1, boss44: 1, boss45: 1, kite: 2, anvil: 2, metronome: 2, prism: 2, urchin: 2, gimbal: 2, plumb: 2, trestle: 2, abacus: 2, pennant: 2, sluice: 2, trowel: 2, kiln: 2, bellows: 2, quill: 2, cistern: 2, moth: 2, funnel: 2, sickle: 2, beacon: 2, cart: 2 };
 const ENEMY_BROADCAST_HZ_MS = 83; // ~12Hz host broadcast
 const ENEMY_MAX_ENTRIES = 48; // per-tick cap (levels hold 17–24)
 const ENEMY_FULL_EVERY_TICKS = 12; // full snapshot ~1s, deltas between
@@ -524,6 +524,35 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
           if (!Number.isInteger(data.chimeId)
             || typeof data.reason !== 'string') { malformed('chimebellExpire'); return; }
           player.ghostChimeBellExpire(data);
+          break;
+        case 'staticnet':
+          if (!Number.isInteger(data.netId)
+            || !Number.isFinite(data.x) || !Number.isFinite(data.y)
+            || !Number.isFinite(data.radius)
+            || data.radius < 60 || data.radius > 320
+            || !Number.isFinite(data.durMs)
+            || data.durMs < 100
+            || data.durMs > 8000) { malformed('staticnet'); return; }
+          player.ghostStaticNet(data);
+          break;
+        case 'staticnetExpire':
+          if (!Number.isInteger(data.netId)
+            || typeof data.reason !== 'string') { malformed('staticnetExpire'); return; }
+          player.ghostStaticNetExpire(data);
+          break;
+        case 'echolance':
+          if (!Number.isInteger(data.lanceId)
+            || !isAttackPoint(data.from)
+            || !isAttackPoint(data.to)
+            || !Number.isFinite(data.durMs)
+            || data.durMs < 100
+            || data.durMs > 3000) { malformed('echolance'); return; }
+          player.ghostEchoLance(data);
+          break;
+        case 'echolanceExpire':
+          if (!Number.isInteger(data.lanceId)
+            || typeof data.reason !== 'string') { malformed('echolanceExpire'); return; }
+          player.ghostEchoLanceExpire(data);
           break;
         case 'spoolthread':
           if (data.to !== null && !isAttackPoint(data.to)) { malformed('spoolthread'); return; }
@@ -1134,6 +1163,7 @@ export default class NetworkManager extends Phaser.Events.EventEmitter {
       || entry.type !== prev.type
       || entry.dir !== prev.dir || entry.flip !== prev.flip
       || entry.solid !== prev.solid || entry.shieldDown !== prev.shieldDown
+      || entry.despawn !== prev.despawn
       || entry.tele !== prev.tele
       || entry.surge !== prev.surge
       || JSON.stringify(entry.constructs ?? null) !== JSON.stringify(prev.constructs ?? null)

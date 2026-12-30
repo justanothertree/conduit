@@ -134,6 +134,14 @@ export const BESTIARY = [
         tip: 'Three dashed rain columns snap in front of it. Thread the gaps, stay behind it, or beyond the last column; long recoil.' },
     { key: 'moth', name: 'LANTERN MOTH', kind: 'enemy', role: 'Wing bars', color: '#fbbf24', icon: 'moth', where: 'Arena / editor',
         tip: 'Dashed wing bars lock above and below where you stood. Hold the middle grounded — jumping or dropping is the mistake.' },
+    { key: 'funnel', name: 'FUNNEL', kind: 'enemy', role: 'Down-draft steps', color: '#38bdf8', icon: 'funnel', where: 'Arena / editor',
+        tip: 'A stepped dashed down-draft snaps ahead, lower the farther it reaches. Stay behind it, beyond it, or grounded under the first step.' },
+    { key: 'sickle', name: 'SICKLE', kind: 'enemy', role: 'Blade + handle', color: '#a3e635', icon: 'sickle', where: 'Arena / editor',
+        tip: 'A low dashed blade and a high handle snap ahead. Jump between them, stay behind it, or beyond the blade.' },
+    { key: 'beacon', name: 'BEACON', kind: 'enemy', role: 'Light cross', color: '#f472b6', icon: 'beacon', where: 'Arena / editor',
+        tip: 'A dashed cross of light locks on where you stood. Step diagonally out of both bars; walls cover.' },
+    { key: 'cart', name: 'CART', kind: 'enemy', role: 'Elite rolling wall', color: '#fb923c', icon: 'cart', where: 'Arena / editor',
+        tip: 'A stepped dashed rolling wall snaps ahead. Jump the low step, stay behind it, or beyond it; long recoil.' },
     // ---- Bosses --------------------------------------------------
     { key: 'miniboss', name: 'THE BOMBARDIER', kind: 'boss', role: 'Mini-boss', color: '#f87171', icon: 'bombardier', where: 'World 1 antechamber',
         tip: 'Telegraphed bomb spreads, then aimed fans. Keep moving between volleys; the flash is your cue to change lane.' },
@@ -221,6 +229,12 @@ export const BESTIARY = [
         tip: 'Tide bands close from above and below — stand in the green stratum as it rises. Hit the gate core when it sinks.' },
     { key: 'boss42', name: 'THE FOUNDRY', kind: 'boss', role: 'Boss', color: '#ef4444', icon: 'foundry', where: 'Boss Arena / editor',
         tip: 'Crucible pools ignite with pour streams above them — stand between pools. Hit the furnace core when it sinks.' },
+    { key: 'boss43', name: 'THE MERIDIAN', kind: 'boss', role: 'Boss', color: '#818cf8', icon: 'meridian', where: 'Boss Arena / editor',
+        tip: 'Two walls close leaving one green gap — stand in the gap as it steps across. Hit the meridian core when it sinks.' },
+    { key: 'boss44', name: 'THE GREENHOUSE', kind: 'boss', role: 'Boss', color: '#4ade80', icon: 'greenhouse', where: 'Boss Arena / editor',
+        tip: 'Four vine columns fall ceiling to floor — stand between the vines. Hit the glass core when it sinks.' },
+    { key: 'boss45', name: 'THE OBSERVATORY', kind: 'boss', role: 'Boss', color: '#e879f9', icon: 'observatory', where: 'Boss Arena / editor',
+        tip: 'Star steps descend in a staircase — hold the floor pocket under the lowest step. Hit the dome core when it sinks.' },
 ];
 
 export const BESTIARY_KEYS = BESTIARY.map((e) => e.key);
@@ -396,6 +410,10 @@ export const BESTIARY_WEAKNESS = {
     quill: 'Line is chest-height only — grounded under it never gets hit.',
     cistern: 'Columns are front-only — behind it is safe, recoil is long.',
     moth: 'Bars lock above and below — hold the middle, do not jump.',
+    funnel: 'Steps are front-only — behind it is always safe.',
+    sickle: 'Jump between blade and handle, or stay behind it.',
+    beacon: 'Cross locks on your spot — step diagonally out.',
+    cart: 'Wall is front-only — behind it is safe, recoil is long.',
     miniboss: 'Volleys flash first — change lane on the flash, hit between spreads.',
     boss: 'Spiral has a missing arm — stand in the gap and hit between volleys.',
     boss2: 'Sweep gap shifts predictably — track the safe slot, jump the slam waves.',
@@ -439,6 +457,9 @@ export const BESTIARY_WEAKNESS = {
     boss40: 'Shadows step left/centre/right — pre-move between them.',
     boss41: 'Stratum rises floor, jump, ledge — follow the green.',
     boss42: 'Pools and streams share a column — between pools is safe.',
+    boss43: 'Gap steps left/centre/right — pre-move into the green.',
+    boss44: 'Columns shift as one — between vines is always safe.',
+    boss45: 'Steps mirror each volley — floor pocket stays safe.',
 };
 export function weaknessFor(key) {
     return BESTIARY_WEAKNESS[key] ?? null;
@@ -577,6 +598,8 @@ export const WAVE_ROSTER = [
     ['trestle', 42, 1], ['pennant', 44, 1], ['sluice', 46, 1],
     ['trowel', 48, 1], ['kiln', 50, 1], ['bellows', 52, 1],
     ['quill', 54, 1], ['moth', 56, 1], ['cistern', 58, 1],
+    ['funnel', 60, 1], ['sickle', 62, 1], ['beacon', 64, 1],
+    ['cart', 66, 1],
 ];
 export const WAVE_BOSS_EVERY = 5;
 export const WAVE_MINIBOSS_EVERY = 3;
