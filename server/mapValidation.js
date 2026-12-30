@@ -35,7 +35,7 @@ export const FINISH_BOX = { w: 32, h: 192, bottom: 64 };
 export const SPAWN_ALLOWLIST = new Set([
   'spawnAegis', 'spawnBat', 'spawnBomber', 'spawnBooster', 'spawnBoss',
   'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5', 'spawnBoss6',
-  'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36', 'spawnBoss37', 'spawnBoss38', 'spawnBoss39', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin', 'spawnGimbal', 'spawnPlumb', 'spawnTrestle', 'spawnAbacus', 'spawnPennant', 'spawnSluice', 'spawnTrowel', 'spawnKiln', 'spawnCard', 'spawnCharger',
+  'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36', 'spawnBoss37', 'spawnBoss38', 'spawnBoss39', 'spawnBoss40', 'spawnBoss41', 'spawnBoss42', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin', 'spawnGimbal', 'spawnPlumb', 'spawnTrestle', 'spawnAbacus', 'spawnPennant', 'spawnSluice', 'spawnTrowel', 'spawnKiln', 'spawnBellows', 'spawnQuill', 'spawnCistern', 'spawnMoth', 'spawnCard', 'spawnCharger',
   'spawnCheckpoint', 'spawnCoin', 'spawnDashBuff', 'spawnDuck',
   'spawnFinishLine', 'spawnHarrier', 'spawnLaser', 'spawnMiniboss',
   'spawnNeedler', 'spawnPercher', 'spawnPlayer', 'spawnPortal', 'spawnSerpent', 'spawnShard',
@@ -77,7 +77,7 @@ export const STUDIO_RACE_BANNED = new Set([
 export const MODULE_KEYS = new Set([
   'twinBells', 'crossfirePlates', 'lanternEscort',
   'torchRelay', 'wardSiege', 'mirrorHunt',
-  'signalPlates', 'vaultRelay',
+  'signalPlates', 'vaultRelay', 'seesawPlates', 'emberRelay',
   'dividedChoir', 'boss',
 ]);
 export const MODULE_BOSS_BEARING = new Set(['dividedChoir', 'boss']);
@@ -93,11 +93,11 @@ export const WIRE_ENEMY_TYPES = new Set([
   'tick', 'gloam', 'clapper', 'mirrorling', 'latch', 'sunman',
   'kite', 'anvil', 'metronome', 'prism', 'urchin',
   'gimbal', 'plumb', 'trestle', 'abacus',
-  'pennant', 'sluice', 'trowel', 'kiln',
+  'pennant', 'sluice', 'trowel', 'kiln', 'bellows', 'quill', 'cistern', 'moth',
 ]);
 export const WIRE_BOSS_TYPES = new Set([
   'boss', 'miniboss',
-  ...Array.from({ length: 38 }, (_, i) => `boss${i + 2}`),
+  ...Array.from({ length: 41 }, (_, i) => `boss${i + 2}`),
 ]);
 export const ENCOUNTER_CAPS = {
   waves: 5, perWave: 12, total: 30, bosses: 2,
@@ -170,11 +170,11 @@ export const ENEMY_SPAWN_NAMES = new Set([
   'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch',
   'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin',
   'spawnGimbal', 'spawnPlumb', 'spawnTrestle', 'spawnAbacus',
-  'spawnPennant', 'spawnSluice', 'spawnTrowel', 'spawnKiln',
+  'spawnPennant', 'spawnSluice', 'spawnTrowel', 'spawnKiln', 'spawnBellows', 'spawnQuill', 'spawnCistern', 'spawnMoth',
   'spawnSunman', 'spawnMiniboss',
   'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
   'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
-  'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36', 'spawnBoss37', 'spawnBoss38', 'spawnBoss39',
+  'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36', 'spawnBoss37', 'spawnBoss38', 'spawnBoss39', 'spawnBoss40', 'spawnBoss41', 'spawnBoss42',
 ]);
 
 // Read the map mode. Returns {mode} (absent = 'adventure') or

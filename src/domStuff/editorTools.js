@@ -906,6 +906,44 @@ function buildCoopVaultRelay() {
     return s;
 }
 
+function buildCoopSeesawPlates() {
+    const s = stampBuilder(36, 15);
+    s.floor(0, 36);
+    coopLedges(s, 14);
+    s.step(13, 3, 12); s.step(20, 3, 12);
+    s.rect('walls', 34, 3, 1, 6);
+    s.obj('spawnCheckpoint', 2, 13, [s.prop('index', 'int', 0)]);
+    moduleObj(s, 18, 8, 'seesawPlates', 'seesaw', 32, 12);
+    s.obj('spawnText', 6, 4, null, 0, 'WEST BEAM');
+    s.obj('spawnText', 29, 4, null, 0, 'EAST BEAM');
+    s.obj('spawnText', 18, 2, null, 0,
+        'EXACTLY ONE PLATE HELD CHARGES');
+    s.obj('spawnDoor', 34, 13, [
+        s.prop('link', 'string', 'seesaw'), s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 18, 9, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [14, 18, 22]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
+function buildCoopEmberRelay() {
+    const s = stampBuilder(36, 15);
+    s.floor(0, 36);
+    coopLedges(s, 14);
+    s.step(13, 3, 12); s.step(20, 3, 12);
+    s.rect('walls', 34, 3, 1, 6);
+    s.obj('spawnCheckpoint', 2, 13, [s.prop('index', 'int', 0)]);
+    moduleObj(s, 18, 8, 'emberRelay', 'ember', 32, 12);
+    s.obj('spawnText', 6, 4, null, 0, 'WEST EMBER');
+    s.obj('spawnText', 29, 4, null, 0, 'EAST EMBER');
+    s.obj('spawnText', 18, 2, null, 0,
+        'CARRY THE EMBER — PARTNER ANCHORS SOURCE');
+    s.obj('spawnDoor', 34, 13, [
+        s.prop('link', 'string', 'ember'), s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 18, 9, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [14, 18, 22]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
 // Milestone B enemy yard: pennant/sluice/trowel/kiln ambush,
 // same geometry as elite-yard.
 function buildKilnYard() {
@@ -929,6 +967,34 @@ function buildKilnYard() {
         'KILN YARD — CLEAR ALL FOUR');
     s.obj('spawnDoor', 28, 12, [
         s.prop('link', 'string', 'kilnyard'), s.prop('height', 'int', 4)]);
+    s.obj('spawnShard', 14, 5, [s.prop('id', 'string', 'custom-1')]);
+    for (const x of [13, 15, 17]) s.obj('spawnCoin', x, 11);
+    return s;
+}
+
+// Dec 29 enemy yard: bellows/quill/moth/cistern ambush,
+// same clearance-clean geometry as kiln-yard.
+function buildCisternYard() {
+    const s = stampBuilder(32, 14);
+    s.floor(0, 32);
+    s.rect('walls', 0, 3, 1, 6); s.rect('walls', 31, 3, 1, 6);
+    s.rect('walls', 28, 3, 1, 6);
+    s.step(3, 3, 11);
+    s.slab(11, 7, 7);
+    s.rect('walls', 11, 8, 1, 5);
+    s.step(21, 3, 11);
+    s.obj('spawnCheckpoint', 2, 12, [s.prop('index', 'int', 0)]);
+    s.obj('spawnAmbushTrigger', 15, 9, [
+        s.prop('link', 'string', 'cisternyard'),
+        s.prop('width', 'int', 22), s.prop('height', 'int', 10)]);
+    s.obj('spawnBellows', 9, 10);
+    s.obj('spawnQuill', 14, 12);
+    s.obj('spawnMoth', 19, 10);
+    s.obj('spawnCistern', 24, 12);
+    s.obj('spawnText', 15, 4, null, 0,
+        'CISTERN YARD — CLEAR ALL FOUR');
+    s.obj('spawnDoor', 28, 12, [
+        s.prop('link', 'string', 'cisternyard'), s.prop('height', 'int', 4)]);
     s.obj('spawnShard', 14, 5, [s.prop('id', 'string', 'custom-1')]);
     for (const x of [13, 15, 17]) s.obj('spawnCoin', x, 11);
     return s;
@@ -1120,6 +1186,14 @@ export const STAMPS = [
         kind: 'coop', encounter: 'vaultRelay',
         blurb: 'real module: carry the key, partner receives, wired exit',
         build: buildCoopVaultRelay },
+    { id: 'coop-seesaw-plates', label: 'Co-op: Seesaw Plates',
+        kind: 'coop', encounter: 'seesawPlates',
+        blurb: 'real module: exactly one plate held charges, wired exit',
+        build: buildCoopSeesawPlates },
+    { id: 'coop-ember-relay', label: 'Co-op: Ember Relay',
+        kind: 'coop', encounter: 'emberRelay',
+        blurb: 'real module: carry the ember, partner anchors source, wired exit',
+        build: buildCoopEmberRelay },
     { id: 'boss-arena-turnstile', label: 'Boss arena: Turnstile',
         kind: 'encounter',
         blurb: 'wide Turnstile arena — corner blocks, safe cross lane',
@@ -1147,6 +1221,33 @@ export const STAMPS = [
     { id: 'kiln-yard', label: 'Kiln yard', kind: 'encounter',
         blurb: 'ambush yard: pennant + sluice + trowel + kiln, wired exit',
         build: buildKilnYard },
+    { id: 'boss-arena-sundial', label: 'Boss arena: Sundial',
+        kind: 'encounter',
+        blurb: 'wide Sundial arena — shadow bars, stand between',
+        build: () => buildBossArena('spawnBoss40', 'THE SUNDIAL') },
+    { id: 'boss-arena-tidegate', label: 'Boss arena: Tidegate',
+        kind: 'encounter',
+        blurb: 'wide Tidegate arena — tide bands, green stratum',
+        build: () => buildBossArena('spawnBoss41', 'THE TIDEGATE') },
+    { id: 'boss-arena-foundry', label: 'Boss arena: Foundry',
+        kind: 'encounter',
+        blurb: 'wide Foundry arena — crucible pools, stand between',
+        build: () => buildBossArena('spawnBoss42', 'THE FOUNDRY') },
+    { id: 'boss-module-sundial', label: 'Boss module: Sundial',
+        kind: 'encounter',
+        blurb: 'real module: Sundial fight, gates lock, wired exit',
+        build: () => buildBossModule('boss40', 'SUNDIAL MODULE') },
+    { id: 'boss-module-tidegate', label: 'Boss module: Tidegate',
+        kind: 'encounter',
+        blurb: 'real module: Tidegate fight, gates lock, wired exit',
+        build: () => buildBossModule('boss41', 'TIDEGATE MODULE') },
+    { id: 'boss-module-foundry', label: 'Boss module: Foundry',
+        kind: 'encounter',
+        blurb: 'real module: Foundry fight, gates lock, wired exit',
+        build: () => buildBossModule('boss42', 'FOUNDRY MODULE') },
+    { id: 'cistern-yard', label: 'Cistern yard', kind: 'encounter',
+        blurb: 'ambush yard: bellows + quill + moth + cistern, wired exit',
+        build: buildCisternYard },
     // Milestone C templates.
     { id: 'kiln-squad', label: 'Kiln squad waves',
         kind: 'encounter',
@@ -1774,7 +1875,7 @@ export const STUDIO_RACE_BANNED = new Set([
 export const MODULE_KEYS = [
     'twinBells', 'crossfirePlates', 'lanternEscort',
     'dividedChoir', 'torchRelay', 'wardSiege', 'mirrorHunt',
-    'signalPlates', 'vaultRelay', 'boss',
+    'signalPlates', 'vaultRelay', 'seesawPlates', 'emberRelay', 'boss',
 ];
 export const MODULE_BOSS_BEARING = new Set(['dividedChoir', 'boss']);
 export const MODULE_CAPS = { modules: 4, bossBearing: 2 };
@@ -1790,11 +1891,11 @@ export const WIRE_ENEMY_TYPES = [
     'tick', 'gloam', 'clapper', 'mirrorling', 'latch', 'sunman',
     'kite', 'anvil', 'metronome', 'prism', 'urchin',
     'gimbal', 'plumb', 'trestle', 'abacus',
-    'pennant', 'sluice', 'trowel', 'kiln',
+    'pennant', 'sluice', 'trowel', 'kiln', 'bellows', 'quill', 'cistern', 'moth',
 ];
 export const WIRE_BOSS_TYPES = [
     'boss', 'miniboss',
-    ...Array.from({ length: 38 }, (_, i) => `boss${i + 2}`),
+    ...Array.from({ length: 41 }, (_, i) => `boss${i + 2}`),
 ];
 const WIRE_ENEMY_SET = new Set(WIRE_ENEMY_TYPES);
 const WIRE_BOSS_SET = new Set(WIRE_BOSS_TYPES);

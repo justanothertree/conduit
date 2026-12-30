@@ -46,9 +46,9 @@ for (const k of BESTIARY_KEYS) {
         remoteTypes.includes(k) || k === 'swarmer');
 }
 check('no duplicate keys', new Set(BESTIARY_KEYS).size === BESTIARY_KEYS.length);
-check('77 entries (37 enemies + 40 bosses)', BESTIARY.length === 77
-    && BESTIARY.filter((e) => e.kind === 'enemy').length === 37
-    && BESTIARY.filter((e) => e.kind === 'boss').length === 40);
+check('84 entries (41 enemies + 43 bosses)', BESTIARY.length === 84
+    && BESTIARY.filter((e) => e.kind === 'enemy').length === 41
+    && BESTIARY.filter((e) => e.kind === 'boss').length === 43);
 const panelSrc = readFileSync(
     new URL('../src/domStuff/bestiaryPanel.js', import.meta.url), 'utf8');
 for (const e of BESTIARY) {
@@ -60,7 +60,7 @@ for (const e of BESTIARY) {
 }
 // Signature + Arena bosses named in the pillar brief.
 for (const k of ['boss19', 'boss20', 'boss21', 'cinder', 'tick', 'gloam',
-    'boss22', 'boss23', 'boss24', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'boss31', 'boss32', 'boss33', 'boss34', 'boss35', 'boss36', 'boss37', 'boss38', 'boss39', 'clapper', 'mirrorling', 'latch', 'kite', 'anvil', 'metronome', 'prism', 'urchin', 'gimbal', 'plumb', 'trestle', 'abacus', 'pennant', 'sluice', 'trowel', 'kiln']) {
+    'boss22', 'boss23', 'boss24', 'boss25', 'boss26', 'boss27', 'boss28', 'boss29', 'boss30', 'boss31', 'boss32', 'boss33', 'boss34', 'boss35', 'boss36', 'boss37', 'boss38', 'boss39', 'boss40', 'boss41', 'boss42', 'clapper', 'mirrorling', 'latch', 'kite', 'anvil', 'metronome', 'prism', 'urchin', 'gimbal', 'plumb', 'trestle', 'abacus', 'pennant', 'sluice', 'trowel', 'kiln', 'boss40', 'boss41', 'boss42', 'bellows', 'quill', 'cistern', 'moth']) {
     check(`signature entry ${k}`, BESTIARY_KEYS.includes(k));
 }
 
@@ -158,7 +158,7 @@ for (let w = 1; w <= 120; w++) {
 }
 check('full enemy roster appears by wave 120',
     WAVE_ROSTER.every(([k]) => seen.has(k)));
-for (const k of ['clapper', 'mirrorling', 'latch', 'kite', 'anvil', 'metronome', 'prism', 'urchin', 'gimbal', 'plumb', 'trestle', 'abacus', 'pennant', 'sluice', 'trowel', 'kiln']) {
+for (const k of ['clapper', 'mirrorling', 'latch', 'kite', 'anvil', 'metronome', 'prism', 'urchin', 'gimbal', 'plumb', 'trestle', 'abacus', 'pennant', 'sluice', 'trowel', 'kiln', 'bellows', 'quill', 'cistern', 'moth']) {
     check(`wave roster unlocks ${k}`, WAVE_ROSTER.some(([key]) => key === k));
 }
 

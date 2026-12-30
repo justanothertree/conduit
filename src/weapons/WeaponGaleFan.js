@@ -94,6 +94,9 @@ export default class WeaponGaleFan extends WeaponBase {
         this.player.off('playerstunned', this._stunReleaseHandler);
         this._stunReleaseHandler = () => this._endChannel(true);
         this.player.on('playerstunned', this._stunReleaseHandler);
+        this.player.off('playerdied', this._diedHandler);
+        this._diedHandler = () => this._endChannel(false);
+        this.player.on('playerdied', this._diedHandler);
         playSound(this.scene, 'energysound',
             { volume: 0.25, detune: 300 });
         this._drawCone();
@@ -105,6 +108,10 @@ export default class WeaponGaleFan extends WeaponBase {
     }
 
     _endChannel(overheated) {
+        if (this._diedHandler) {
+            this.player?.off?.('playerdied', this._diedHandler);
+            this._diedHandler = null;
+        }
         if (!this.channelling) return;
         this.channelling = false;
         this._gfx?.clear();
@@ -265,6 +272,10 @@ export default class WeaponGaleFan extends WeaponBase {
     }
 
     destroy() {
+        if (this._diedHandler) {
+            this.player?.off?.('playerdied', this._diedHandler);
+            this._diedHandler = null;
+        }
         if (this.channelling) {
             this.channelling = false;
             this.emitAttack?.('galefanEnd',

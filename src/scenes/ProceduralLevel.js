@@ -132,6 +132,16 @@ export default class ProceduralLevel extends BaseGame {
             this._procDraftOffer = null;
             this._procDraftPoint = null;
             hideDraftPanel('proc-draft-panel');
+            // Leaving closes the draft run: re-entering the
+            // same seed later is a fresh run (Dec 29 fix 4).
+            // A scene restart (death/R) rebuilds within a few
+            // frames and keeps picks — create() tells the two
+            // apart by frame distance, since restart also
+            // shuts down with the player alive in fixtures.
+            if (procDraftRun) {
+                procDraftRun.closed = true;
+                procDraftRun.closedFrame = this.game.loop.frame;
+            }
             removeProcDraftHud();
             for (const f of preRunFields ?? SNAPSHOT_FIELDS) {
                 GameManager[f] = JSON.parse(JSON.stringify(preRunSnapshot[f]));
@@ -143,8 +153,12 @@ export default class ProceduralLevel extends BaseGame {
             GameManager.saveSuppressed = false;
             GameManager.save();
         });
+        const restartRebuild = procDraftRun?.closed
+            && this.game.loop.frame
+                - (procDraftRun.closedFrame ?? -999) <= 10;
+        if (restartRebuild) procDraftRun.closed = false;
         if (!procDraftRun || procDraftRun.seed !== seed
-            || this.dailyMap) {
+            || procDraftRun.closed || this.dailyMap) {
             procDraftRun = { seed, runRelics: [], claimed: [],
                 pendingPoint: null, finaleClaimed: false,
                 finalePending: false, runWeapon: null };

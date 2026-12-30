@@ -63,6 +63,13 @@ import Pennant from "./enemyPennant.js"
 import Sluice from "./enemySluice.js"
 import Trowel from "./enemyTrowel.js"
 import Kiln from "./enemyKiln.js"
+import Boss40 from "./enemyBoss40.js"
+import Boss41 from "./enemyBoss41.js"
+import Boss42 from "./enemyBoss42.js"
+import Bellows from "./enemyBellows.js"
+import Quill from "./enemyQuill.js"
+import Cistern from "./enemyCistern.js"
+import Moth from "./enemyMoth.js"
 import Checkpoint from "./checkpoint.js"
 import Turret from "./enemyTurret.js"
 import Charger from "./enemyCharger.js"
@@ -204,6 +211,13 @@ const GROUP_DEFS = [
     ['sluiceGroup', Sluice, {}, 'enemyHit', true, true],
     ['trowelGroup', Trowel, {}, 'enemyHit', true, true],
     ['kilnGroup', Kiln, {}, 'enemyHit', true, true],
+    ['boss40Group', Boss40, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss41Group', Boss41, { allowGravity: false }, 'enemyHit', true, false],
+    ['boss42Group', Boss42, { allowGravity: false }, 'enemyHit', true, false],
+    ['bellowsGroup', Bellows, { allowGravity: false }, 'enemyHit', true, true],
+    ['quillGroup', Quill, { allowGravity: false }, 'enemyHit', true, true],
+    ['cisternGroup', Cistern, {}, 'enemyHit', true, true],
+    ['mothGroup', Moth, { allowGravity: false }, 'enemyHit', true, true],
     ['turretGroup', Turret, { allowGravity: false, immovable: true }, 'enemyHit', true, true],
     ['chargerGroup', Charger, {}, 'enemyHit', true, true],
     ['bomberGroup', Bomber, { allowGravity: false }, 'enemyHit', true, true],
@@ -303,6 +317,13 @@ const REMOTE_SPAWNS = [
     ['sluice', 'spawnSluice', true],
     ['trowel', 'spawnTrowel', true],
     ['kiln', 'spawnKiln', true],
+    ['boss40', 'spawnBoss40', false],
+    ['boss41', 'spawnBoss41', false],
+    ['boss42', 'spawnBoss42', false],
+    ['bellows', 'spawnBellows', true],
+    ['quill', 'spawnQuill', true],
+    ['cistern', 'spawnCistern', true],
+    ['moth', 'spawnMoth', true],
     ['miniboss', 'spawnMiniboss', false],
 ];
 
@@ -803,6 +824,15 @@ export default class SpawnManager {
     spawnBoss39(x, y, obj, isRemote = false, id = null) {
         return this._spawnBoss(this.boss39Group, 'boss39', x, y, obj, Boss39.MAX_HEALTH, 'boss39RewardPaid', isRemote, id);
     }
+    spawnBoss40(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss40Group, 'boss40', x, y, obj, Boss40.MAX_HEALTH, 'boss40RewardPaid', isRemote, id);
+    }
+    spawnBoss41(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss41Group, 'boss41', x, y, obj, Boss41.MAX_HEALTH, 'boss41RewardPaid', isRemote, id);
+    }
+    spawnBoss42(x, y, obj, isRemote = false, id = null) {
+        return this._spawnBoss(this.boss42Group, 'boss42', x, y, obj, Boss42.MAX_HEALTH, 'boss42RewardPaid', isRemote, id);
+    }
 
     // World 1 mini-boss: the Bombardier (Miniboss class, 2 phases —
     // bomb spreads, then aimed fans). A per-run set piece guarding the
@@ -1073,6 +1103,18 @@ export default class SpawnManager {
     }
     spawnKiln(x, y, obj, health = 38, isRemote = false, id = null) {
         return this._spawnPooledFromProps(this.kilnGroup, Kiln, 'kiln', x, y, obj, health, isRemote, id);
+    }
+    spawnBellows(x, y, obj, health = 22, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.bellowsGroup, Bellows, 'bellows', x, y, obj, health, isRemote, id);
+    }
+    spawnQuill(x, y, obj, health = 18, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.quillGroup, Quill, 'quill', x, y, obj, health, isRemote, id);
+    }
+    spawnCistern(x, y, obj, health = 40, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.cisternGroup, Cistern, 'cistern', x, y, obj, health, isRemote, id);
+    }
+    spawnMoth(x, y, obj, health = 20, isRemote = false, id = null) {
+        return this._spawnPooledFromProps(this.mothGroup, Moth, 'moth', x, y, obj, health, isRemote, id);
     }
 
     // One swarmer, for the splitter's death split (see Splitter.die):

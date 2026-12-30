@@ -1040,11 +1040,11 @@ export const WIRE_ENEMY_TYPES = new Set([
     'tick', 'gloam', 'clapper', 'mirrorling', 'latch', 'sunman',
     'kite', 'anvil', 'metronome', 'prism', 'urchin',
     'gimbal', 'plumb', 'trestle', 'abacus',
-  'pennant', 'sluice', 'trowel', 'kiln',
+  'pennant', 'sluice', 'trowel', 'kiln', 'bellows', 'quill', 'cistern', 'moth',
 ]);
 export const WIRE_BOSS_TYPES = new Set([
     'boss', 'miniboss',
-    ...Array.from({ length: 38 }, (_, i) => `boss${i + 2}`),
+    ...Array.from({ length: 41 }, (_, i) => `boss${i + 2}`),
 ]);
 
 // Runtime waves parser: same grammar + caps as
@@ -1110,7 +1110,7 @@ const anyPlayerInRect = (scene, r) => {
     for (const g of Object.values(
         scene.network?.otherPlayers ?? {})) {
         if (g && Number.isFinite(g.x) && Number.isFinite(g.y)
-            && !g.isDowned
+            && !g.isDowned && !g.isDead
             && g.x > r.x0 && g.x < r.x1
             && g.y > r.y0 && g.y < r.y1) return true;
     }
@@ -1788,7 +1788,7 @@ export class CoopModule {
                 }
             } else if (ev.type === 'removeTarget') {
                 const e = this.targetEnemies[ev.slot];
-                if (e?.active && !e.dead) e.deactivate?.();
+                if (e?.active && !e.dead) { e._netNoRewardDespawn = true; e.deactivate?.(); }
                 delete this.targetEnemies[ev.slot];
             } else if (ev.type === 'spawnBoss') {
                 this.spawnChoirBoss(ev.hpFrac ?? 1);
@@ -1831,11 +1831,17 @@ export class CoopModule {
         // deactivate() is the pooled no-reward removal.
         for (const e of [...Object.values(this.targetEnemies),
             ...this.adds]) {
-            if (e?.active && !e.dead) e.deactivate?.();
+            if (e?.active && !e.dead) {
+                e._netNoRewardDespawn = true;
+                e.deactivate?.();
+            }
         }
         if (this.bossEnemy) {
             const boss = this.bossEnemy;
-            if (boss.active && !boss.dead) boss.deactivate?.();
+            if (boss.active && !boss.dead) {
+                boss._netNoRewardDespawn = true;
+                boss.deactivate?.();
+            }
             // Restore the unwrapped TakeDamage for pooled
             // reuse (see spawnChoirBoss).
             if (boss._moduleOrigTakeDamage) {
@@ -2032,7 +2038,7 @@ export class CoopModule {
             players.push({
                 role: state.roles.guest,
                 x: ghost.x, y: ghost.y,
-                alive: true, downed: !!ghost.isDowned,
+                alive: !ghost.isDead, downed: !!ghost.isDowned,
             });
         }
         const targets = {};

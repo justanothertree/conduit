@@ -115,6 +115,7 @@ export default class WeaponMoonHalo extends WeaponBase {
             this.angle = Math.atan2(direction.y, direction.x);
             this.expiresAt = now + this.durationMs;
             this._hitAt.clear();
+            this._armIncapWatchers();
             playSound(this.scene, 'energysound',
                 { volume: 0.35, detune: 600 });
         } else {
@@ -156,7 +157,33 @@ export default class WeaponMoonHalo extends WeaponBase {
         }, true);
     }
 
+    _armIncapWatchers() {
+        this._clearIncapWatchers();
+        this._diedHandler = () => this._expire('died');
+        this.player.on('playerdied', this._diedHandler);
+        // Downed has no event and weapon update stops while
+        // incapacitated, so poll on the scene clock.
+        this._incapTimer = this.scene.time.addEvent({
+            delay: 100, loop: true,
+            callback: () => {
+                if (this.player.downed || !this.player.alive) {
+                    this._expire('downed');
+                }
+            },
+        });
+    }
+
+    _clearIncapWatchers() {
+        if (this._diedHandler) {
+            this.player?.off?.('playerdied', this._diedHandler);
+            this._diedHandler = null;
+        }
+        this._incapTimer?.remove?.(false);
+        this._incapTimer = null;
+    }
+
     _expire(reason) {
+        this._clearIncapWatchers();
         if (!this.active) return;
         this.active = false;
         this._gfx?.clear();
@@ -171,6 +198,9 @@ export default class WeaponMoonHalo extends WeaponBase {
             return;
         }
         const now = this.scene.time.now;
+        if (this.player.downed || !this.player.alive) {
+            this._expire('downed'); return;
+        }
         if (now >= this.expiresAt) {
             this._expire('expired');
             return;
@@ -179,7 +209,7 @@ export default class WeaponMoonHalo extends WeaponBase {
         this.angle += HALO.angularSpeed * dt / 1000;
         this.cdProgress = Math.max(0, Math.min(1,
             (this.expiresAt - now) / this.durationMs));
-        this._contact(now);
+        if (!this.player.stunned) this._contact(now);
         this._draw();
     }
 
@@ -296,6 +326,7 @@ export default class WeaponMoonHalo extends WeaponBase {
     }
 
     destroy() {
+        this._clearIncapWatchers();
         this._expire('unequip');
         this._gfx?.destroy();
         this._gfx = null;

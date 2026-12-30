@@ -631,6 +631,42 @@ try {
     return (g?._starlingVolleySeen?.shards ?? 0) >= 1;
   }, null, 20000);
   check('guest sees starling volley shards', guestVolley);
+  // Dec 29: chime bell + spool thread sync.
+  await ev(A, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const w = s.player.equipWeapon('chimebell', 0);
+    w.fire({ positionToCamera: () => ({ x: s.player.x + 60, y: s.player.y - 10 }) });
+    w.release();
+  });
+  const guestChime = await waitFor(B, () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const g = Object.values(s.network.otherPlayers)[0];
+    return !!g?._chimeSeen;
+  }, null, 20000);
+  check('guest sees chime bell ring', guestChime);
+  await ev(A, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const c = s.spawnManager.spawnCinder(s.player.x + 120, s.player.y);
+    c.health = 9999;
+    s._mpSpoolDummy = c;
+    const w = s.player.equipWeapon('spoolthread', 0);
+    w.fire({ positionToCamera: () => ({ x: s.player.x + 120, y: s.player.y - 10 }) });
+    s._mpSpool = w;
+  });
+  const guestSpool = await waitFor(B, () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    const g = Object.values(s.network.otherPlayers)[0];
+    return !!g?._spoolSeen;
+  }, null, 20000);
+  check('guest sees spool thread', guestSpool);
+  await ev(A, 'EditorLevel', () => {
+    const s = window.__conduitGame.scene.getScene('EditorLevel');
+    s._mpSpool?.release();
+    if (s._mpSpoolDummy) {
+      s._mpSpoolDummy.deactivate();
+      s.spawnManager.netEnemies.delete(s._mpSpoolDummy.netId);
+    }
+  });
   await ev(A, 'EditorLevel', () => {
     const s = window.__conduitGame.scene.getScene('EditorLevel');
     if (s._mpSentryPin) s.events.off('update', s._mpSentryPin);
@@ -1986,6 +2022,38 @@ try {
       enemyTeleMin: 1300, enemyLiveMs: 650,
       centre: [1200, 700], judgeAt: 'halo',
       enemyJudgeAt: [1050, 726] },
+    { boss: 'boss40', bossMethod: 'spawnBoss40', bossHp: 860,
+      enemy: 'bellows', enemyMethod: 'spawnBellows', enemyHp: 22,
+      bossTele: [1200, 700, 64, 0], bossLive: [1200, 700, 64, 1],
+      enemyTele: [1150, 700, 336, 1], enemyLive: [1150, 700, 336, 2],
+      bossTeleMin: 1850, bossLiveMs: 850,
+      enemyTeleMin: 1300, enemyLiveMs: 650,
+      centre: [1200, 700], judgeAt: 'rect0',
+      enemyJudgeAt: [1300, 720] },
+    { boss: 'boss41', bossMethod: 'spawnBoss41', bossHp: 880,
+      enemy: 'quill', enemyMethod: 'spawnQuill', enemyHp: 18,
+      bossTele: [1200, 700, 64, 0], bossLive: [1200, 700, 64, 1],
+      enemyTele: [1150, 700, 336, 1], enemyLive: [1150, 700, 336, 2],
+      bossTeleMin: 1900, bossLiveMs: 900,
+      enemyTeleMin: 1250, enemyLiveMs: 600,
+      centre: [1200, 700], judgeAt: 'rect0',
+      enemyJudgeAt: [1300, 642] },
+    { boss: 'boss42', bossMethod: 'spawnBoss42', bossHp: 900,
+      enemy: 'cistern', enemyMethod: 'spawnCistern', enemyHp: 40,
+      bossTele: [1200, 700, 64, 0], bossLive: [1200, 700, 64, 1],
+      enemyTele: [1150, 700, 336, 1], enemyLive: [1150, 700, 336, 2],
+      bossTeleMin: 1850, bossLiveMs: 850,
+      enemyTeleMin: 1400, enemyLiveMs: 700,
+      centre: [1200, 700], judgeAt: 'rect0',
+      enemyJudgeAt: [1300, 720] },
+    { boss: 'boss40', bossMethod: 'spawnBoss40', bossHp: 860,
+      enemy: 'moth', enemyMethod: 'spawnMoth', enemyHp: 20,
+      bossTele: [1200, 700, 64, 0], bossLive: [1200, 700, 64, 1],
+      enemyTele: [1150, 700, 336, 1], enemyLive: [1150, 700, 336, 2],
+      bossTeleMin: 1850, bossLiveMs: 850,
+      enemyTeleMin: 1300, enemyLiveMs: 650,
+      centre: [1200, 700], judgeAt: 'rect0',
+      enemyJudgeAt: [1150, 720] },
     { boss: 'boss37', bossMethod: 'spawnBoss37', bossHp: 800,
       enemy: 'kiln', enemyMethod: 'spawnKiln', enemyHp: 38,
       bossTele: [1200, 700, 64, 0], bossLive: [1200, 700, 64, 1],
@@ -2397,6 +2465,23 @@ try {
         s.hideBreakdown();
       });
     }
+    if (!(h && g)) {
+      for (const [name, c] of [['host', host], ['guest', guest]]) {
+        const diag = await ev(c, 'BossArena', () => ({
+          menu: !!document.getElementById('boss-arena-menu'),
+          menubtn: !!document.getElementById('boss-arena-menubtn'),
+          draft: !!document.getElementById('wave-draft-panel'),
+          coopHud: document.getElementById('coop-hud')
+            ?.textContent ?? null,
+          ready: document.getElementById('arena-ready-status')
+            ?.textContent ?? null,
+          player: !!window.__conduitGame.scene
+            .getScene('BossArena').player?.body,
+        })).catch((e) => String(e));
+        console.log(`mp-test: menusBack diag ${name}`,
+          JSON.stringify(diag));
+      }
+    }
     return h && g;
   };
   check('arena menus return on host+guest', await menusBack());
@@ -2416,7 +2501,7 @@ try {
     window.__conduitGame.scene.getScene('BossArena')
       .readyTimeoutMs = 30000;
   });
-  await clickBtn(host, 'BOSS RUSH — ALL TWENTY-SEVEN');
+  await clickBtn(host, 'BOSS RUSH — ALL THIRTY');
   const pendingSeen = await waitFor(guest, () =>
     (document.getElementById('arena-ready-status')
       ?.textContent ?? '').includes('Pending: BOSS RUSH'),
@@ -2438,7 +2523,7 @@ try {
   check('ready-up pending times out, nothing launches',
     pendingTimedOut && noLaunchOnTimeout);
   // Ready-up cancel: host cancels a fresh pending launch.
-  await clickBtn(host, 'BOSS RUSH — ALL TWENTY-SEVEN');
+  await clickBtn(host, 'BOSS RUSH — ALL THIRTY');
   await waitFor(guest, () =>
     (document.getElementById('arena-ready-status')
       ?.textContent ?? '').includes('Pending:'), null, 10000);

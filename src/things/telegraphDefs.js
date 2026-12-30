@@ -129,7 +129,7 @@ export const SNAP_TELEGRAPHS = {
     pennant: {
         label: 'Pennant', color: '#f472b6', colorNum: 0xf472b6,
         verb: 'Streamer bar overhead — stay grounded or leave',
-        windupMs: 900, snapMs: 450, recoilMs: 1500,
+        windupMs: 950, snapMs: 450, recoilMs: 1500,
         lockOn: 'player',
         rects: (h) => [
             rect(h.x - 190, h.x + 190, h.y - 118, h.y - 74),
@@ -141,7 +141,7 @@ export const SNAP_TELEGRAPHS = {
     sluice: {
         label: 'Sluice', color: '#60a5fa', colorNum: 0x60a5fa,
         verb: 'Gate frame ahead — stand in the doorway or behind',
-        windupMs: 950, snapMs: 500, recoilMs: 1600,
+        windupMs: 1000, snapMs: 500, recoilMs: 1600,
         lockOn: 'self',
         rects: (h) => {
             const cx = h.x + h.dir * 215;
@@ -155,7 +155,7 @@ export const SNAP_TELEGRAPHS = {
     trowel: {
         label: 'Trowel', color: '#84cc16', colorNum: 0x84cc16,
         verb: 'Blade at your feet, handle centre — jump off-centre',
-        windupMs: 900, snapMs: 450, recoilMs: 1500,
+        windupMs: 950, snapMs: 450, recoilMs: 1500,
         lockOn: 'player',
         rects: (h) => [
             rect(h.x - 188, h.x + 188, h.y + 4, h.y + 48),
@@ -165,7 +165,7 @@ export const SNAP_TELEGRAPHS = {
     kiln: {
         label: 'Kiln', color: '#ef4444', colorNum: 0xef4444,
         verb: 'Three fired shelves ahead — stay behind or beyond',
-        windupMs: 1000, snapMs: 500, recoilMs: 1800,
+        windupMs: 1050, snapMs: 500, recoilMs: 1800,
         lockOn: 'self',
         rects: (h) => {
             const span = (a, b, y0, y1) => rect(
@@ -177,6 +177,54 @@ export const SNAP_TELEGRAPHS = {
                 span(58, 272, h.y - 230, h.y - 186),
             ];
         },
+    },
+    // Dec 29 snap enemies. Bellows/quill/cistern lock on
+    // themselves + facing; moth locks on the player.
+    bellows: {
+        label: 'Bellows', color: '#fb7185', colorNum: 0xfb7185,
+        verb: 'Stepped gust cone ahead — stay behind or beyond',
+        windupMs: 900, snapMs: 450, recoilMs: 1500,
+        lockOn: 'self',
+        rects: (h) => {
+            const span = (a, b, y0, y1) => rect(
+                h.dir > 0 ? h.x + a : h.x - b,
+                h.dir > 0 ? h.x + b : h.x - a, y0, y1);
+            return [
+                span(52, 168, h.y - 52, h.y + 48),
+                span(168, 284, h.y - 104, h.y + 48),
+                span(284, 400, h.y - 156, h.y + 48),
+            ];
+        },
+    },
+    quill: {
+        label: 'Quill', color: '#e7e5e4', colorNum: 0xe7e5e4,
+        verb: 'Thin dart line at chest height — duck grounded or jump',
+        windupMs: 850, snapMs: 400, recoilMs: 1400,
+        lockOn: 'self',
+        rects: (h) => [rect(
+            h.dir > 0 ? h.x + 40 : h.x - 430,
+            h.dir > 0 ? h.x + 430 : h.x - 40,
+            h.y - 72, h.y - 44)],
+    },
+    cistern: {
+        label: 'Cistern', color: '#2dd4bf', colorNum: 0x2dd4bf,
+        verb: 'Elite rain columns ahead — thread the gaps or stay behind',
+        windupMs: 1000, snapMs: 500, recoilMs: 1800,
+        lockOn: 'self',
+        rects: (h) => [96, 216, 336].map((d) => {
+            const cx = h.x + h.dir * d;
+            return rect(cx - 34, cx + 34, h.y - 300, h.y + 48);
+        }),
+    },
+    moth: {
+        label: 'Lantern Moth', color: '#fbbf24', colorNum: 0xfbbf24,
+        verb: 'Wing bars above and below — hold the middle, do not jump',
+        windupMs: 900, snapMs: 450, recoilMs: 1500,
+        lockOn: 'player',
+        rects: (h) => [
+            rect(h.x - 200, h.x + 200, h.y - 150, h.y - 104),
+            rect(h.x - 200, h.x + 200, h.y + 18, h.y + 64),
+        ],
     },
 };
 
@@ -306,6 +354,55 @@ export function combTeeth(arena, code) {
             long ? gt : gt - 152);
     });
 }
+// Dec 29 rect bosses 40-42 (exact, provisional numbers).
+export function sundialShadows(arena, code) {
+    const w = arena.right - arena.left;
+    const shift = ((code % 3) - 1) * w * 0.08;
+    const half = code >= 3 ? 54 : 44;
+    const bars = [0.22, 0.5, 0.78].map((f) => {
+        const cx = arena.left + w * f + shift;
+        return rect(cx - half, cx + half,
+            arena.ceilingY + 40, arena.groundTop);
+    });
+    if (code >= 3) {
+        bars.push(rect(arena.left, arena.right,
+            arena.groundTop - 300, arena.groundTop - 252));
+    }
+    return bars;
+}
+export function tidegateBands(arena, code) {
+    const gt = arena.groundTop;
+    const tiers = [0, 1, 2, 1];
+    const tier = tiers[((code % 4) + 4) % 4];
+    // Safe stratum 150px tall; tier 0 includes the floor,
+    // tier 1 is a jump, tier 2 is a ledge/flap height.
+    const safeBottom = gt - tier * 132;
+    const safeTop = safeBottom - 150;
+    const narrow = code >= 4 ? 18 : 0;
+    return [
+        rect(arena.left, arena.right,
+            arena.ceilingY + 40, safeTop + narrow),
+        rect(arena.left, arena.right,
+            safeBottom - narrow, gt),
+        { ...rect(arena.left, arena.right,
+            safeTop + narrow, safeBottom - narrow),
+            kind: 'safeRect' },
+    ].filter((r) => r.y1 > r.y0);
+}
+export function foundryPools(arena, code) {
+    const w = arena.right - arena.left;
+    const shift = ((code % 3) - 1) * w * 0.07;
+    const half = code >= 3 ? 118 : 104;
+    return [0.2, 0.5, 0.8].flatMap((f) => {
+        const cx = arena.left + w * f + shift;
+        return [
+            rect(cx - half, cx + half,
+                arena.groundTop - 64, arena.groundTop),
+            rect(cx - 30, cx + 30,
+                arena.ceilingY + 40, arena.groundTop - 64),
+        ];
+    });
+}
 export function aureoleRings(arena, code) {
     const cx = (arena.left + arena.right) / 2;
     const cy = arena.groundTop - 176;
@@ -377,6 +474,24 @@ export const RECT_BOSS_TELEGRAPHS = {
         verb: 'Halo ring ignites — stand inside it or outside it',
         teleMs: [1500, 1350, 1200], liveMs: 700, codes: 4,
         shapes: (arena, code) => aureoleRings(arena, code),
+    },
+    boss40: {
+        label: 'Sundial', color: '#f59e0b', colorNum: 0xf59e0b,
+        verb: 'Shadow bars sweep — stand between the shadows',
+        teleMs: [1500, 1350, 1200], liveMs: 650, codes: 6,
+        shapes: (arena, code) => sundialShadows(arena, code),
+    },
+    boss41: {
+        label: 'Tidegate', color: '#38bdf8', colorNum: 0x38bdf8,
+        verb: 'Tide bands close — stand in the green stratum',
+        teleMs: [1550, 1400, 1250], liveMs: 700, codes: 8,
+        shapes: (arena, code) => tidegateBands(arena, code),
+    },
+    boss42: {
+        label: 'Foundry', color: '#ef4444', colorNum: 0xef4444,
+        verb: 'Crucible pools + pour streams — stand between pools',
+        teleMs: [1500, 1350, 1200], liveMs: 650, codes: 6,
+        shapes: (arena, code) => foundryPools(arena, code),
     },
 };
 
@@ -465,7 +580,32 @@ export function examinerPattern(code) {
         correct: EXAMINER.correctSeq[n] };
 }
 
+export function checkerboardTiles(arena, code) {
+    const parity = ((code % 2) + 2) % 2;
+    const tw = (arena.right - arena.left) / 8;
+    const th = (arena.groundTop - arena.ceilingY) / 4;
+    const out = [];
+    for (let row = 0; row < 4; row++) {
+        for (let col = 0; col < 8; col++) {
+            const r = rect(arena.left + col * tw,
+                arena.left + (col + 1) * tw,
+                arena.ceilingY + row * th,
+                arena.ceilingY + (row + 1) * th);
+            out.push((col + row) % 2 === parity
+                ? r : { ...r, kind: 'safeRect' });
+        }
+    }
+    return out;
+}
 export const OLDER_BOSS_TELEGRAPHS = {
+    boss25: {
+        label: 'Checkerboard King', color: '#f8fafc',
+        colorNum: 0xf8fafc,
+        verb: 'Checkerboard flips — stand on the safe colour',
+        teleMs: [1150, 1150, 980], liveMs: 600,
+        codes: 2,
+        shapes: (arena, code) => checkerboardTiles(arena, code),
+    },
     boss21: {
         label: 'Lamplighter', color: '#fde68a',
         colorNum: 0xfde68a,

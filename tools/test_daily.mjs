@@ -373,7 +373,7 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     'daily rush seed is namespaced per UTC date');
   const orderFor = (dateKey) => {
     const rng = seedRng(`boss-rush-daily-${dateKey}`);
-    const order = Array.from({ length: 27 }, (_, i) => i);
+    const order = Array.from({ length: 30 }, (_, i) => i);
     for (let i = order.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
       [order[i], order[j]] = [order[j], order[i]];
@@ -383,7 +383,7 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
   for (const d of ['2026-12-19', '2026-12-20', '2027-01-01']) {
     const o = orderFor(d);
     ok(JSON.stringify([...o].sort((a, b) => a - b))
-      === JSON.stringify(Array.from({ length: 27 }, (_, i) => i)),
+      === JSON.stringify(Array.from({ length: 30 }, (_, i) => i)),
       `daily rush order ${d} is a permutation of the twenty-seven`);
     ok(JSON.stringify(o) === JSON.stringify(orderFor(d)),
       `daily rush order ${d} is deterministic`);
@@ -392,8 +392,8 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
     !== JSON.stringify(orderFor('2026-12-20')),
     'daily rush order changes with the UTC day');
   // Provisional medal thresholds (Evan may retune/drop).
-  for (const [key, ms] of [['gold', 1226000], ['silver', 1834000],
-      ['bronze', 2756000]]) {
+  for (const [key, ms] of [['gold', 1422398], ['silver', 2127796],
+      ['bronze', 3197495]]) {
     ok(arenaSrc.includes(`key: '${key}', label: '${key.toUpperCase()}', maxMs: ${ms}`),
       `rush medal ${key} threshold ${ms}ms`);
   }
@@ -411,9 +411,12 @@ const { upsertDailyRow, collectDailyBoardRows, dailyBestTimes,
   ok(dailyThemeForDateKey('2026-02-30') === null
     && dailyThemeForSeed('some-proc-seed') === null,
   'no theme for fake dates / ordinary proc seeds');
+  // Dec 29: pool deliberately frozen at the first 26 relics so
+  // the Daily featured rotation does not reshuffle (brief);
+  // new relics join only on Evan's say.
   ok(JSON.stringify(DAILY_FEATURED_RELICS.map((r) => r.key))
-      === JSON.stringify([...RELIC_KEYS]),
-    'featured relic keys mirror relicKeys.js exactly');
+      === JSON.stringify([...RELIC_KEYS].slice(0, 26)),
+    'featured relic pool frozen at 26 (no Daily reshuffle)');
   const relicsSrc = readFileSync(
     new URL('../src/things/relics.js', import.meta.url), 'utf8');
   for (const r of DAILY_FEATURED_RELICS) {

@@ -62,4 +62,17 @@ export default class Boss38 extends RectBoss {
             groundTop: h.groundTop ?? this.groundTop,
         }, h.code);
     }
+    // Phone readability: green floor ticks under each short
+    // tooth (the safe stand), mirrored for guests via the
+    // same construct code.
+    drawSafeMarks(g, h, telegraph) {
+        const gt = h.groundTop ?? this.groundTop;
+        for (const r of this.rectsFor(h)) {
+            if (r.y1 >= gt - 4) continue;
+            g.lineStyle(7, 0x4ade80, telegraph ? 0.98 : 0.75);
+            g.lineBetween(r.x0 + 8, gt - 6, r.x1 - 8, gt - 6);
+            const cx = (r.x0 + r.x1) / 2;
+            g.lineBetween(cx, gt - 34, cx, gt - 6);
+        }
+    }
 }

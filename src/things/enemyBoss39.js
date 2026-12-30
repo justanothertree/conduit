@@ -100,6 +100,13 @@ export default class Boss39 extends RectBoss {
                 .strokeCircle(r.cx, r.cy, r.rOut);
         }
     }
+    drawSafeMarks(g, h, telegraph) {
+        const ring = this.rings(h)[0];
+        if (!ring) return;
+        g.lineStyle(7, 0x4ade80, telegraph ? 0.98 : 0.75)
+            .strokeCircle(ring.cx, ring.cy,
+                Math.max(40, ring.rIn - 26));
+    }
     judgeHazards(hazards) {
         const p = this.player;
         const box = K.playerBox(p);

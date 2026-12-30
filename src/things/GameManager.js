@@ -181,6 +181,12 @@ const DEFAULT_FLAGS = {
     boss38LootDropped: false,
     boss39RewardPaid: false,
     boss39LootDropped: false,
+    boss40RewardPaid: false,
+    boss40LootDropped: false,
+    boss41RewardPaid: false,
+    boss41LootDropped: false,
+    boss42RewardPaid: false,
+    boss42LootDropped: false,
     bonusCard: 0,
     bossRushBestMs: 0, // Boss Arena gauntlet local best (ms, 12-boss roster)
     bossRushMedal: '', // best Boss Rush medal: ''|bronze|silver|gold
@@ -213,6 +219,10 @@ const DEFAULT_FLAGS = {
     arenaCustom12: false,
     arenaDailyClear: false,
     arenaModifierClear: false,
+    arenaWave35: false,
+    arenaCustom15: false,
+    arenaWave40: false,
+    arenaCustom20: false,
     bossRushRoster9: false,
     bossRushBest7Ms: 0,
     bossRushMedal7: '',
@@ -242,6 +252,9 @@ const DEFAULT_FLAGS = {
     bossRushRoster27: false,
     bossRushBest24Ms: 0,
     bossRushMedal24: '',
+    bossRushRoster30: false,
+    bossRushBest27Ms: 0,
+    bossRushMedal27: '',
     // Challenge-modifier / phase-practice PBs: key -> {ms, medal}.
     // Keys are BossArena-built (mode:boss:phase:modcombo).
     bossArenaModBests: {},
@@ -635,6 +648,12 @@ function sanitizeFlags(v) {
         boss38LootDropped: v.boss38LootDropped === true,
         boss39RewardPaid: v.boss39RewardPaid === true,
         boss39LootDropped: v.boss39LootDropped === true,
+        boss40RewardPaid: v.boss40RewardPaid === true,
+        boss40LootDropped: v.boss40LootDropped === true,
+        boss41RewardPaid: v.boss41RewardPaid === true,
+        boss41LootDropped: v.boss41LootDropped === true,
+        boss42RewardPaid: v.boss42RewardPaid === true,
+        boss42LootDropped: v.boss42LootDropped === true,
         // Daily bonus card claim stamp (a midnight timestamp, Home.js
         // spawnBonusCard): without it the daily CardDaily respawned on
         // every reload and could be claimed once per boot. A finite
@@ -673,6 +692,10 @@ function sanitizeFlags(v) {
         arenaCustom12: v.arenaCustom12 === true,
         arenaDailyClear: v.arenaDailyClear === true,
         arenaModifierClear: v.arenaModifierClear === true,
+        arenaWave35: v.arenaWave35 === true,
+        arenaCustom15: v.arenaCustom15 === true,
+        arenaWave40: v.arenaWave40 === true,
+        arenaCustom20: v.arenaCustom20 === true,
         bossRushRoster9: v.bossRushRoster9 === true,
         bossRushBest7Ms: Number.isFinite(v.bossRushBest7Ms) ? Math.max(0, Math.min(v.bossRushBest7Ms, 86400000)) : 0,
         bossRushMedal7: ['bronze', 'silver', 'gold'].includes(v.bossRushMedal7) ? v.bossRushMedal7 : '',
@@ -689,6 +712,9 @@ function sanitizeFlags(v) {
         bossRushBest21Ms: Number.isFinite(v.bossRushBest21Ms) ? Math.max(0, Math.min(v.bossRushBest21Ms, 86400000)) : 0,
         bossRushMedal21: ['bronze', 'silver', 'gold'].includes(v.bossRushMedal21) ? v.bossRushMedal21 : '',
         bossRushRoster27: v.bossRushRoster27 === true,
+        bossRushRoster30: v.bossRushRoster30 === true,
+        bossRushBest27Ms: Number.isFinite(v.bossRushBest27Ms) ? Math.max(0, Math.min(v.bossRushBest27Ms, 86400000)) : 0,
+        bossRushMedal27: ['bronze', 'silver', 'gold'].includes(v.bossRushMedal27) ? v.bossRushMedal27 : '',
         bossRushBest24Ms: Number.isFinite(v.bossRushBest24Ms) ? Math.max(0, Math.min(v.bossRushBest24Ms, 86400000)) : 0,
         bossRushMedal24: ['bronze', 'silver', 'gold'].includes(v.bossRushMedal24) ? v.bossRushMedal24 : '',
         bossArenaModBests: sanitizeArenaModBests(v.bossArenaModBests),

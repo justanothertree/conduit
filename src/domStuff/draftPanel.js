@@ -60,6 +60,8 @@ export function showDraftPanel({ id, ariaLabel, title, sub,
     const grid = document.createElement('div');
     grid.style.cssText = 'display:grid;gap:8px;'
         + 'grid-template-columns:repeat(auto-fit,minmax(150px,1fr))';
+    const touchLike = window.matchMedia?.('(pointer: coarse)')?.matches
+        || navigator.maxTouchPoints > 0;
     cards.forEach((card, i) => {
         const el = document.createElement('button');
         el.type = 'button';
@@ -69,7 +71,7 @@ export function showDraftPanel({ id, ariaLabel, title, sub,
         if (canPick && i < 9) {
             el.setAttribute('aria-keyshortcuts', String(i + 1));
         }
-        el.textContent = `${canPick && i < 9 ? `[${i + 1}] ` : ''}`
+        el.textContent = `${canPick && i < 9 && !touchLike ? `[${i + 1}] ` : ''}`
             + `${card.icon} ${card.name}\n${card.desc}`
             + (card.foot ? `\n(${card.foot})` : '');
         el.style.cssText = [

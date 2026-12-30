@@ -393,8 +393,8 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
     await page.waitForTimeout(300);
     const bestiaryRows = await page.evaluate(() =>
       document.querySelectorAll('#bestiary-panel [data-bestiary-key]').length);
-    if (bestiaryRows !== 77) {
-      fail(D, 'bestiary', `expected 77 entries, saw ${bestiaryRows}`);
+    if (bestiaryRows !== 84) {
+      fail(D, 'bestiary', `expected 84 entries, saw ${bestiaryRows}`);
     }
     // Search input >=16px or iOS Safari auto-zooms on focus.
     const bestSearchFont = await page.evaluate(() => {
@@ -844,7 +844,7 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
           && (menu?.textContent ?? '').includes('Mastery:'),
       };
     });
-    if (customMenu.picks !== 27 || !customMenu.seedShown
+    if (customMenu.picks !== 30 || !customMenu.seedShown
         || !customMenu.start || !customMenu.overclocked
         || !customMenu.masteryMods) {
       fail(D, 'boss-arena-custom',
@@ -1131,7 +1131,7 @@ for (const device of DEVICES.filter((d) => !only || d.name === only)) {
         heights: picks.map(
           (b) => b.getBoundingClientRect().height) };
     });
-    if (coopPicks.count !== 9
+    if (coopPicks.count !== 11
         || coopPicks.heights.some((h) => h < 43.5)) {
       fail(D, 'boss-arena-coop-picks',
         `coop picks wrong: ${JSON.stringify(coopPicks)}`);

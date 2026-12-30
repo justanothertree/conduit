@@ -1800,8 +1800,9 @@ console.log('milestone 4 templates/telegraph/user templates:');
     'boss30 preview: exact answer zones, safe zone matches prompt');
     ok(OLDER_BOSS_TELEGRAPHS.boss21
       && OLDER_BOSS_TELEGRAPHS.boss24
-      && OLDER_BOSS_TELEGRAPHS.boss30,
-    'older-boss exact table covers boss21/24/30');
+      && OLDER_BOSS_TELEGRAPHS.boss30
+      && OLDER_BOSS_TELEGRAPHS.boss25,
+    'older-boss exact table covers boss21/24/25/30');
     // Phase boundaries.
     ok(telegraphPhaseAt(kite, 0).phase === 'telegraph'
       && telegraphPhaseAt(kite, kite.windupMs).phase === 'live'
@@ -1810,7 +1811,7 @@ console.log('milestone 4 templates/telegraph/user templates:');
       && telegraphPhaseAt(kite, kite.totalMs).phase === 'telegraph',
     'telegraph phases loop telegraph -> live -> punish');
     // Approximate coverage is labelled, never exact.
-    for (const name of ['spawnDuck', 'spawnBoss25', 'spawnBoss22',
+    for (const name of ['spawnDuck', 'spawnBoss22',
         'spawnBoss9', 'spawnMiniboss', 'spawnTick']) {
       const pv = telegraphPreviewFor(name, 500, 500);
       ok(pv && !pv.exact && pv.note.includes('approximate')

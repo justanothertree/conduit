@@ -188,6 +188,46 @@ export const COOP_ENCOUNTERS = [
         deliveries: 4, soloDeliveries: 3,
         addEveryMs: 20000, addCap: 4,
     },
+    // --- Dec 29 encounters (provisional numbers) ---
+    {
+        key: 'seesawPlates',
+        name: 'SEESAW PLATES',
+        tagline: 'Balance the beam — exactly one plate held charges, both stalls it',
+        roles: [
+            { key: 'west', label: 'WEST BEAM', color: '#67e8f9' },
+            { key: 'east', label: 'EAST BEAM', color: '#f0abfc' },
+        ],
+        soloNote: 'Scaled solo: the lit plate swaps slower '
+            + 'and latches for 7s after you step off.',
+        coopNote: 'Only the LIT plate charges, and only while '
+            + 'exactly one plate is held — both held stalls '
+            + 'the beam. It swaps sides every 12s. Adds hunt '
+            + 'the holder.',
+        rounds: 1,
+        timeMs: 150000, soloTimeMs: 180000,
+        windowMs: 12000, soloWindowMs: 18000,
+        latchMs: 7000,
+        addEveryMs: 18000, addCap: 4,
+    },
+    {
+        key: 'emberRelay',
+        name: 'EMBER RELAY',
+        tagline: 'Carrier + anchor — deliver only while your partner holds the source plate',
+        roles: [
+            { key: 'west', label: 'WEST EMBER', color: '#67e8f9' },
+            { key: 'east', label: 'EAST EMBER', color: '#f0abfc' },
+        ],
+        soloNote: 'Scaled solo: 3 deliveries, no anchor '
+            + 'needed, longer clock.',
+        coopNote: 'Carry the ember plate to plate — but a '
+            + 'delivery only counts while your PARTNER stays '
+            + 'anchored on the SOURCE plate you left. Runners '
+            + 'alternate legs. Adds hunt the carrier.',
+        rounds: 1,
+        timeMs: 180000, soloTimeMs: 210000,
+        deliveries: 4, soloDeliveries: 3,
+        addEveryMs: 20000, addCap: 4,
+    },
 ];
 
 export const COOP_BY_KEY = Object.fromEntries(
@@ -317,9 +357,9 @@ export function createCoopState(key,
         phase: 'active', round: 1, rounds: def.rounds,
         timerMs: coop ? def.timeMs : def.soloTimeMs,
         windowMs: def.key === 'mirrorHunt'
-            || def.key === 'signalPlates'
+            || (def.key === 'signalPlates' || def.key === 'seesawPlates')
             ? (coop ? def.windowMs : def.soloWindowMs) : null,
-        lit: def.key === 'signalPlates' ? 'west' : null,
+        lit: (def.key === 'signalPlates' || def.key === 'seesawPlates') ? 'west' : null,
         shielded: def.key === 'dividedChoir',
         charge: 0, progress: 0, seq: 0,
         roles: { host: def.roles[0].key, guest: def.roles[1].key },
@@ -327,28 +367,28 @@ export function createCoopState(key,
         targets: targetsFor(def, coop, 1, anchor),
         plates: def.key === 'crossfirePlates'
             || def.key === 'torchRelay'
-            || def.key === 'signalPlates'
-            || def.key === 'vaultRelay' ? [
+            || (def.key === 'signalPlates' || def.key === 'seesawPlates')
+            || (def.key === 'vaultRelay' || def.key === 'emberRelay') ? [
             { role: 'west',
                 label: def.key === 'torchRelay'
                     ? 'WEST TORCH'
-                    : def.key === 'vaultRelay'
+                    : (def.key === 'vaultRelay' || def.key === 'emberRelay')
                         ? 'WEST VAULT'
-                        : def.key === 'signalPlates'
+                        : (def.key === 'signalPlates' || def.key === 'seesawPlates')
                             ? 'WEST SIGNAL ★ LIT' : 'WEST PLATE',
                 ...anchor.westPlate,
                 occupied: false, latchedMs: 0 },
             { role: 'east',
                 label: def.key === 'torchRelay'
                     ? 'EAST TORCH'
-                    : def.key === 'vaultRelay'
+                    : (def.key === 'vaultRelay' || def.key === 'emberRelay')
                         ? 'EAST VAULT'
-                        : def.key === 'signalPlates'
+                        : (def.key === 'signalPlates' || def.key === 'seesawPlates')
                             ? 'EAST SIGNAL' : 'EAST PLATE',
                 ...anchor.eastPlate,
                 occupied: false, latchedMs: 0 },
         ] : [],
-        relay: def.key === 'torchRelay' || def.key === 'vaultRelay' ? {
+        relay: def.key === 'torchRelay' || (def.key === 'vaultRelay' || def.key === 'emberRelay') ? {
             carrying: false, carrier: null,
             // Co-op runners strictly alternate legs (west
             // first): without this the deliverer, still
@@ -429,6 +469,22 @@ export function objectiveFor(state) {
         return `${(state.lit ?? 'west').toUpperCase()} SIGNAL `
             + `IS LIT — holder charges, partner hunts `
             + `(${Math.floor(state.charge)}%)`;
+    case 'seesawPlates':
+        return `${(state.lit ?? 'west').toUpperCase()} BEAM `
+            + `IS LIT — exactly one plate held `
+            + `(${Math.floor(state.charge)}%)`;
+    case 'emberRelay': {
+        const r = state.relay;
+        return r?.carrying
+            ? (state.scaled
+                ? `Ember carried — deliver it ${r.to.toUpperCase()} `
+                    + `(${r.deliveries}/${r.needed})`
+                : `Ember carried ${r.to.toUpperCase()} — partner, `
+                    + `ANCHOR THE ${r.from.toUpperCase()} PLATE `
+                    + `(${r.deliveries}/${r.needed})`)
+            : `Pick up the ember ${r?.from.toUpperCase() ?? ''} `
+                + `(${r?.deliveries ?? 0}/${r?.needed ?? 0})`;
+    }
     case 'vaultRelay': {
         const r = state.relay;
         return r?.carrying
@@ -704,7 +760,8 @@ export function tickCoop(state, input) {
         }
     }
 
-    if (state.key === 'torchRelay' || state.key === 'vaultRelay') {
+    if (state.key === 'torchRelay' || state.key === 'vaultRelay'
+        || state.key === 'emberRelay') {
         const relay = state.relay;
         for (const plate of state.plates) {
             plate.occupied = players.some((p) => Math.hypot(
@@ -718,7 +775,9 @@ export function tickCoop(state, input) {
             relay.carrier = null;
             say(state, events, state.key === 'vaultRelay'
                 ? 'KEY DROPPED — PICK IT UP AGAIN'
-                : 'TORCH DROPPED — PICK IT UP AGAIN');
+                : state.key === 'emberRelay'
+                    ? 'EMBER DROPPED — PICK IT UP AGAIN'
+                    : 'TORCH DROPPED — PICK IT UP AGAIN');
         }
         if (!relay.carrying) {
             const plate = state.plates.find(
@@ -732,7 +791,9 @@ export function tickCoop(state, input) {
                 relay.carrier = picker.role;
                 say(state, events, state.key === 'vaultRelay'
                     ? `KEY TAKEN — RUN IT ${relay.to.toUpperCase()}, PARTNER RECEIVE`
-                    : `TORCH LIT — RUN IT ${relay.to.toUpperCase()}`);
+                    : state.key === 'emberRelay'
+                        ? `EMBER TAKEN — RUN IT ${relay.to.toUpperCase()}, PARTNER ANCHOR`
+                        : `TORCH LIT — RUN IT ${relay.to.toUpperCase()}`);
             }
         } else {
             const plate = state.plates.find(
@@ -742,11 +803,18 @@ export function tickCoop(state, input) {
             // Vault Relay split role: in co-op the partner
             // must be receiving on the destination plate —
             // the carrier arriving alone does not deliver.
-            const receiverReady = state.key !== 'vaultRelay'
-                || state.scaled
-                || players.some((p) => p.role !== relay.carrier
-                    && Math.hypot(p.x - plate.x,
-                        p.y - plate.y) <= 95);
+            const anchorPlate = state.plates.find(
+                (pl) => pl.role === relay.from);
+            const receiverReady = state.scaled
+                || (state.key === 'vaultRelay'
+                    ? players.some((p) => p.role !== relay.carrier
+                        && Math.hypot(p.x - plate.x,
+                            p.y - plate.y) <= 95)
+                    : state.key === 'emberRelay'
+                        ? players.some((p) => p.role !== relay.carrier
+                            && Math.hypot(p.x - anchorPlate.x,
+                                p.y - anchorPlate.y) <= 95)
+                        : true);
             if (carrier && receiverReady
                 && Math.hypot(carrier.x - plate.x,
                     carrier.y - plate.y) <= 95) {
@@ -880,7 +948,8 @@ export function tickCoop(state, input) {
             / state.rounds;
     }
 
-    if (state.key === 'signalPlates') {
+    if (state.key === 'signalPlates'
+        || state.key === 'seesawPlates') {
         for (const plate of state.plates) {
             plate.occupied = players.some((p) => Math.hypot(
                 p.x - plate.x, p.y - plate.y) <= 95);
@@ -893,13 +962,18 @@ export function tickCoop(state, input) {
             }
             // Lit side rides the plate label so guests see
             // the swap in the existing snapshot shape.
-            plate.label = `${plate.role.toUpperCase()} SIGNAL`
+            plate.label = `${plate.role.toUpperCase()} `
+                + (state.key === 'seesawPlates' ? 'BEAM' : 'SIGNAL')
                 + (plate.role === state.lit ? ' ★ LIT' : '');
         }
         const litPlate = state.plates.find(
             (pl) => pl.role === state.lit);
+        const heldCount = state.plates
+            .filter((pl) => pl.occupied).length;
         const charging = litPlate
-            && (litPlate.occupied || litPlate.latchedMs > 0);
+            && (litPlate.occupied || litPlate.latchedMs > 0)
+            && (state.key !== 'seesawPlates' || state.scaled
+                || heldCount === 1);
         // One lit plate: full rate while held, nothing
         // otherwise — the hunter's job is keeping the
         // holder alive, not charging.
@@ -915,12 +989,14 @@ export function tickCoop(state, input) {
                     ? def.soloWindowMs : def.windowMs;
                 for (const plate of state.plates) {
                     plate.latchedMs = 0;
-                    plate.label = `${plate.role.toUpperCase()} SIGNAL`
+                    plate.label = `${plate.role.toUpperCase()} `
+                        + (state.key === 'seesawPlates'
+                            ? 'BEAM' : 'SIGNAL')
                         + (plate.role === state.lit
                             ? ' ★ LIT' : '');
                 }
                 say(state, events,
-                    `SIGNAL SWAPS — ${state.lit.toUpperCase()} IS LIT`);
+                    `${state.key === 'seesawPlates' ? 'BEAM' : 'SIGNAL'} SWAPS — ${state.lit.toUpperCase()} IS LIT`);
             }
         }
         state.addTimerMs -= dt;

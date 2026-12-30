@@ -274,6 +274,23 @@ export const PAIR_SYNERGIES = [
       pair: ['chakram', 'starlingvolley'],
       trigger: 'alternate', effect: 'refund', damage: 0,
       desc: "Alternating chakram/starling hits refund the other slot's cooldown." },
+    // --- Dec 29 pairs (Chime Bell / Spool Thread) ---
+    { id: 'bellthread', name: 'Bell Thread',
+      pair: ['chimebell', 'spoolthread'],
+      trigger: 'alternate', effect: 'nova', damage: 3,
+      desc: 'Alternating chime/thread hits ring a nova around the target.' },
+    { id: 'halobell', name: 'Halo Bell',
+      pair: ['moonhalo', 'chimebell'],
+      trigger: 'alternate', effect: 'stun', damage: 0,
+      desc: 'Alternating halo/chime hits still the target.' },
+    { id: 'coilthread', name: 'Coil Thread',
+      pair: ['voltaiccoil', 'spoolthread'],
+      trigger: 'anchored', effect: 'arc', damage: 3,
+      desc: 'Thread ticks on an anchored enemy arc to the nearest other enemy.' },
+    { id: 'swordbell', name: 'Sword Bell',
+      pair: ['sword', 'chimebell'],
+      trigger: 'alternate', effect: 'damage', damage: 3,
+      desc: 'Alternating sword/chime hits toll for bonus damage.' },
 ];
 
 // Fallback for any other distinct pair, and for double-slotting
@@ -392,6 +409,26 @@ export const RELIC_SYNERGIES = [
       weapons: ['lanternsentry', 'starlingvolley'],
       trigger: 'alternate', effect: 'damage', damage: 2,
       desc: 'Twin Ledger: alternating sentry/starling hits balance the books for bonus damage.' },
+    { id: 'gnomonring', name: 'Gnomon Ring',
+      relic: 'sundialgnomon',
+      weapons: ['chimebell', 'moonhalo'],
+      trigger: 'count', count: 4, effect: 'stun', damage: 0,
+      desc: 'Sundial Gnomon: every 4th chime/halo hit stills the target.' },
+    { id: 'tidebell', name: 'Tide Bell',
+      relic: 'tideglass',
+      weapons: ['chimebell', 'galefan'],
+      trigger: 'kill', effect: 'nova', damage: 2,
+      desc: 'Tideglass: chime/fan kills surge a nova around the corpse.' },
+    { id: 'slagthread', name: 'Slag Thread',
+      relic: 'foundryheart',
+      weapons: ['spoolthread', 'cinderscatter'],
+      trigger: 'kill', effect: 'arc', damage: 3,
+      desc: 'Foundry Heart: thread/scatter kills arc slag to the nearest other enemy.' },
+    { id: 'pinnedthread', name: 'Pinned Thread',
+      relic: 'spoolpin',
+      weapons: ['spoolthread', 'snarebloom'],
+      trigger: 'count', count: 5, effect: 'refund', damage: 0,
+      desc: "Spool Pin: every 5th thread/snare hit refunds the other slot's cooldown." },
 ];
 
 // Trigger relics (defs in relics.js; proc logic here so the
@@ -475,6 +512,22 @@ export const RELIC_TRIGGERS = [
       relic: 'twinledger', trigger: 'count', count: 9,
       effect: 'nova', damage: 2,
       desc: 'Every 9th direct weapon hit balances a nova around the target.' },
+    { id: 'sundialgnomon', name: 'Sundial Gnomon',
+      relic: 'sundialgnomon', trigger: 'kill',
+      effect: 'stun', damage: 0,
+      desc: 'Kills still nearby enemies with a shadow stun.' },
+    { id: 'tideglass', name: 'Tideglass',
+      relic: 'tideglass', trigger: 'alternate',
+      effect: 'nova', damage: 2,
+      desc: 'Alternating weapon slots surges a nova around the target.' },
+    { id: 'foundryheart', name: 'Foundry Heart',
+      relic: 'foundryheart', trigger: 'count', count: 6,
+      effect: 'arc', damage: 3,
+      desc: 'Every 6th direct weapon hit arcs slag to the nearest other enemy.' },
+    { id: 'spoolpin', name: 'Spool Pin',
+      relic: 'spoolpin', trigger: 'alternate',
+      effect: 'refund', damage: 0,
+      desc: "Alternating weapon slots refunds the other slot's cooldown." },
 ];
 
 const pairKey = (a, b) => [a, b].sort().join('+');
@@ -661,6 +714,10 @@ const RELIC_GENERIC = {
     starchart: 'Star Chart: alternating slots restores 1 HP.',
     patientfuse: 'Patient Fuse: taking a hit arcs to the nearest enemy.',
     twinledger: 'Twin Ledger: every 9th direct hit novas around the target.',
+    sundialgnomon: 'Sundial Gnomon: kills still nearby enemies.',
+    tideglass: 'Tideglass: alternating slots surges a nova.',
+    foundryheart: 'Foundry Heart: every 6th direct hit arcs slag.',
+    spoolpin: "Spool Pin: alternating slots refunds the other slot's cooldown.",
 };
 
 // synergyCallouts({ left, right, relicKeys }) -> string[]

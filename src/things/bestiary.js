@@ -126,6 +126,14 @@ export const BESTIARY = [
         tip: 'A dashed blade snaps at your feet with its handle through the centre. Jump the blade off-centre; walls cover.' },
     { key: 'kiln', name: 'KILN', kind: 'enemy', role: 'Elite shelves', color: '#ef4444', icon: 'kiln', where: 'Arena / editor / procgen',
         tip: 'Three staggered dashed shelf bars snap in front of it. Stay behind it or beyond the last shelf; long recoil.' },
+    { key: 'bellows', name: 'BELLOWS', kind: 'enemy', role: 'Gust cone', color: '#fb7185', icon: 'bellows', where: 'Arena / editor',
+        tip: 'A stepped dashed gust cone snaps ahead, taller the farther it reaches. Stay behind it or beyond the last step; walls cover.' },
+    { key: 'quill', name: 'QUILL', kind: 'enemy', role: 'Dart line', color: '#e7e5e4', icon: 'quill', where: 'Arena / editor',
+        tip: 'A thin dashed dart line snaps at chest height. Stay grounded under it, jump over it, or stand behind; walls cover.' },
+    { key: 'cistern', name: 'CISTERN', kind: 'enemy', role: 'Elite rain columns', color: '#2dd4bf', icon: 'cistern', where: 'Arena / editor',
+        tip: 'Three dashed rain columns snap in front of it. Thread the gaps, stay behind it, or beyond the last column; long recoil.' },
+    { key: 'moth', name: 'LANTERN MOTH', kind: 'enemy', role: 'Wing bars', color: '#fbbf24', icon: 'moth', where: 'Arena / editor',
+        tip: 'Dashed wing bars lock above and below where you stood. Hold the middle grounded — jumping or dropping is the mistake.' },
     // ---- Bosses --------------------------------------------------
     { key: 'miniboss', name: 'THE BOMBARDIER', kind: 'boss', role: 'Mini-boss', color: '#f87171', icon: 'bombardier', where: 'World 1 antechamber',
         tip: 'Telegraphed bomb spreads, then aimed fans. Keep moving between volleys; the flash is your cue to change lane.' },
@@ -207,6 +215,12 @@ export const BESTIARY = [
         tip: 'Comb teeth drop long and short — stand under a short tooth or between teeth. Hit the comb core when it sinks.' },
     { key: 'boss39', name: 'THE AUREOLE', kind: 'boss', role: 'Boss', color: '#fde047', icon: 'aureole', where: 'Boss Arena / editor / procgen finale',
         tip: 'A halo ring ignites around the centre — stand inside it or outside it, never on the band. Hit the halo core when it sinks.' },
+    { key: 'boss40', name: 'THE SUNDIAL', kind: 'boss', role: 'Boss', color: '#f59e0b', icon: 'sundial', where: 'Boss Arena / editor',
+        tip: 'Three shadow bars sweep the arena — stand between the shadows, grounded under the noon band. Hit the dial core when it sinks.' },
+    { key: 'boss41', name: 'THE TIDEGATE', kind: 'boss', role: 'Boss', color: '#38bdf8', icon: 'tidegate', where: 'Boss Arena / editor',
+        tip: 'Tide bands close from above and below — stand in the green stratum as it rises. Hit the gate core when it sinks.' },
+    { key: 'boss42', name: 'THE FOUNDRY', kind: 'boss', role: 'Boss', color: '#ef4444', icon: 'foundry', where: 'Boss Arena / editor',
+        tip: 'Crucible pools ignite with pour streams above them — stand between pools. Hit the furnace core when it sinks.' },
 ];
 
 export const BESTIARY_KEYS = BESTIARY.map((e) => e.key);
@@ -378,6 +392,10 @@ export const BESTIARY_WEAKNESS = {
     sluice: 'Doorway gap is always safe — or stay behind the frame.',
     trowel: 'Handle owns the centre — jump the blade off to one side.',
     kiln: 'Shelves are front-only — behind it is always safe, recoil is long.',
+    bellows: 'Cone is front-only and stepped — behind it is always safe.',
+    quill: 'Line is chest-height only — grounded under it never gets hit.',
+    cistern: 'Columns are front-only — behind it is safe, recoil is long.',
+    moth: 'Bars lock above and below — hold the middle, do not jump.',
     miniboss: 'Volleys flash first — change lane on the flash, hit between spreads.',
     boss: 'Spiral has a missing arm — stand in the gap and hit between volleys.',
     boss2: 'Sweep gap shifts predictably — track the safe slot, jump the slam waves.',
@@ -418,6 +436,9 @@ export const BESTIARY_WEAKNESS = {
     boss37: 'Safe lane steps left/centre/right — pre-move toward the green.',
     boss38: 'Long/short strictly alternate — under a short tooth is safe.',
     boss39: 'Ring band only — inside or outside, eye stays safe in phase 3.',
+    boss40: 'Shadows step left/centre/right — pre-move between them.',
+    boss41: 'Stratum rises floor, jump, ledge — follow the green.',
+    boss42: 'Pools and streams share a column — between pools is safe.',
 };
 export function weaknessFor(key) {
     return BESTIARY_WEAKNESS[key] ?? null;
@@ -554,7 +575,8 @@ export const WAVE_ROSTER = [
     ['urchin', 32, 1], ['anvil', 34, 1],
     ['gimbal', 36, 1], ['plumb', 38, 1], ['abacus', 40, 1],
     ['trestle', 42, 1], ['pennant', 44, 1], ['sluice', 46, 1],
-    ['trowel', 48, 1], ['kiln', 50, 1],
+    ['trowel', 48, 1], ['kiln', 50, 1], ['bellows', 52, 1],
+    ['quill', 54, 1], ['moth', 56, 1], ['cistern', 58, 1],
 ];
 export const WAVE_BOSS_EVERY = 5;
 export const WAVE_MINIBOSS_EVERY = 3;

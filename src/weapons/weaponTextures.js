@@ -242,4 +242,26 @@ export function ensureWeaponTextures(scene) {
             g.lineBetween(x + 14, y, 54, 48);
         }
     });
+    make('chimebellicon', 96, (g, c) => {
+        g.lineStyle(3, 0xfde68a, 0.5);
+        g.strokeCircle(c, c, 42);
+        g.lineStyle(4, 0xfde68a, 0.9);
+        g.strokeCircle(c, c, 28);
+        g.fillStyle(0xf59e0b, 1);
+        g.fillTriangle(c - 16, 66, c + 16, 66, c, 30);
+        g.fillStyle(0xfef3c7, 1);
+        g.fillCircle(c, 72, 7);
+    });
+    make('spoolthreadicon', 96, (g, c) => {
+        g.fillStyle(0x78350f, 1);
+        g.fillRect(14, 30, 20, 36);
+        g.lineStyle(3, 0x7dd3fc, 1);
+        for (let i = 0; i < 4; i++) {
+            g.lineBetween(16, 36 + i * 8, 32, 36 + i * 8);
+        }
+        g.lineStyle(4, 0x7dd3fc, 0.95);
+        g.lineBetween(34, 48, 76, 48);
+        g.fillStyle(0xe0f2fe, 1);
+        g.fillCircle(80, 48, 8);
+    });
 }

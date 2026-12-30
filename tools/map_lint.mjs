@@ -37,7 +37,7 @@ export function parseMap(map) {
     if (layer.name === 'walls' || layer.name === 'walls2') {
       layer.data.forEach((gid, i) => {
         if (gid) solid[i] = 1;
-        if (gid === LAVA_GID) lava.push([i % W, (i / W) | 0]);
+        if ((gid & 0x1fffffff) === LAVA_GID) lava.push([i % W, (i / W) | 0]);
       });
     } else if (layer.type === 'objectgroup') objects = layer.objects;
   }

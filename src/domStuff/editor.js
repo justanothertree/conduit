@@ -38,7 +38,7 @@ import {
     wireObjects, unwireObject, wireColor, parseEncounterWaves,
     isWireEnemyType, isWireBossType, WIRE_BOSS_TYPES,
     BIOMES, mapBiome, applyBiome,
-    MODULE_KEYS, MODULE_CAPS,
+    MODULE_KEYS, MODULE_CAPS, MODULE_BOSS_BEARING,
     autoTrimDecor, computeFlowStats,
 } from './editorTools.js';
 
@@ -133,6 +133,10 @@ const OBJECT_TYPES = [
     ['spawnSluice', 'Sluice', '#60a5fa', 'SX', '🚪', 'Sluice enemy (gate frame — dashed posts + lintel ahead; stand in the doorway)'],
     ['spawnTrowel', 'Trowel', '#84cc16', 'TW', '🧱', 'Trowel enemy (mason blade — dashed blade at your feet, handle centre; jump off-centre)'],
     ['spawnKiln', 'Kiln', '#ef4444', 'KN', '🔥', 'Kiln elite (brick kiln — three dashed shelf bars ahead; stay behind or beyond)'],
+    ['spawnBellows', 'Bellows', '#fb7185', 'BE', '💨', 'Bellows enemy (stepped gust cone ahead; stay behind or beyond)'],
+    ['spawnQuill', 'Quill', '#e7e5e4', 'QU', '🪶', 'Quill enemy (thin dart line at chest height; stay grounded or jump)'],
+    ['spawnCistern', 'Cistern', '#2dd4bf', 'CT', '🛢️', 'Cistern elite (three rain columns ahead; thread gaps or stay behind)'],
+    ['spawnMoth', 'Lantern Moth', '#fbbf24', 'MO', '🦋', 'Lantern Moth enemy (wing bars above and below; hold the middle)'],
     ['spawnSunman', 'Sunman', '#fde047', 'SU', '☀', 'Sunman enemy (homing sun sprite)'],
     ['spawnBoss', 'Boss', '#ef4444', 'B1', '👑', 'Flowline boss'],
     ['spawnBoss2', 'Warden', '#ef4444', 'B2', '🤖', 'Iron Warden boss'],
@@ -174,6 +178,9 @@ const OBJECT_TYPES = [
     ['spawnBoss37', 'Turnstile', '#f97316', 'TS', '🎡', 'Turnstile boss — corner blocks ignite — stand in the safe cross lane, hit the gate core'],
     ['spawnBoss38', 'Combwright', '#22d3ee', 'CB', '🪮', 'Combwright boss — comb teeth drop long/short — stand under a short tooth, hit the comb core'],
     ['spawnBoss39', 'Aureole', '#fde047', 'AU', '😇', 'Aureole boss — halo ring ignites — stand inside or outside it, hit the halo core'],
+    ['spawnBoss40', 'Sundial', '#f59e0b', 'SD', '☀️', 'Sundial boss — shadow bars sweep; stand between shadows, hit the dial core'],
+    ['spawnBoss41', 'Tidegate', '#38bdf8', 'TG', '🌊', 'Tidegate boss — tide bands close; stand in the green stratum, hit the gate core'],
+    ['spawnBoss42', 'Foundry', '#ef4444', 'FD', '🏭', 'Foundry boss — crucible pools and pour streams; stand between pools, hit the furnace core'],
     ['spawnSourceBlock', 'Source block', '#cbd5e1', 'SB', '▦', 'Source block'],
     ['spawnSwitch', 'Switch', '#facc15', 'LV', '🕹', 'Lever switch — link id matches its door; duration>0 = timed'],
     ['spawnPressurePlate', 'Pressure plate', '#fb923c', 'PP', '▬', 'Plate: on while stood on — link id matches its door'],
@@ -185,7 +192,7 @@ const OBJECT_TYPES = [
     ['spawnSpawner', 'Spawner', '#4ade80', 'EM', '▣', 'Enemy spawner — wire a switch/plate/ambush/encounter to it (Wire tool); emits on the rising edge'],
     ['spawnAmbushTrigger', 'Ambush trigger', '#f472b6', 'AM', '◎', 'Clear-the-zone trigger — drives its wire ON when every enemy inside its zone is dead'],
     ['spawnEncounterZone', 'Encounter zone', '#f59e0b', 'EZ', '⚔', 'Lockable arena — entering locks the gates, waves spawn in order, clearing unlocks (and drives its wire)'],
-    ['spawnCoopModule', 'Encounter module', '#67e8f9', 'CM', '🤝', 'Co-op/boss module — Twin Bells, Crossfire Plates, Lantern Escort, Divided Choir, Torch Relay, Ward Siege, Mirror Hunt, Signal Plates, Vault Relay or a boss fight; entering starts it (solo-scaled alone, split roles with a partner), clearing unlocks and drives its wire'],
+    ['spawnCoopModule', 'Encounter module', '#67e8f9', 'CM', '🤝', 'Co-op/boss module — Twin Bells, Crossfire Plates, Lantern Escort, Divided Choir, Torch Relay, Ward Siege, Mirror Hunt, Signal Plates, Vault Relay, Seesaw Plates, Ember Relay or a boss fight; entering starts it (solo-scaled alone, split roles with a partner), clearing unlocks and drives its wire'],
     ['spawnText', 'Sign text', '#e2e8f0', 'TX', 'T', 'Text sign'],
 ];
 const OBJECT_STYLE = Object.fromEntries(
@@ -208,10 +215,10 @@ const OBJECT_CATEGORIES = [
         'spawnCoopModule']],
     ['Enemies', ['spawnDuck', 'spawnBat', 'spawnCharger', 'spawnBomber',
         'spawnTurret', 'spawnSpitter', 'spawnSwarmer', 'spawnSplitter',
-        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin', 'spawnGimbal', 'spawnPlumb', 'spawnTrestle', 'spawnAbacus', 'spawnPennant', 'spawnSluice', 'spawnTrowel', 'spawnKiln', 'spawnSunman']],
+        'spawnHarrier', 'spawnAegis', 'spawnWisp', 'spawnNeedler', 'spawnPercher', 'spawnSerpent', 'spawnBellcrab', 'spawnStrider', 'spawnSpool', 'spawnCinder', 'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch', 'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin', 'spawnGimbal', 'spawnPlumb', 'spawnTrestle', 'spawnAbacus', 'spawnPennant', 'spawnSluice', 'spawnTrowel', 'spawnKiln', 'spawnBellows', 'spawnQuill', 'spawnCistern', 'spawnMoth', 'spawnSunman']],
     ['Bosses', ['spawnBoss', 'spawnBoss2', 'spawnMiniboss', 'spawnBoss3', 'spawnBoss4',
         'spawnBoss5', 'spawnBoss6', 'spawnBoss7', 'spawnBoss8',
-        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36', 'spawnBoss37', 'spawnBoss38', 'spawnBoss39']],
+        'spawnBoss9', 'spawnBoss10', 'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36', 'spawnBoss37', 'spawnBoss38', 'spawnBoss39', 'spawnBoss40', 'spawnBoss41', 'spawnBoss42']],
 ];
 
 // Race mode (map property mode='race'): no enemies/bosses — the
@@ -226,11 +233,11 @@ const ENEMY_SPAWN_NAMES = new Set([
     'spawnTick', 'spawnGloam', 'spawnClapper', 'spawnMirrorling', 'spawnLatch',
     'spawnKite', 'spawnAnvil', 'spawnMetronome', 'spawnPrism', 'spawnUrchin',
     'spawnGimbal', 'spawnPlumb', 'spawnTrestle', 'spawnAbacus',
-    'spawnPennant', 'spawnSluice', 'spawnTrowel', 'spawnKiln',
+    'spawnPennant', 'spawnSluice', 'spawnTrowel', 'spawnKiln', 'spawnBellows', 'spawnQuill', 'spawnCistern', 'spawnMoth',
     'spawnSunman', 'spawnMiniboss',
     'spawnBoss', 'spawnBoss2', 'spawnBoss3', 'spawnBoss4', 'spawnBoss5',
     'spawnBoss6', 'spawnBoss7', 'spawnBoss8', 'spawnBoss9', 'spawnBoss10',
-    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36', 'spawnBoss37', 'spawnBoss38', 'spawnBoss39',
+    'spawnBoss11', 'spawnBoss12', 'spawnBoss13', 'spawnBoss14', 'spawnBoss15', 'spawnBoss16', 'spawnBoss17', 'spawnBoss18', 'spawnBoss19', 'spawnBoss20', 'spawnBoss21', 'spawnBoss22', 'spawnBoss23', 'spawnBoss24', 'spawnBoss25', 'spawnBoss26', 'spawnBoss27', 'spawnBoss28', 'spawnBoss29', 'spawnBoss30', 'spawnBoss31', 'spawnBoss32', 'spawnBoss33', 'spawnBoss34', 'spawnBoss35', 'spawnBoss36', 'spawnBoss37', 'spawnBoss38', 'spawnBoss39', 'spawnBoss40', 'spawnBoss41', 'spawnBoss42',
 ]);
 
 // Studio pieces that spawn/track enemies are race-banned too
@@ -535,6 +542,12 @@ export function validateEditorMap(map, clearance = new Map()) {
     if (modules.length > MODULE_CAPS.modules) {
         warn(`${modules.length} encounter modules exceeds publish `
             + `cap (${MODULE_CAPS.modules})`);
+    }
+    const bossBearing = modules.filter((o) =>
+        MODULE_BOSS_BEARING.has(prop(o, 'module'))).length;
+    if (bossBearing > MODULE_CAPS.bossBearing) {
+        warn(`${bossBearing} boss-bearing modules exceeds publish `
+            + `cap (${MODULE_CAPS.bossBearing})`);
     }
     for (const o of modules) {
         const moduleKey = prop(o, 'module');

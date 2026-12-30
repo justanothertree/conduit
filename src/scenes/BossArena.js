@@ -1,5 +1,6 @@
 import BaseGame from "./_basegame.js";
 import GameManager from "../things/GameManager.js";
+import { formatTenthsMs } from "../things/timeFormat.js";
 import { activateModal, closeModalById } from "../domStuff/domPanels.js";
 import { seedRng, dailyDateKey } from "../things/procgen.js";
 import { WEAPON_DEFS } from "../weapons/weaponDefs.js";
@@ -163,7 +164,7 @@ import { COOP_ENCOUNTERS, COOP_BY_KEY, createCoopState,
 //     deliberately untouched.
 //   * Medals + Daily Rush (provisional, Evan may drop): medal
 //     thresholds on any gauntlet clear, best medal persisted;
-//     Daily Rush is the same twenty-seven in a seeded per-UTC-day order
+//     Daily Rush is the same thirty in a seeded per-UTC-day order
 //     (deterministic like the Daily Map, no server), local best
 //     for today only. Same arena policy (relics on, mods inert,
 //     no loot) for both variants.
@@ -202,26 +203,29 @@ export const ARENA_BOSSES = [
     { key: 'boss37', method: 'spawnBoss37', label: 'THE TURNSTILE', hp: 800 },
     { key: 'boss38', method: 'spawnBoss38', label: 'THE COMBWRIGHT', hp: 820 },
     { key: 'boss39', method: 'spawnBoss39', label: 'THE AUREOLE', hp: 840 },
+    { key: 'boss40', method: 'spawnBoss40', label: 'THE SUNDIAL', hp: 860 },
+    { key: 'boss41', method: 'spawnBoss41', label: 'THE TIDEGATE', hp: 880 },
+    { key: 'boss42', method: 'spawnBoss42', label: 'THE FOUNDRY', hp: 900 },
 ];
 
-// Medal thresholds (PROVISIONAL — flagged for Evan). Twenty-
-// seven-boss roster HP sums to 16480 (twenty-four-boss 14020 +
-// 800+820+840); thresholds scale the twenty-four-boss
-// 17:23/26:00/39:04 by that HP ratio and round: gold 20:26,
-// silver 30:34, bronze 45:56. Retune from real clear times.
+// Medal thresholds (PROVISIONAL — flagged for Evan). Thirty-
+// boss roster HP sums to 19120 (twenty-seven-boss 16480 +
+// 860+880+900); thresholds scale the twenty-seven-boss
+// 20:26/30:34/45:56 by that HP ratio: gold 23:42,
+// silver 35:28, bronze 53:18. Retune from real clear times.
 export const RUSH_MEDALS = [
-    { key: 'gold', label: 'GOLD', maxMs: 1226000 },
-    { key: 'silver', label: 'SILVER', maxMs: 1834000 },
-    { key: 'bronze', label: 'BRONZE', maxMs: 2756000 },
+    { key: 'gold', label: 'GOLD', maxMs: 1422398 },
+    { key: 'silver', label: 'SILVER', maxMs: 2127796 },
+    { key: 'bronze', label: 'BRONZE', maxMs: 3197495 },
 ];
 export function medalForMs(ms) {
     if (!Number.isFinite(ms) || ms <= 0) return null;
     return RUSH_MEDALS.find((m) => ms <= m.maxMs) ?? null;
 }
 
-// Custom/Random gauntlet medals (PROVISIONAL): the twenty-seven-boss
+// Custom/Random gauntlet medals (PROVISIONAL): the thirty-boss
 // thresholds scaled by the playlist's share of the full roster
-// HP (16480). A 3-boss playlist of light bosses gets a tight
+// HP (19120). A 3-boss playlist of light bosses gets a tight
 // clock; five heavies get a loose one. Retune from real clears.
 export const ROSTER_HP = ARENA_BOSSES.reduce((a, b) => a + b.hp, 0);
 export function playlistHp(order) {
@@ -330,14 +334,7 @@ function clearReadyState() {
     readyState.pendingExpiresAt = 0;
 }
 
-function fmtMs(ms) {
-    if (!Number.isFinite(ms) || ms <= 0) return '--:--';
-    // Round to tenths once, then split: splitting first let
-    // 59,960ms render as 0:60.0.
-    const tenths = Math.round(ms / 100);
-    return `${Math.floor(tenths / 600)}:`
-        + `${((tenths % 600) / 10).toFixed(1).padStart(4, '0')}`;
-}
+const fmtMs = (ms) => formatTenthsMs(ms) ?? '--:--';
 
 // Generic arena geometry, generated like ProceduralLevel's map so
 // every client builds the identical room (netIds follow the spawn
@@ -427,6 +424,7 @@ export default class BossArena extends BaseGame {
         this.migrateRoster21();
         this.migrateRoster24();
         this.migrateRoster27();
+        this.migrateRoster30();
         this.migrateOverclockedBests();
         this.readyTimeoutMs = READY_TIMEOUT_MS;
         // Challenge-modifier terms mirror onto the scene for the
@@ -825,6 +823,28 @@ export default class BossArena extends BaseGame {
         flags.bossRushRoster27 = true;
         GameManager.save();
     }
+    migrateRoster30() {
+        const flags = GameManager.flags;
+        if (flags.bossRushRoster30) return;
+        if (flags.bossRushBestMs > 0) {
+            flags.bossRushBest27Ms = flags.bossRushBestMs;
+            flags.bossRushBestMs = 0;
+        }
+        if (flags.bossRushMedal) {
+            flags.bossRushMedal27 = flags.bossRushMedal;
+            flags.bossRushMedal = '';
+        }
+        flags.bossRushDailyBest = null;
+        const bests = flags.bossArenaModBests ?? {};
+        for (const key of Object.keys(bests)) {
+            if (key.startsWith('rush:') || key.startsWith('daily:')) {
+                bests[`${key}:roster27`] = bests[key];
+                delete bests[key];
+            }
+        }
+        flags.bossRushRoster30 = true;
+        GameManager.save();
+    }
 
     // Apply lobby modifier terms: mirror to the scene hooks and
     // re-derive max HP (No Relics can drop a relic max-HP bonus)
@@ -1190,6 +1210,16 @@ export default class BossArena extends BaseGame {
                 this.grantMilestoneRelic('arenaCustom12');
             }
             if (data.launch.mode === 'gauntlet'
+                && data.launch.variant === 'custom'
+                && (data.launch.order?.length ?? 0) >= 15) {
+                this.grantMilestoneRelic('arenaCustom15');
+            }
+            if (data.launch.mode === 'gauntlet'
+                && data.launch.variant === 'custom'
+                && (data.launch.order?.length ?? 0) >= 20) {
+                this.grantMilestoneRelic('arenaCustom20');
+            }
+            if (data.launch.mode === 'gauntlet'
                 && data.launch.variant === 'daily') {
                 this.grantMilestoneRelic('arenaDailyClear');
             }
@@ -1232,6 +1262,12 @@ export default class BossArena extends BaseGame {
             }
             if (data.wave >= 30) {
                 this.grantMilestoneRelic('arenaWave30');
+            }
+            if (data.wave >= 35) {
+                this.grantMilestoneRelic('arenaWave35');
+            }
+            if (data.wave >= 40) {
+                this.grantMilestoneRelic('arenaWave40');
             }
             GameManager.save();
             const myBest = GameManager.flags.bestiary?.waveBest ?? 0;
@@ -1754,6 +1790,8 @@ export default class BossArena extends BaseGame {
         if (cleared >= 20) this.grantMilestoneRelic('arenaWave20');
         if (cleared >= 25) this.grantMilestoneRelic('arenaWave25');
         if (cleared >= 30) this.grantMilestoneRelic('arenaWave30');
+        if (cleared >= 35) this.grantMilestoneRelic('arenaWave35');
+        if (cleared >= 40) this.grantMilestoneRelic('arenaWave40');
         this.banner(`WAVE ${cleared} CLEAR${isBest ? ' — NEW BEST' : ''}`, 24);
         // Breakdown + wave best sync (Arena 3.0): host and guest
         // both see the card; guests record their own best. The
@@ -2327,6 +2365,14 @@ export default class BossArena extends BaseGame {
                 && run.order.length >= 12) {
                 this.grantMilestoneRelic('arenaCustom12');
             }
+            if (run.variant === 'custom'
+                && run.order.length >= 15) {
+                this.grantMilestoneRelic('arenaCustom15');
+            }
+            if (run.variant === 'custom'
+                && run.order.length >= 20) {
+                this.grantMilestoneRelic('arenaCustom20');
+            }
             if (run.variant === 'daily') {
                 this.grantMilestoneRelic('arenaDailyClear');
             }
@@ -2877,7 +2923,7 @@ export default class BossArena extends BaseGame {
             players.push({
                 role: state.roles.guest,
                 x: ghost.x, y: ghost.y,
-                alive: true, downed: !!ghost.isDowned,
+                alive: !ghost.isDead, downed: !!ghost.isDowned,
             });
         }
         const targets = {};
@@ -3050,17 +3096,17 @@ export default class BossArena extends BaseGame {
         const window = snap.windowMs != null
             ? ` · ⏱ ${(snap.windowMs / 1000).toFixed(1)}s` : '';
         const extra = snap.key === 'crossfirePlates'
-            || snap.key === 'signalPlates'
+            || (snap.key === 'signalPlates' || snap.key === 'seesawPlates')
             ? ` · charge ${Math.floor(snap.charge)}%`
-                + (snap.key === 'signalPlates'
+                + ((snap.key === 'signalPlates' || snap.key === 'seesawPlates')
                     ? ` · ${(snap.lit ?? 'west').toUpperCase()} LIT`
                     : '')
             : (snap.key === 'torchRelay'
-                    || snap.key === 'vaultRelay') && snap.relay
+                    || (snap.key === 'vaultRelay' || snap.key === 'emberRelay')) && snap.relay
                 ? ` · deliveries ${snap.relay.deliveries}`
                     + `/${snap.relay.needed}`
                     + (snap.relay.carrying
-                        ? ` · ${snap.key === 'vaultRelay' ? 'key' : 'torch'} → ${snap.relay.to.toUpperCase()}`
+                        ? ` · ${(snap.key === 'vaultRelay' || snap.key === 'emberRelay') ? 'key' : 'torch'} → ${snap.relay.to.toUpperCase()}`
                         : '')
                 : snap.key === 'wardSiege' && snap.lantern
                     ? ` · ward ${Math.floor(snap.charge)}%`
@@ -3294,7 +3340,7 @@ export default class BossArena extends BaseGame {
                 label: 'GOAL ▶', color: '#fde68a' });
         }
         if ((snap.key === 'torchRelay'
-                || snap.key === 'vaultRelay')
+                || (snap.key === 'vaultRelay' || snap.key === 'emberRelay'))
                 && snap.relay?.carrying) {
             // Torch marker rides the carrier (host or guest
             // ghost, by role) so both screens agree who runs.
@@ -3310,7 +3356,7 @@ export default class BossArena extends BaseGame {
             }
             if (cx != null) {
                 ring(cx, cy - 96, 18, snap.relay.carrier,
-                    snap.key === 'vaultRelay'
+                    (snap.key === 'vaultRelay' || snap.key === 'emberRelay')
                         ? `🔑 KEY → ${snap.relay.to.toUpperCase()}`
                         : `🔥 TORCH → ${snap.relay.to.toUpperCase()}`);
             }
@@ -3966,7 +4012,7 @@ export default class BossArena extends BaseGame {
                     lastPractice.phase ?? 1,
                     lastPractice.mods ?? []), true);
         }
-        btn(`BOSS RUSH — ALL TWENTY-SEVEN${best ? ` (best ${fmtMs(best)})` : ''}`,
+        btn(`BOSS RUSH — ALL THIRTY${best ? ` (best ${fmtMs(best)})` : ''}`,
             () => this.startGauntlet(), true);
         btn(`DAILY RUSH — ${todayKey}${dailyBestMs ? ` (best ${fmtMs(dailyBestMs)})` : ''}`,
             () => this.startGauntlet('daily'), true);

@@ -38,6 +38,10 @@ export const WEAPON_DEFS = [
       desc: 'Plant a lantern turret; fight from a second angle, recast to move it' },
     { key: 'starlingvolley', label: 'Starling Volley',
       desc: 'Hold to paint lock marks, release to loose homing shards' },
+    { key: 'chimebell', label: 'Chime Bell',
+      desc: 'Ring an expanding shockwave — spacing and timing are the damage' },
+    { key: 'spoolthread', label: 'Spool Thread',
+      desc: 'Hold to tether the nearest visible enemy; keep range and line of sight' },
 ];
 export const weaponLabel = (key) =>
     WEAPON_DEFS.find((w) => w.key === key)?.label

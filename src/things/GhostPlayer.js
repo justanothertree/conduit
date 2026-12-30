@@ -396,6 +396,10 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
       this._destroyGhostFx(this._starlingFx.gfx);
       this._starlingFx = null;
     }
+    if (this._chimeFx) {
+      this.ghostChimeBellExpire({ chimeId: this._chimeFx.id });
+    }
+    if (this._spoolFx) this.ghostSpoolThreadEnd({});
     super.destroy();
   }
 
@@ -1018,6 +1022,10 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
         expiresAt: 0, durMs, lastAt: scene.time.now };
       const tick = () => {
         if (!fx.gfx?.active) return;
+        if (this.isDead || this.isDowned) {
+          this.ghostMoonHaloExpire({ haloId: fx.id });
+          return;
+        }
         const now = scene.time.now;
         fx.angle += 5.2 * Math.min(100, now - fx.lastAt)
           / 1000;
@@ -1146,6 +1154,78 @@ export default class GhostPlayer extends Phaser.GameObjects.Container {
     this._destroyGhostFx(fx.gfx);
     this._sentryExpireSeen = { id,
       at: this.scene?.time?.now ?? 0 };
+  }
+
+  ghostChimeBell({ chimeId: id, x, y, radius, durMs }) {
+    const scene = this.scene;
+    if (!scene?.add) return;
+    this.ghostChimeBellExpire({ chimeId: this._chimeFx?.id });
+    const gfx = scene.add.graphics().setDepth(854)
+      .setAlpha(0.8);
+    this._trackGhostFx(gfx);
+    const fx = { gfx, id, x, y, radius,
+      startedAt: scene.time.now, durMs };
+    const tick = () => {
+      if (!fx.gfx?.active) return;
+      if (this.isDead || this.isDowned) {
+        this.ghostChimeBellExpire({ chimeId: id }); return;
+      }
+      const frac = Math.min(1,
+        (scene.time.now - fx.startedAt) / fx.durMs);
+      fx.gfx.clear();
+      fx.gfx.lineStyle(2, 0xfde68a, 0.35)
+        .strokeCircle(fx.x, fx.y, fx.radius);
+      fx.gfx.lineStyle(6, 0xfde68a, 0.9)
+        .strokeCircle(fx.x, fx.y,
+          Math.max(8, fx.radius * frac));
+    };
+    fx.tick = tick;
+    fx.cleanup = () => scene.events.off('update', tick);
+    scene.events.on('update', tick);
+    fx.expiry = scene.time.delayedCall(durMs, () =>
+      this.ghostChimeBellExpire({ chimeId: id }));
+    this._chimeFx = fx;
+    tick();
+    this._chimeSeen = { id, radius, at: scene.time.now };
+  }
+  ghostChimeBellExpire({ chimeId: id }) {
+    const fx = this._chimeFx;
+    if (!fx || (id != null && fx.id !== id)) return;
+    this._chimeFx = null;
+    this.scene?.time?.removeEvent(fx.expiry);
+    fx.cleanup?.();
+    this._destroyGhostFx(fx.gfx);
+    this._chimeExpireSeen = { id,
+      at: this.scene?.time?.now ?? 0 };
+  }
+  ghostSpoolThread({ to }) {
+    const scene = this.scene;
+    if (!scene?.add) return;
+    if (!this._spoolFx) {
+      const gfx = scene.add.graphics().setDepth(854)
+        .setAlpha(0.8);
+      this._trackGhostFx(gfx);
+      this._spoolFx = { gfx };
+    }
+    const fx = this._spoolFx;
+    fx.gfx.clear();
+    if (to && !this.isDead && !this.isDowned) {
+      fx.gfx.lineStyle(4, 0x7dd3fc, 0.9)
+        .lineBetween(this.x, this.y - 10, to.x, to.y);
+      fx.gfx.fillStyle(0xe0f2fe, 1).fillCircle(to.x, to.y, 8);
+    }
+    scene.time.removeEvent(fx.expiry);
+    fx.expiry = scene.time.delayedCall(350, () =>
+      this.ghostSpoolThreadEnd({}));
+    this._spoolSeen = { at: scene.time.now };
+  }
+  ghostSpoolThreadEnd() {
+    const fx = this._spoolFx;
+    if (!fx) return;
+    this._spoolFx = null;
+    this.scene?.time?.removeEvent(fx.expiry);
+    this._destroyGhostFx(fx.gfx);
+    this._spoolEndSeen = { at: this.scene?.time?.now ?? 0 };
   }
 
   // Starling Volley marks: streamed lock rings (350ms local

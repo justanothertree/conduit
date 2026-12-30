@@ -13,6 +13,8 @@ import WeaponGaleFan from './WeaponGaleFan.js'
 import WeaponMoonHalo from './WeaponMoonHalo.js'
 import WeaponLanternSentry from './WeaponLanternSentry.js'
 import WeaponStarlingVolley from './WeaponStarlingVolley.js'
+import WeaponChimeBell from './WeaponChimeBell.js'
+import WeaponSpoolThread from './WeaponSpoolThread.js'
 import GameManager from '../things/GameManager.js'
 
 const weaponTypes = {
@@ -31,6 +33,8 @@ const weaponTypes = {
     moonhalo: WeaponMoonHalo,
     lanternsentry: WeaponLanternSentry,
     starlingvolley: WeaponStarlingVolley,
+    chimebell: WeaponChimeBell,
+    spoolthread: WeaponSpoolThread,
 };
 
 export { WEAPON_DEFS, weaponLabel } from './weaponDefs.js';
@@ -679,6 +683,102 @@ export const weaponUpgrades = [
         },
         reset: () => {
             GameManager.upgrades.starlingUpgradeC = 0;
+        }
+    },
+    {
+        id: 'chimeUpgradeA',
+        x: -1300,
+        y: 200,
+        icon: 'auraicondesat',
+        tint: '0xfde68a',
+        cost: 300,
+        maxRank: 1,
+        tooltip: `Chime Bell ring reaches farther`,
+        apply: () => {
+            GameManager.upgrades.chimeUpgradeA = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.chimeUpgradeA = 0;
+        }
+    },
+    {
+        id: 'chimeUpgradeB',
+        x: -1300,
+        y: 300,
+        icon: 'auraicondesat',
+        tint: '0xf59e0b',
+        cost: 500,
+        maxRank: 1,
+        tooltip: `Chime Bell ring expands faster`,
+        apply: () => {
+            GameManager.upgrades.chimeUpgradeB = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.chimeUpgradeB = 0;
+        }
+    },
+    {
+        id: 'chimeUpgradeC',
+        x: -1300,
+        y: 400,
+        icon: 'auraicondesat',
+        tint: '0xfef3c7',
+        cost: 1000,
+        maxRank: 1,
+        tooltip: `Chime Bell ring deals +2`,
+        apply: () => {
+            GameManager.upgrades.chimeUpgradeC = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.chimeUpgradeC = 0;
+        }
+    },
+    {
+        id: 'spoolUpgradeA',
+        x: -1500,
+        y: 200,
+        icon: 'auraicondesat',
+        tint: '0x7dd3fc',
+        cost: 300,
+        maxRank: 1,
+        tooltip: `Spool Thread tether reaches farther`,
+        apply: () => {
+            GameManager.upgrades.spoolUpgradeA = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.spoolUpgradeA = 0;
+        }
+    },
+    {
+        id: 'spoolUpgradeB',
+        x: -1500,
+        y: 300,
+        icon: 'auraicondesat',
+        tint: '0x38bdf8',
+        cost: 500,
+        maxRank: 1,
+        tooltip: `Spool Thread ticks faster`,
+        apply: () => {
+            GameManager.upgrades.spoolUpgradeB = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.spoolUpgradeB = 0;
+        }
+    },
+    {
+        id: 'spoolUpgradeC',
+        x: -1500,
+        y: 400,
+        icon: 'auraicondesat',
+        tint: '0xe0f2fe',
+        cost: 1000,
+        maxRank: 1,
+        tooltip: `Spool Thread tick deals +1`,
+        apply: () => {
+            GameManager.upgrades.spoolUpgradeC = 1;
+        },
+        reset: () => {
+            GameManager.upgrades.spoolUpgradeC = 0;
         }
     },
 ]
